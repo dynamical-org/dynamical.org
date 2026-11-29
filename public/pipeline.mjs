@@ -1426,7 +1426,7 @@ function LeadField({ product, local, runCount, sharedAxis }) {
   </div>`;
 }
 
-const isActiveRun = (init) => init.status === "pending" || init.status === "in_flight";
+const isFinishedRun = (init) => init.status === "complete" || init.status === "failed";
 
 function runSeverity(init) {
   if (init.status === "failed") return 3;
@@ -1434,9 +1434,8 @@ function runSeverity(init) {
   return init.status === "pending" || init.status === "unobserved" ? 0 : 1;
 }
 
-function summaryRun(product, includes) {
+function summaryRun(product, includes, latest = (product.recent_inits ?? []).findLast(includes)) {
   const recent = product.recent_inits ?? [];
-  const latest = recent.findLast(includes);
   if (!latest || !product.memberIds) return latest;
   const time = Date.parse(latest.init_time);
   return recent.reduce((worst, init) => {
@@ -1447,8 +1446,49 @@ function summaryRun(product, includes) {
   }, latest);
 }
 
+// The runs a row can be waiting on: pending ones, and those in flight that are
+// not stale. A run in flight with an init strictly older than a finished
+// (complete or failed) run of its own variant is stuck, not arriving, and
+// would hold the summary, its ETA long past, for as long as the feed keeps it.
+// Per variant, because on a merged row a shorter variant's later init can
+// finish while a longer one is still arriving.
+function liveRunOf(product) {
+  const finishedAt = new Map();
+  for (const init of product.recent_inits ?? []) {
+    if (!isFinishedRun(init)) continue;
+    const key = init.variant?.id;
+    finishedAt.set(key, Math.max(finishedAt.get(key) ?? -Infinity, Date.parse(init.init_time)));
+  }
+  return (init) => init.status === "pending" || (init.status === "in_flight" &&
+    !(Date.parse(init.init_time) < (finishedAt.get(init.variant?.id) ?? -Infinity)));
+}
+
+// The run in flight a row is about, of those not stale. With several at once,
+// one judged delayed leads, else the oldest: it is the one people have waited
+// on longest and the next to finish. At one init the later entry, the longer
+// variant, wins a tie.
+function inFlightRun(product, live = liveRunOf(product)) {
+  return (product.recent_inits ?? []).reduce((lead, init) => {
+    if (init.status !== "in_flight" || !live(init)) return lead;
+    if (!lead) return init;
+    const severity = runSeverity(init) - runSeverity(lead);
+    return severity > 0 || (severity === 0 && Date.parse(init.init_time) === Date.parse(lead.init_time))
+      ? init : lead;
+  }, undefined);
+}
+
+// The run the summary and the current-run column follow: the one in flight,
+// else the upcoming one, the latest pending. A newer init that has passed with
+// nothing arrived must not hide an older run still arriving. Variants sharing
+// the chosen init settle it as summaryRun does, on severity then horizon.
+function currentRun(product) {
+  const live = liveRunOf(product);
+  const running = inFlightRun(product, live);
+  return running ? summaryRun(product, live, running) : summaryRun(product, live);
+}
+
 export function etaTarget(product) {
-  const running = summaryRun(product, isActiveRun);
+  const running = currentRun(product);
   if (running) {
     const p95 = runEtaSeconds(running.variantTiming ?? product, running.init_time);
     return {
@@ -1715,12 +1755,13 @@ export function isDynamicalRow(product) {
 }
 
 export function detailRows(product, now, local, sources = []) {
-  const recent = product.recent_inits ?? [];
-  const active = summaryRun(product, isActiveRun);
-  const last = active && !product.memberIds
-    ? recent[recent.indexOf(active) - 1]
-    : summaryRun(product, (init) => !active ||
-        (!isActiveRun(init) && Date.parse(init.init_time) <= Date.parse(active.init_time)));
+  const active = currentRun(product);
+  // the newest run that has finished, complete or failed, at or before the
+  // current one; on a merged row a shorter variant's later run can be the
+  // only one that has, and is then the last run
+  const last = summaryRun(product, (init) => isFinishedRun(init) &&
+      (!active || Date.parse(init.init_time) <= Date.parse(active.init_time))) ??
+    summaryRun(product, isFinishedRun);
   const upcoming = active ? null : product.next_expected_init;
   const afterLast = sourceArrivals(sources, last);
   const afterActive = sourceArrivals(sources, active);
@@ -1802,9 +1843,11 @@ export function detailRows(product, now, local, sources = []) {
 }
 
 export function facetRows(product) {
-  const running = product.recent_inits.findLast(
-    (init) => init.status === "in_flight",
-  );
+  // the current run while it is the one in flight, so facets and summary name
+  // the same run; when a pending variant at its init has the summary, the
+  // run in flight the summary would otherwise follow
+  const current = currentRun(product);
+  const running = current?.status === "in_flight" ? current : inFlightRun(product);
   const displayed = running ?? product.recent_inits.at(-1);
   return (displayed?.facets ?? []).map((facet) => ({
     name: facet.name,
@@ -2087,13 +2130,20 @@ function niceTicks(lo, hi) {
    line — a run merely late stretches the axis to hold it. One past that (a
    stuck init, a stale feed's weeks-old run) would flatten every landed run
    onto the floor, so it is parked at the top edge with its time written
-   beside it instead. The floor is padded by the landed runs' spread, not the
-   whole span. */
+   beside it instead. A run still arriving only ever raises the top: one an
+   hour in would otherwise drag the floor towards zero, moving it every
+   minute and squashing the landed runs into the top, so once a run has
+   landed the floor is the landed runs' and the lines', and a run not yet
+   that far in sits on it.
+   The floor is padded by the landed runs' spread, not the whole span. */
 
 export function latencyDomain(series) {
   const landed = series.runs
     .filter((run) => !run.elapsed && !run.noTime)
     .map((run) => run.seconds);
+  // a line alone is not a landed run: with none, the elapsed times keep the
+  // floor they set before, rather than all sitting on a line's
+  const anyLanded = landed.length > 0;
   if (series.threshold != null) landed.push(series.threshold);
   landed.push(...(series.thresholds ?? []), ...(series.deadlines ?? []));
   for (const { threshold, deadline } of series.timingMarks ?? []) {
@@ -2103,13 +2153,11 @@ export function latencyDomain(series) {
   // with nothing landed there is nothing to flatten, so the elapsed times
   // take the axis themselves
   const reach = landed.length ? Math.max(...landed) * CHART_ELAPSED_REACH : Infinity;
-  const values = [
-    ...landed,
-    ...series.runs
-      .filter((run) => run.elapsed && run.seconds <= reach)
-      .map((run) => run.seconds),
-  ];
-  const lo = values.length ? Math.min(...values) : 0;
+  const elapsed = series.runs
+    .filter((run) => run.elapsed && run.seconds <= reach)
+    .map((run) => run.seconds);
+  const values = [...landed, ...elapsed];
+  const lo = anyLanded ? Math.min(...landed) : values.length ? Math.min(...values) : 0;
   const hi = values.length ? Math.max(...values) : 1;
   // two runs a second apart are not a spread worth filling the plot with:
   // the floor is the spreadf floor, fifteen minutes
@@ -2790,7 +2838,7 @@ function LeadLanes({ product, now, local, runCount, fieldWidth, sharedAxis }) {
   return html`<figure class="pipeline-runs pipeline-lead-lanes" data-aligned=""
     style=${`--run-width:${runWidth}px;--clumped-run-gap:${RUN_GAP_PX}px;--band-gutter:${gutter}px;--label-h:${LABEL_PX}px;--plot-left:calc(${gutter}px + 0.6rem);--lane-height:${height}px`}
   >
-    <p class="pipeline-lane-scale">time after init · shared scale ${formatLatency(lanes.domain.yMin)}–${formatLatency(lanes.domain.yMax)}</p>
+    <p class="pipeline-lane-scale">time after init, same scale for every lane</p>
     <div class="pipeline-lanes-grid">
       <div class="pipeline-lane-labels">${lanes.map((lane, index) => html`<span key=${lane.name}
         title=${index === lanes.length - 1 ? "whole run verdict" : `${lane.label} lead group verdict`}

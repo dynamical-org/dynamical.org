@@ -794,6 +794,152 @@ test("the last-run header reveals a failed short run beside an on-time long run"
   assert.match(detailRows(row, Date.parse(time("06")), false).lastHeader, /18 hour/);
 });
 
+// A newer init whose time has passed with nothing arrived must not hide the
+// older run still arriving: the summary and current column follow the run in
+// flight, and fall back to the upcoming one only when nothing is.
+test("an older run in flight, not a newer pending one, is the current run", () => {
+  const { time, long, short } = variantPair();
+  long.recent_inits.push({ init_time: time("06"), status: "pending", timing: null });
+  short.recent_inits = [
+    { ...short.recent_inits[0], status: "complete", timing: "on_time" },
+    { ...short.recent_inits[1], status: "in_flight", timing: "on_time" },
+  ];
+  short.latency_stats = { p95_s: 3600 };
+  const [row] = mergeVariantRows([long, short]);
+  const now = Date.parse("2026-07-25T06:30:00Z");
+  const target = etaTarget(row);
+  assert.equal(target.initTime, time("01"));
+  assert.equal(target.init.variant.id, "18h");
+  assert.equal(target.target, "2026-07-25T02:00:00.000Z");
+  const details = detailRows(row, now, false);
+  assert.match(details.runHeader, /^current run · 07-25 01z · 18 hour/);
+  // the last run is the newest finished at or before it, the longer at a tie
+  assert.match(details.lastHeader, /^last run · 07-25 00z · 48 hour/);
+});
+
+test("with nothing in flight the current run is the upcoming one, as before", () => {
+  const recent = [
+    { init_time: "2026-07-24T18:00:00Z", status: "complete", timing: "on_time", latency_s: 3500 },
+    { init_time: "2026-07-25T00:00:00Z", status: "complete", timing: "on_time", latency_s: 3600 },
+    { init_time: "2026-07-25T06:00:00Z", status: "pending" },
+  ];
+  const now = Date.parse("2026-07-25T06:30:00Z");
+  const pending = chartProduct({ recent_inits: recent, next_expected_init: "2026-07-25T12:00:00Z" });
+  assert.equal(etaTarget(pending).initTime, "2026-07-25T06:00:00Z");
+  assert.equal(etaTarget(pending).running, true);
+  assert.match(detailRows(pending, now, false).runHeader, /^current run · 07-25 06z/);
+  assert.match(detailRows(pending, now, false).lastHeader, /^last run · 07-25 00z/);
+  const idle = chartProduct({ recent_inits: recent.slice(0, 2), next_expected_init: "2026-07-25T12:00:00Z" });
+  assert.equal(etaTarget(idle).initTime, "2026-07-25T12:00:00Z");
+  assert.equal(etaTarget(idle).running, false);
+  assert.match(detailRows(idle, now, false).runHeader, /^upcoming run · 07-25 12z/);
+});
+
+// Several runs in flight at once: one judged delayed leads, else the oldest,
+// the run waited on longest and the next to finish. The facet table follows
+// the same run, and the last run is still one that has finished.
+test("of several runs in flight the delayed one leads, else the oldest", () => {
+  const facets = (label) => [{
+    dimension: "component", label, status: "in_flight",
+    completion_pct: 0.5, dependencies_available: 2, dependencies_expected: 4,
+  }];
+  const recent = (timing) => [
+    { init_time: "2026-07-24T18:00:00Z", status: "complete", timing: "on_time", latency_s: 3500 },
+    { init_time: "2026-07-25T00:00:00Z", status: "in_flight", timing: "on_time", facets: facets("older") },
+    { init_time: "2026-07-25T06:00:00Z", status: "in_flight", timing, facets: facets("newer") },
+    { init_time: "2026-07-25T12:00:00Z", status: "pending" },
+  ];
+  const now = Date.parse("2026-07-25T12:30:00Z");
+  const both = chartProduct({ recent_inits: recent("on_time") });
+  assert.equal(etaTarget(both).initTime, "2026-07-25T00:00:00Z");
+  assert.match(detailRows(both, now, false).runHeader, /^current run · 07-25 00z/);
+  assert.match(detailRows(both, now, false).lastHeader, /^last run · 07-24 18z/);
+  assert.deepEqual(facetRows(both).map((facet) => facet.label), ["older"]);
+  const late = chartProduct({ recent_inits: recent("delayed") });
+  assert.equal(etaTarget(late).initTime, "2026-07-25T06:00:00Z");
+  assert.match(detailRows(late, now, false).runHeader, /^current run · 07-25 06z/);
+  // the older run still in flight is not a last run
+  assert.match(detailRows(late, now, false).lastHeader, /^last run · 07-24 18z/);
+  assert.deepEqual(facetRows(late).map((facet) => facet.label), ["newer"]);
+});
+
+// A run left in flight after a newer run of its own variant has finished is
+// stuck, not arriving: it would otherwise hold the summary, ETA in the past,
+// for as long as it stays in the feed.
+test("a run in flight older than a finished run of its variant is not the current run", () => {
+  const done = (day, hour) => ({ init_time: `2026-07-${day}T${hour}:00:00Z`, status: "complete", timing: "on_time", latency_s: 3600 });
+  const stuck = { init_time: "2026-07-20T06:00:00Z", status: "in_flight", timing: "delayed" };
+  const finished = [done("20", "12"), done("20", "18"), done("21", "00"), done("21", "06")];
+  const now = Date.parse("2026-07-21T08:00:00Z");
+  const idle = chartProduct({ recent_inits: [stuck, ...finished], next_expected_init: "2026-07-21T12:00:00Z" });
+  assert.equal(etaTarget(idle).initTime, "2026-07-21T12:00:00Z");
+  assert.equal(etaTarget(idle).running, false);
+  assert.match(detailRows(idle, now, false).runHeader, /^upcoming run · 07-21 12z/);
+  assert.match(detailRows(idle, now, false).lastHeader, /^last run · 07-21 06z/);
+  const waiting = chartProduct({
+    recent_inits: [stuck, ...finished, { init_time: "2026-07-21T12:00:00Z", status: "pending" }],
+  });
+  assert.equal(etaTarget(waiting).initTime, "2026-07-21T12:00:00Z");
+  const arriving = chartProduct({
+    recent_inits: [stuck, ...finished, { init_time: "2026-07-21T12:00:00Z", status: "in_flight", timing: "on_time" }],
+  });
+  assert.equal(etaTarget(arriving).initTime, "2026-07-21T12:00:00Z");
+});
+
+// On a merged row a shorter variant's later init can finish while a longer
+// one is still arriving: that run is not stuck, and the last run, with nothing
+// finished at or before it, is the newest that has.
+test("a merged row's long run in flight stays current past a shorter variant's finished run", () => {
+  const { time, long, short } = variantPair();
+  long.recent_inits = [
+    { ...long.recent_inits[0], status: "in_flight", timing: "delayed" },
+    { init_time: time("06"), status: "pending", timing: null },
+  ];
+  short.recent_inits = [short.recent_inits[1]];
+  const [row] = mergeVariantRows([long, short]);
+  const details = detailRows(row, Date.parse(time("05")), false);
+  assert.equal(etaTarget(row).initTime, time("00"));
+  assert.match(details.runHeader, /^current run · 07-25 00z · 48 hour/);
+  assert.match(details.lastHeader, /^last run · 07-25 01z · 18 hour/);
+});
+
+// The last run is one that finished, complete or failed; an init never
+// observed, or never scheduled, is not a run that came in.
+test("the last run skips unobserved and unscheduled inits", () => {
+  const recent = [
+    { init_time: "2026-07-24T18:00:00Z", status: "failed" },
+    { init_time: "2026-07-25T00:00:00Z", status: "unobserved" },
+    { init_time: "2026-07-25T06:00:00Z", status: "not_scheduled" },
+  ];
+  const now = Date.parse("2026-07-25T12:30:00Z");
+  const idle = chartProduct({ recent_inits: recent, next_expected_init: "2026-07-25T18:00:00Z" });
+  assert.match(detailRows(idle, now, false).lastHeader, /^last run · 07-24 18z/);
+  const active = chartProduct({
+    recent_inits: [...recent, { init_time: "2026-07-25T12:00:00Z", status: "in_flight", timing: "on_time" }],
+  });
+  assert.match(detailRows(active, now, false).lastHeader, /^last run · 07-24 18z/);
+});
+
+// Facets follow the current run whenever it is the one in flight. A more
+// severe pending variant at the same init takes the summary, and then the
+// facets keep to the run actually arriving.
+test("facet rows follow the current run in flight on a merged row", () => {
+  const { time, long, short } = variantPair();
+  const facets = (label) => [{
+    dimension: "component", label, status: "in_flight",
+    completion_pct: 0.5, dependencies_available: 2, dependencies_expected: 4,
+  }];
+  long.recent_inits = [{ ...long.recent_inits[0], status: "in_flight", timing: "on_time", facets: facets("long") }];
+  short.recent_inits = [{ ...short.recent_inits[0], status: "in_flight", timing: "delayed", facets: facets("short") }];
+  const [row] = mergeVariantRows([long, short]);
+  assert.equal(etaTarget(row).init.variant.id, "18h");
+  assert.deepEqual(facetRows(row).map((facet) => facet.label), ["short"]);
+  long.recent_inits[0] = { ...long.recent_inits[0], status: "pending", timing: "delayed" };
+  const [pendingLong] = mergeVariantRows([long, short]);
+  assert.equal(etaTarget(pendingLong).init.variant.id, "48h");
+  assert.deepEqual(facetRows(pendingLong).map((facet) => facet.label), ["short"]);
+});
+
 test("compact horizon labels keep two-digit hour and day variants within three glyphs", () => {
   const names = ["48 hour", "18 hour", "84 hour", "35 day", "16 day", "15 day", "6 day"];
   assert.deepEqual(names.map((name) => horizonLabel({ label: `${name} · every 6 h` })),
@@ -3301,6 +3447,40 @@ test("run chart scales: a run in flight for weeks is parked at the top, a late o
   const alone = runChartScales(only, 600, 6);
   assert.ok(alone.y(only.runs[0].seconds) > alone.top);
   assert.ok(alone.y(only.runs[0].seconds) < alone.bottom);
+});
+
+// A run an hour in would drag the floor towards zero and move it every minute,
+// squashing the landed runs into the top: a run still arriving only ever
+// raises the top, and one earlier than the floor sits on it.
+test("latency domain: a run still arriving raises the top but never lowers the floor", () => {
+  const landed = [
+    { seconds: 25200, elapsed: false },
+    { seconds: 30600, elapsed: false },
+  ];
+  const settled = pipeline.latencyDomain({ runs: landed, threshold: 28800 });
+  const early = pipeline.latencyDomain({ runs: [...landed, { seconds: 3600, elapsed: true }], threshold: 28800 });
+  assert.deepEqual(early, settled);
+  assert.ok(early.yMin > 3600);
+  const scale = alignedChartScales({ runs: [] }, early);
+  assert.equal(scale.y(3600), scale.bottom);
+  assert.equal(scale.pinned(3600), false);
+  // a run running late still stretches the axis up, and the floor stays put
+  const late = pipeline.latencyDomain({ runs: [...landed, { seconds: 40000, elapsed: true }], threshold: 28800 });
+  assert.equal(late.yMin, settled.yMin);
+  assert.ok(late.yMax > 40000);
+  // past reach it is parked at the top instead, leaving the domain as it was
+  assert.deepEqual(pipeline.latencyDomain({ runs: [...landed, { seconds: 30600 * 4, elapsed: true }], threshold: 28800 }), settled);
+  // with nothing landed the elapsed times still take the axis themselves
+  const alone = pipeline.latencyDomain({ runs: [{ seconds: 3600, elapsed: true }] });
+  assert.ok(alone.yMin < 3600 && alone.yMax > 3600);
+  assert.equal(alone.empty, false);
+  // a line alone is not a landed run: the elapsed times still set the floor
+  const lined = pipeline.latencyDomain({
+    runs: [{ seconds: 3600, elapsed: true }, { seconds: 10800, elapsed: true }],
+    threshold: 28800,
+  });
+  assert.ok(lined.yMin < 3600, String(lined.yMin));
+  assert.ok(lined.yMax > 28800);
 });
 
 // A parked run says its time in the title row only when it is alone and its
