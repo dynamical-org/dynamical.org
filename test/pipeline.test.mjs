@@ -1034,6 +1034,26 @@ test("a GEFS 16-day 18z run uses its own ETA and never inherits the 35-day cutof
   assert.equal(etaLineText(etaTarget(row).target, now, false), "ETA 01:11 (in 2h 11m)");
 });
 
+test("latencies round once to the shown unit, so a minute or hour never reads 60", () => {
+  const cases = [
+    [39599.6, "11h"],
+    [39580, "11h"],
+    [39560, "10h 59m"],
+    [3600, "1h"],
+    [3570, "1h"],
+    [3540, "59m"],
+    [59.6, "1m"],
+    [59.4, "59s"],
+    [0, "0s"],
+    [null, "—"],
+    [Number.NaN, "—"],
+  ];
+  for (const [seconds, label] of cases) {
+    const product = { lead_group_stats: [{ name: "f000", label: "0h", p50_s: seconds }], recent_inits: [] };
+    assert.equal(detailRows(product, Date.now(), false).rows[0].p50, label, String(seconds));
+  }
+});
+
 test("GEFS preserves both lag measurements and explains only visible selected-family lags", () => {
   const { long, short } = gefsVariantPair();
   const [longSource, shortSource] = [long, short].map((product, index) => {
