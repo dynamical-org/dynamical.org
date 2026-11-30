@@ -483,6 +483,10 @@ const LEGEND_ORDER = [
   "ECMWF AIFS ENS",
   "ECCC HRDPS",
   "Google WeatherNext 2",
+  "Google WeatherNext 3, 15 day, 0.1 degree",
+  "Google WeatherNext 3, 15 day, 0.05 degree, station-trained",
+  "Google WeatherNext 3, 48 hour, 0.1 degree",
+  "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained",
 ];
 
 // Holds a drawn chart to the fixed-order rule and its ranks:
@@ -557,8 +561,8 @@ function expectSelected(chart, i, ranks, label) {
 
 // Live data cannot be counted on to hold ties, gaps, a missing lead, or zero and
 // negative values on any given day, so these draw rows that do through the same
-// metricChart the page uses: seven models and ten leads, as dense as the index
-// gets. Each lead lists one value per model in FIXTURE_MODELS order; `undefined`
+// metricChart the page uses: seven models and ten leads. The dense fixture below
+// adds the remaining pinned models. Each lead lists values in FIXTURE_MODELS order; `undefined`
 // drops the row and `null` sends it with no value, as an all-null AVG does.
 const FIXTURE_MODELS = [
   "ECMWF IFS ENS",
@@ -648,7 +652,7 @@ async function fixturePage(page) {
   await expectPlot(page, "temperature-chart");
   await page.locator("#temperature-chart").scrollIntoViewIfNeeded();
   const spec = await page.evaluate(PAGE_MODULE);
-  return (metric) =>
+  return (metric, rows = fixtureRows(FIXTURES[metric].leads)) =>
     page.evaluate(
       async ({ spec, metric, yLabel, rows }) => {
         const sc = await import(spec);
@@ -662,8 +666,55 @@ async function fixturePage(page) {
           }),
         );
       },
-      { spec, metric, yLabel: FIXTURES[metric].yLabel, rows: fixtureRows(FIXTURES[metric].leads) },
+      { spec, metric, yLabel: FIXTURES[metric].yLabel, rows },
     );
+}
+
+for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {
+  test(`WeatherNext 3 keeps distinct colors and unclipped legends and bars on ${device}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 1100 });
+    const draw = await fixturePage(page);
+    const models = [
+      ...FIXTURE_MODELS,
+      "NOAA RRFS, virtual",
+      "NOAA RRFS ENS, virtual",
+      "NOAA REFS, virtual",
+      "ECCC HRDPS",
+      "Google WeatherNext 3, 15 day, 0.1 degree, virtual",
+      "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual",
+      "Google WeatherNext 3, 48 hour, 0.1 degree, virtual",
+      "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual",
+    ];
+    const rows = Array.from({ length: 10 }, (_, lead) =>
+      models.map((model, i) => ({ model, lead_time_days: lead, value: 1 + i / 10 })),
+    ).flat();
+    await draw("RMSE", rows);
+    await page.locator("#temperature-chart").screenshot({ path: testInfo.outputPath("all-models.png") });
+    const chart = await readChart(page, "temperature-chart");
+    expect(chart.legend).toEqual(LEGEND_ORDER);
+    expect(new Set(Object.values(chart.legendFill)).size).toBe(models.length);
+    const ranks = Array.from({ length: 10 }, () =>
+      expectedRanks(models.map((model, i) => ({ model: legendName(model), value: 1 + i / 10 })), DISTANCE.RMSE),
+    );
+    expectChartRules(chart, ranks, device);
+    const layout = await page.locator("#temperature-chart").evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const entries = [...el.querySelectorAll("figure > div > span")];
+      const bars = [...el.querySelectorAll('g[aria-label="bar"] rect')];
+      const fits = (node) => {
+        const r = node.getBoundingClientRect();
+        return r.left >= box.left - 1 && r.right <= box.right + 1 && r.width > 0;
+      };
+      return {
+        legendsFit: entries.every((node) => fits(node) && node.scrollWidth <= node.clientWidth),
+        barsFit: bars.every(fits),
+        bars: bars.length,
+      };
+    });
+    expect(layout).toEqual({ legendsFit: true, barsFit: true, bars: models.length * 10 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.locator("#temperature-chart").screenshot({ path: testInfo.outputPath("all-models-dark.png") });
+  });
 }
 
 for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {

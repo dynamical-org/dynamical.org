@@ -9,6 +9,13 @@ import test from "node:test";
 // a metric named in one table and not the other, or lookback windows that differ
 // between pages — and they run in milliseconds on every `npm test`.
 
+const WEATHER_NEXT_3 = [
+  "Google WeatherNext 3, 15 day, 0.1 degree, virtual",
+  "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual",
+  "Google WeatherNext 3, 48 hour, 0.1 degree, virtual",
+  "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual",
+];
+
 const SCORECARD_JS = new URL("../public/scorecard.js", import.meta.url);
 
 // scorecard.js is browser ESM served as a static asset, so it is not reachable by
@@ -300,6 +307,7 @@ test("bars keep the legend's model order whatever the scores or input order", ()
 // deterministic before ensemble.
 test("the legend groups models by producer and family", () => {
   const published = [
+    ...WEATHER_NEXT_3.toReversed(),
     "Google WeatherNext 2, virtual",
     "NOAA REFS, virtual",
     "ECMWF AIFS ENS",
@@ -324,6 +332,7 @@ test("the legend groups models by producer and family", () => {
     "ECMWF AIFS ENS",
     "ECCC HRDPS",
     "Google WeatherNext 2, virtual",
+    ...WEATHER_NEXT_3,
   ]);
 });
 
@@ -334,6 +343,7 @@ test("a model keeps its color whichever models share the chart", () => {
     "ECMWF AIFS Single",
     "ECMWF IFS ENS",
     "Google WeatherNext 2, virtual",
+    ...WEATHER_NEXT_3,
     "NOAA GEFS",
     "NOAA GFS",
     "NOAA HRRR",
@@ -347,6 +357,12 @@ test("a model keeps its color whichever models share the chart", () => {
   };
   const all = colorOf(published);
   assert.equal(new Set(Object.values(all)).size, published.length, "colors collide");
+  for (const color of Object.values(all)) {
+    assert.ok(
+      !["#999999", "#FBAFE4", "#591E71", "#253494"].includes(color.toUpperCase()),
+      "model color collides with fallback or observations",
+    );
+  }
   // The country page drops HRDPS; CRPS carries only the ensembles.
   for (const subset of [
     published.filter((m) => m !== "ECCC HRDPS"),
@@ -358,6 +374,7 @@ test("a model keeps its color whichever models share the chart", () => {
       "NOAA RRFS ENS, virtual",
     ],
     ["ECCC HRDPS", "NOAA HRRR"],
+    ...WEATHER_NEXT_3.map((model) => [model]),
   ]) {
     const colors = colorOf(subset);
     for (const model of subset) assert.equal(colors[model], all[model], model);
