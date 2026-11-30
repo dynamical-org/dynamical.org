@@ -1773,9 +1773,9 @@ export function detailRows(product, now, local, sources = []) {
 }
 
 export function facetRows(product) {
-  // the current run while it is the one in flight, so facets and summary name
-  // the same run; when a pending variant at its init has the summary, the
-  // run in flight the summary would otherwise follow
+  // the current run while it is in flight, so facets and summary name the
+  // same run; the current run is the shown run in flight whenever there is
+  // one, so otherwise the newest report
   const current = currentRun(product);
   const running = current?.status === "in_flight" ? current : inFlightRun(product);
   const displayed = running ?? product.recent_inits.at(-1);

@@ -863,6 +863,24 @@ test("a merged source row's summary and details follow the run its grid shows", 
   assert.equal(target.init.timing, "on_time");
   assert.match(detailRows(aws, now, false).runHeader, /^current run · 11-30 12z · 15 day/);
   assert.equal(resolveColumnRun(aws, { init_time: time("12") }).timing, "on_time");
+
+  // a complete 6 day run beside the 15 day run still in flight at 12z: the
+  // last run is the newest finished run the grid shows, never the hidden 6 day
+  Object.assign(twelve, { status: "complete", timing: "on_time" });
+  [aws] = mergeVariantRows([aws15, aws6]);
+  assert.equal(resolveColumnRun(aws, { init_time: time("12") }).variant.id, "ifs-15d");
+  assert.match(detailRows(aws, now, false).runHeader, /^current run · 11-30 12z · 15 day/);
+  assert.match(detailRows(aws, now, false).lastHeader, /^last run · 11-30 06z · 6 day/);
+
+  // the 15 day run is due at 12z but unreported: the 6 day run in flight
+  // there is what the grid shows, so it keeps the ETA and the current run
+  aws15.recent_inits = aws15.recent_inits.filter(({ init_time }) => init_time !== time("12"));
+  Object.assign(twelve, { status: "in_flight", timing: "on_time" });
+  [aws] = mergeVariantRows([aws15, aws6]);
+  assert.equal(resolveColumnRun(aws, { init_time: time("12") }).variant.id, "ifs-6d");
+  assert.equal(etaTarget(aws).initTime, time("12"));
+  assert.equal(etaTarget(aws).init.variant.id, "ifs-6d");
+  assert.match(detailRows(aws, now, false).runHeader, /^current run · 11-30 12z · 6 day/);
 });
 
 // A variant counts as due at an unreported init only from its own first report
