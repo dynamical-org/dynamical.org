@@ -14,8 +14,11 @@ const ASOS_BASE = "https://data.source.coop/dynamical/asos-parquet";
 // The order is curated: producer groups NOAA, ECMWF, then the rest
 // alphabetically (ECCC, Google); within a producer, a family stays together,
 // deterministic before ensemble — GFS, GEFS, then the regional HRRR, RRFS, RRFS
-// ENS and REFS (scored from its ensemble mean); IFS, then AIFS. A model added here goes beside its family. One that is published before
-// it is listed falls after every listed model, alphabetically.
+// ENS and REFS (scored from its ensemble mean); IFS, then AIFS. WeatherNext 2
+// precedes WeatherNext 3, whose 15 day products precede 48 hour, with 0.1 degree
+// before 0.05 degree station-trained in each horizon. A model added here goes
+// beside its family. One published before it is listed falls after every listed
+// model, alphabetically.
 export const MODEL_STYLE = new Map([
   ["NOAA GFS", "#56B4E9"],
   ["NOAA GEFS", "#0173B2"],
@@ -28,6 +31,10 @@ export const MODEL_STYLE = new Map([
   ["ECMWF AIFS ENS", "#CC79A7"],
   ["ECCC HRDPS", "#CA9161"],
   ["Google WeatherNext 2, virtual", "#F0E442"],
+  ["Google WeatherNext 3, 15 day, 0.1 degree, virtual", "#7B68EE"],
+  ["Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual", "#808000"],
+  ["Google WeatherNext 3, 48 hour, 0.1 degree, virtual", "#767676"],
+  ["Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual", "#8C564B"],
 ]);
 // A model published before it is pinned above still gets a color, but one taken
 // by position among the unpinned models in the chart, so it can differ between
