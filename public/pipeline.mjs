@@ -503,7 +503,7 @@ export function mergeVariantRows(products) {
   const stores = merged.filter(isDynamicalRow);
   if (stores.length < 2) return merged;
   return merged.map((row) => {
-    const horizon = isDynamicalRow(row) && variantHorizon(row.variant);
+    const horizon = isDynamicalRow(row) && horizonLabel(row.variant) && variantHorizon(row.variant);
     return horizon ? { ...row, rowTitle: `${displayRowLabel(row.row_label)}, ${horizon}` } : row;
   });
 }
@@ -866,7 +866,10 @@ export function familyInitColumns(rows) {
 /* What a row shows at an init. A merged source row shows its longest variant
    with a report there, else its longest variant scheduled there: at a shared
    init the shorter variant checks the same files as the start of the longer.
-   A row with nothing scheduled leaves the slot blank. */
+   An unreported slot counts as scheduled only inside its variant's history,
+   from the oldest report of that variant anywhere in the family (sources and
+   stores share variant ids), as `column.variants` lists. A row with nothing
+   scheduled leaves the slot blank. */
 export function resolveColumnRun(row, column) {
   const { init_time } = column;
   const members = rowMembers(row);
@@ -1168,7 +1171,8 @@ function jointIndex(product, runs, leads) {
   return index;
 }
 
-function splitFacetLanes(columns, at = Math.ceil(columns.length / FACET_LANES)) {
+function splitFacetLanes(columns) {
+  const at = Math.ceil(columns.length / FACET_LANES);
   return at > 0 && at < columns.length ? [columns.slice(0, at), columns.slice(at)] : [columns];
 }
 
@@ -1356,16 +1360,23 @@ function runSeverity(init) {
   return init.status === "pending" || init.status === "unobserved" ? 0 : 1;
 }
 
-function summaryRun(product, includes, latest = (product.recent_inits ?? []).findLast(includes)) {
+/* The runs the grid shows. On a merged source row a shorter variant's run at
+   an init where a longer one also reported checks the same files as the start
+   of the longer run, so only the longer is shown, and the summary, ETA and
+   details follow the same run. */
+function shownRuns(product) {
   const recent = product.recent_inits ?? [];
-  if (!latest || !product.memberIds) return latest;
-  const time = Date.parse(latest.init_time);
-  return recent.reduce((worst, init) => {
-    if (!includes(init) || Date.parse(init.init_time) !== time) return worst;
-    const severity = runSeverity(init) - runSeverity(worst);
-    return severity > 0 || (severity === 0 && horizonHours(init.variant) > horizonHours(worst.variant))
-      ? init : worst;
-  }, latest);
+  if (!product.memberIds) return recent;
+  const longest = new Map();
+  for (const init of recent) {
+    const ms = Date.parse(init.init_time);
+    longest.set(ms, Math.max(longest.get(ms) ?? -Infinity, horizonHours(init.variant)));
+  }
+  return recent.filter((init) => horizonHours(init.variant) === longest.get(Date.parse(init.init_time)));
+}
+
+function summaryRun(product, includes, latest = shownRuns(product).findLast(includes)) {
+  return latest;
 }
 
 // The runs a row can be waiting on: pending ones, and those in flight that are
@@ -1385,24 +1396,21 @@ function liveRunOf(product) {
     !(Date.parse(init.init_time) < (finishedAt.get(init.variant?.id) ?? -Infinity)));
 }
 
-// The run in flight a row is about, of those not stale. With several at once,
-// one judged delayed leads, else the oldest: it is the one people have waited
-// on longest and the next to finish. At one init the later entry, the longer
-// variant, wins a tie.
+// The run in flight a row is about, of those shown and not stale. With several
+// at once, one judged delayed leads, else the oldest: it is the one people
+// have waited on longest and the next to finish.
 function inFlightRun(product, live = liveRunOf(product)) {
-  return (product.recent_inits ?? []).reduce((lead, init) => {
+  return shownRuns(product).reduce((lead, init) => {
     if (init.status !== "in_flight" || !live(init)) return lead;
     if (!lead) return init;
-    const severity = runSeverity(init) - runSeverity(lead);
-    return severity > 0 || (severity === 0 && Date.parse(init.init_time) === Date.parse(lead.init_time))
-      ? init : lead;
+    return runSeverity(init) > runSeverity(lead) ? init : lead;
   }, undefined);
 }
 
 // The run the summary and the current-run column follow: the one in flight,
 // else the upcoming one, the latest pending. A newer init that has passed with
-// nothing arrived must not hide an older run still arriving. Variants sharing
-// the chosen init settle it as summaryRun does, on severity then horizon.
+// nothing arrived must not hide an older run still arriving. At an init two
+// variants share, a merged source row follows the longer, as its grid does.
 function currentRun(product) {
   const live = liveRunOf(product);
   const running = inFlightRun(product, live);

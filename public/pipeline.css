@@ -220,9 +220,10 @@
   );
 }
 
+/* nothing was due at this init: empty space that still holds the column */
 .pipeline-cell.g-not_scheduled {
-  border-color: var(--pill-muted-border);
-  background: var(--pill-muted-bg);
+  border: 0;
+  background: none;
 }
 
 .pipeline-cell.g-beyond_horizon {

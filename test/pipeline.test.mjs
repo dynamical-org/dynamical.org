@@ -826,6 +826,80 @@ test("legacy rows without a variant keep their own rows and axes", () => {
   assert.equal(sharedInitAxes(mixed, new Map(), false).has("aws-15d"), false);
 });
 
+test("a store whose variant names no horizon keeps the plain title", () => {
+  const { products } = ifsEnsSection();
+  const cadenceOnly = {
+    ...products[4], id: "store-every-6h", variant: { id: "every-6h", label: "every 6 h" },
+  };
+  const rows = mergeVariantRows([products[1], cadenceOnly]);
+  assert.deepEqual(rows.map(rowTitle), ["dynamical.org, 15 day", "dynamical.org"]);
+  assert.equal(rows[1].rowTitle, undefined);
+});
+
+// The grid, the summary, the ETA and the details tell one story at an init
+// two variants of a merged source row share: the longer run's.
+test("a merged source row's summary and details follow the run its grid shows", () => {
+  const { time, products } = ifsEnsSection();
+  const [aws15, , , aws6] = products;
+  const now = Date.parse("2026-11-30T19:00:00Z");
+  // a failed 6 day run beside a complete 15 day run at 12z, the newest init
+  aws6.recent_inits = aws6.recent_inits.filter(({ init_time }) => init_time !== time("18"));
+  for (const init of aws6.recent_inits) init.status = init.init_time === time("12") ? "failed" : "complete";
+  let [aws] = mergeVariantRows([aws15, aws6]);
+  const at12 = resolveColumnRun(aws, { init_time: time("12") });
+  assert.equal(at12.variant.id, "ifs-15d");
+  assert.equal(at12.status, "complete");
+  assert.match(detailRows(aws, now, false).lastHeader, /^last run · 11-30 12z · 15 day/);
+
+  // a delayed 6 day run in flight beside an on-time 15 day run at 12z
+  aws15.recent_inits.at(-1).status = "in_flight";
+  aws15.recent_inits.at(-1).timing = "on_time";
+  const twelve = aws6.recent_inits.find(({ init_time }) => init_time === time("12"));
+  Object.assign(twelve, { status: "in_flight", timing: "delayed" });
+  [aws] = mergeVariantRows([aws15, aws6]);
+  const target = etaTarget(aws);
+  assert.equal(target.initTime, time("12"));
+  assert.equal(target.init.variant.id, "ifs-15d");
+  assert.equal(target.init.timing, "on_time");
+  assert.match(detailRows(aws, now, false).runHeader, /^current run · 11-30 12z · 15 day/);
+  assert.equal(resolveColumnRun(aws, { init_time: time("12") }).timing, "on_time");
+});
+
+// A variant counts as due at an unreported init only from its own first report
+// in the family on: before that, its slot is blank rather than unobserved.
+test("a slot before a variant's history in the family is blank, after it unobserved", () => {
+  const time = (hour) => `2026-11-30T${hour}:00:00Z`;
+  const product = (id, source_label, variant, hours, reported) => ({
+    id,
+    row_label: source_label ?? "dynamical.org · virtual",
+    source_label,
+    variant,
+    init_hours: hours,
+    lead_groups: [{ name: "forecast", label: "18h" }],
+    recent_inits: reported.map((hour) => ({
+      init_time: time(hour), status: "complete",
+      lead_groups: [{ name: "forecast", status: "complete", leads_expected: 1, leads_available: 1 }],
+    })),
+  });
+  const long = { id: "48h", label: "48 hour · every 6 h" };
+  const short = { id: "18h", label: "18 hour · hourly" };
+  const hourly = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, "0"));
+  const rows = mergeVariantRows([
+    product("aws-48h", "AWS", long, ["00", "06", "12", "18"], ["06", "12"]),
+    product("store-48h", null, long, ["00", "06", "12", "18"], ["06", "12"]),
+    product("aws-18h", "AWS", short, hourly, ["11", "12"]),
+    product("store-18h", null, short, hourly, ["12"]),
+  ]);
+  const store = rows.find((row) => row.id === "store-18h");
+  const columns = pipeline.familyInitColumns(rows);
+  const at = (hour) => resolveColumnRun(store, columns.find(({ init_time }) => init_time === time(hour))).status;
+  // 06z is before any 18 hour report in the family
+  assert.equal(at("06"), "not_scheduled");
+  // 11z is inside the 18 hour history, so the store's missing run is unobserved
+  assert.equal(at("11"), "unobserved");
+  assert.equal(at("12"), "complete");
+});
+
 test("a single-variant family keeps one column for each reported init", () => {
   const { time, long } = variantPair();
   const rows = mergeVariantRows([long, {
@@ -929,34 +1003,37 @@ test("disjoint schedules retain both runs and re-key a virtual forecast band by 
 
 test("an active short run keeps its own ETA beside a completed long run", () => {
   const { time, long, short } = variantPair();
-  short.recent_inits = [{ ...short.recent_inits[0], status: "in_flight" }];
+  short.recent_inits = [{ ...short.recent_inits[1], status: "in_flight" }];
   short.latency_stats = { p95_s: 3600 };
   const [row] = mergeVariantRows([long, short]);
-  const details = detailRows(row, Date.parse(time("00")), false);
-  assert.equal(etaTarget(row).target, "2026-07-25T01:00:00.000Z");
+  const details = detailRows(row, Date.parse(time("01")), false);
+  assert.equal(etaTarget(row).target, "2026-07-25T02:00:00.000Z");
   assert.match(details.runHeader, /18 hour/);
   assert.match(details.lastHeader, /48 hour/);
 });
 
-test("a delayed short run wins the ETA and current header over an on-time long run", () => {
+// At an init both variants reported, a merged source row shows only the
+// longer run, and its summary follows that run whatever the shorter one says.
+test("an on-time long run keeps the ETA and current header over a delayed short run at its init", () => {
   const { time, long, short } = variantPair();
   long.recent_inits[0] = { ...long.recent_inits[0], status: "in_flight", timing: "on_time" };
   long.latency_stats = { p95_s: 7200 };
   short.recent_inits = [{ ...short.recent_inits[0], status: "in_flight", timing: "delayed" }];
   short.latency_stats = { p95_s: 3600 };
   const [row] = mergeVariantRows([long, short]);
-  assert.equal(etaTarget(row).target, "2026-07-25T01:00:00.000Z");
-  assert.match(detailRows(row, Date.parse(time("00")), false).runHeader, /18 hour/);
+  assert.equal(etaTarget(row).target, "2026-07-25T02:00:00.000Z");
+  assert.match(detailRows(row, Date.parse(time("00")), false).runHeader, /48 hour/);
 });
 
-test("an on-time short run wins the ETA over a pending long run", () => {
+test("a pending long run keeps the ETA over an on-time short run at its init", () => {
   const { long, short } = variantPair();
   long.recent_inits[0] = { ...long.recent_inits[0], status: "pending", timing: null };
   long.latency_stats = { p95_s: 7200 };
   short.recent_inits = [{ ...short.recent_inits[0], status: "in_flight", timing: "on_time" }];
   short.latency_stats = { p95_s: 3600 };
   const [row] = mergeVariantRows([long, short]);
-  assert.equal(etaTarget(row).target, "2026-07-25T01:00:00.000Z");
+  assert.equal(etaTarget(row).init.variant.id, "48h");
+  assert.equal(etaTarget(row).target, "2026-07-25T02:00:00.000Z");
 });
 
 test("equal on-time runs at one init keep the longest horizon in the row summary", () => {
@@ -976,11 +1053,11 @@ test("equal on-time runs at one init keep the longest horizon in the row summary
   assert.match(detailRows(complete, now, false).lastHeader, /48 hour/);
 });
 
-test("the last-run header reveals a failed short run beside an on-time long run", () => {
+test("the last-run header names the long run the grid shows, not a failed short run at its init", () => {
   const { time, long, short } = variantPair();
   short.recent_inits = [short.recent_inits[0]];
   const [row] = mergeVariantRows([long, short]);
-  assert.match(detailRows(row, Date.parse(time("06")), false).lastHeader, /18 hour/);
+  assert.match(detailRows(row, Date.parse(time("06")), false).lastHeader, /^last run · 07-25 00z · 48 hour/);
 });
 
 // A newer init whose time has passed with nothing arrived must not hide the
@@ -1109,9 +1186,8 @@ test("the last run skips unobserved and unscheduled inits", () => {
   assert.match(detailRows(active, now, false).lastHeader, /^last run · 07-24 18z/);
 });
 
-// Facets follow the current run whenever it is the one in flight. A more
-// severe pending variant at the same init takes the summary, and then the
-// facets keep to the run actually arriving.
+// Facets follow the current run whenever it is the one in flight. At an init
+// both variants reported, that is the longer run, as the grid shows.
 test("facet rows follow the current run in flight on a merged row", () => {
   const { time, long, short } = variantPair();
   const facets = (label) => [{
@@ -1121,12 +1197,12 @@ test("facet rows follow the current run in flight on a merged row", () => {
   long.recent_inits = [{ ...long.recent_inits[0], status: "in_flight", timing: "on_time", facets: facets("long") }];
   short.recent_inits = [{ ...short.recent_inits[0], status: "in_flight", timing: "delayed", facets: facets("short") }];
   const [row] = mergeVariantRows([long, short]);
-  assert.equal(etaTarget(row).init.variant.id, "18h");
-  assert.deepEqual(facetRows(row).map((facet) => facet.label), ["short"]);
+  assert.equal(etaTarget(row).init.variant.id, "48h");
+  assert.deepEqual(facetRows(row).map((facet) => facet.label), ["long"]);
   long.recent_inits[0] = { ...long.recent_inits[0], status: "pending", timing: "delayed" };
   const [pendingLong] = mergeVariantRows([long, short]);
   assert.equal(etaTarget(pendingLong).init.variant.id, "48h");
-  assert.deepEqual(facetRows(pendingLong).map((facet) => facet.label), ["short"]);
+  assert.deepEqual(facetRows(pendingLong).map((facet) => facet.label), ["long"]);
 });
 
 test("compact horizon labels keep two-digit hour and day variants within three glyphs", () => {
@@ -3945,14 +4021,14 @@ test("an upcoming band ETA reads the next init's cycle", () => {
 
 test("a merged-row variant reads its own cycle, not the longest member's", () => {
   const { time, long, short } = variantPair();
-  short.recent_inits = [{ ...short.recent_inits[0], status: "in_flight" }];
+  short.recent_inits = [{ ...short.recent_inits[1], status: "in_flight" }];
   long.latency_stats = { p95_s: 7200 };
   short.latency_stats = { p95_s: 3600 };
-  long.cycle_thresholds = { "00": { p95_s: 600 } };
-  short.cycle_thresholds = { "00": { p95_s: 1800 } };
+  long.cycle_thresholds = { "01": { p95_s: 600 } };
+  short.cycle_thresholds = { "01": { p95_s: 1800 } };
   const [row] = mergeVariantRows([long, short]);
-  assert.equal(etaTarget(row).target, "2026-07-25T00:30:00.000Z");
-  assert.match(detailRows(row, Date.parse(time("00")), false).runHeader, /18 hour/);
+  assert.equal(etaTarget(row).target, "2026-07-25T01:30:00.000Z");
+  assert.match(detailRows(row, Date.parse(time("01")), false).runHeader, /18 hour/);
 });
 
 test("a merged row's recomputed next completion reads that init's cycle p95", () => {

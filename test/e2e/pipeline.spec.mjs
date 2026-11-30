@@ -482,13 +482,18 @@ test.describe("model families with staggered schedules", () => {
     await expect(band(aws, "00")).toHaveClass(/\bg-complete\b/);
     await expect(band(aws, "06")).toHaveAttribute("data-variant", "ecmwf-ifs-ens-short");
     await expect(band(aws, "06")).toHaveClass(/\bg-complete\b/);
-    // the 15 day store has no 06z or 18z run: a blank slot, not a missing one
+    // the 15 day store has no 06z or 18z run: empty space that keeps its
+    // column, not a missing or unobserved mark
     for (const [hour, day] of [["06", "25"], ["18", "24"]]) {
       const blank = band(long, hour, day);
       await expect(blank).toHaveClass(/\bg-not_scheduled\b/);
       await expect(blank).toHaveCSS("background-image", "none");
+      await expect(blank).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(blank).toHaveCSS("border-top-width", "0px");
       await expect(blank.locator(".pipeline-cell-fill")).toBeHidden();
       await expect(blank).toHaveAttribute("title", `6d · 15 day run · not scheduled at ${hour}z`);
+      const [empty, run] = await Promise.all([blank, band(short, hour, day)].map((cell) => cell.boundingBox()));
+      expect([empty.x, empty.width]).toEqual([run.x, run.width]);
     }
     await expect(band(long, "00")).toHaveClass(/\bg-complete\b/);
     await expect(band(short, "06")).toHaveClass(/\bg-complete\b/);
