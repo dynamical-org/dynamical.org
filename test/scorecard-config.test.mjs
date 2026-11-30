@@ -31,6 +31,7 @@ const {
   initDB,
   legendLabel,
   modelColors,
+  metricModelColors,
   modelCoversRegion,
   rankWithinLead,
   scoreDistance,
@@ -281,24 +282,20 @@ test("ranking keeps every row and leaves the input alone", () => {
   );
 });
 
-// Bars take their x slot from modelColors' domain, shared by every lead, so a
-// model sits in the same place at every lead whichever model ranks first there.
-test("bars keep the legend's model order whatever the scores or input order", () => {
+test("missing scores cannot extend a model's horizon past its last finite score", () => {
   const input = [
-    ...rows(0, { "Some New Model": 1, "NOAA GFS": 3, "ECMWF IFS ENS": 2, "ECCC HRDPS": null }),
-    ...rows(1, { "Another Model": 1, "NOAA GFS": 1, "NOAA HRRR": 5 }),
+    ...rows(0, { "NOAA HRRR": 3, "NOAA GFS": 1, "NOAA GEFS": 2, "ECCC HRDPS": null }),
+    ...rows(2, { "NOAA HRRR": NaN, "NOAA GFS": -1, "NOAA GEFS": 0, "New Model B": 2, "New Model A": 1 }),
+    ...rows(3, { "NOAA GEFS": 0, "ECMWF IFS ENS": -2 }),
+    ...rows(10, { "NOAA HRRR": Infinity, "ECCC HRDPS": null }),
   ];
-  const expected = [
-    "NOAA GFS",
-    "NOAA HRRR",
-    "ECMWF IFS ENS",
-    "ECCC HRDPS",
-    "Another Model",
-    "Some New Model",
-  ];
+  const original = modelColors(input.map((row) => row.model));
   for (const shuffled of [input, [...input].reverse()]) {
-    // A model whose only value is missing keeps its slot too.
-    assert.deepEqual(modelColors(shuffled.map((r) => r.model)).domain, expected);
+    const { domain, range } = metricModelColors(shuffled);
+    assert.deepEqual(domain, [
+      "NOAA GEFS", "ECMWF IFS ENS", "NOAA GFS", "New Model A", "New Model B", "NOAA HRRR", "ECCC HRDPS",
+    ]);
+    assert.deepEqual(range, domain.map((model) => original.range[original.domain.indexOf(model)]));
   }
 });
 

@@ -3,7 +3,7 @@
 const STATS_URL = "https://assets.dynamical.org/scorecard/statistics.parquet";
 const ASOS_BASE = "https://data.source.coop/dynamical/asos-parquet";
 
-// Color for each published model, and the legend and bar order. Color is what
+// Color for each published model, and the order for equal horizons. Color is what
 // ties a bar to its legend entry, so it must not depend on which other models a
 // chart happens to hold. Every model in statistics.parquet is pinned here. AIFS
 // ENS, AIFS Single and WeatherNext keep the colors the country page gave them
@@ -17,8 +17,8 @@ const ASOS_BASE = "https://data.source.coop/dynamical/asos-parquet";
 // ENS and REFS (scored from its ensemble mean); IFS, then AIFS. WeatherNext 2
 // precedes WeatherNext 3, whose 15 day products precede 48 hour, with 0.1 degree
 // before 0.05 degree station-trained in each horizon. A model added here goes
-// beside its family. One published before it is listed falls after every listed
-// model, alphabetically.
+// beside its family. One published before it is listed sorts alphabetically after the
+// listed models with the same horizon.
 export const MODEL_STYLE = new Map([
   ["NOAA GFS", "#56B4E9"],
   ["NOAA GEFS", "#0173B2"],
@@ -121,8 +121,7 @@ export const DEFAULT_METRIC = {
 };
 
 // Stable model order: pinned models in MODEL_STYLE order, then the rest
-// alphabetically. It orders the legend, assigns fallback colors, and places the
-// bars in every lead time, so a model keeps its slot whichever model ranks first.
+// alphabetically. Used for fallback colors and to break equal-horizon ties.
 export function compareModels(a, b) {
   const knownOrder = [...MODEL_STYLE.keys()];
   const ai = knownOrder.indexOf(a);
@@ -133,8 +132,7 @@ export function compareModels(a, b) {
   return ai - bi;
 }
 
-// The color scale for the models a chart holds: `domain` in stable order (which
-// is also the legend order) and `range` the matching colors.
+// Assign fallback colors in curated order, independently of forecast horizon.
 export function modelColors(models) {
   const domain = [...new Set(models)].sort(compareModels);
   let fallbackIdx = 0;
@@ -143,6 +141,20 @@ export function modelColors(models) {
     return FALLBACK_COLORS[fallbackIdx++ % FALLBACK_COLORS.length];
   });
   return { domain, range };
+}
+
+// Longest horizon first, so trailing leads have their empty slots on the right.
+export function metricModelColors(rows) {
+  const horizon = new Map();
+  for (const { model, lead_time_days, value } of rows) {
+    const previous = horizon.get(model) ?? -Infinity;
+    horizon.set(model, Number.isFinite(value) ? Math.max(previous, lead_time_days) : previous);
+  }
+  const { domain, range } = modelColors(horizon.keys());
+  const colors = new Map(domain.map((model, i) => [model, range[i]]));
+  // A stable sort preserves curated order for ties, including all-missing models.
+  domain.sort((a, b) => horizon.get(b) - horizon.get(a));
+  return { domain, range: domain.map((model) => colors.get(model)) };
 }
 
 // How far a value is from the best possible score, in the metric's direction:
@@ -345,8 +357,7 @@ async function windowIsPublished(windowDays, context) {
 // query so a spec can draw rows it chose — ties, gaps, missing values — that the
 // live file may not hold on any given day.
 export function metricChart(Plot, rows, { cfg, yLabel, width }) {
-  // Derive available models from the data rather than a hardcoded list.
-  const colors = modelColors(rows.map((d) => d.model));
+  const colors = metricModelColors(rows);
 
   const bars = rankWithinLead(rows, cfg);
   const chart = Plot.plot({
