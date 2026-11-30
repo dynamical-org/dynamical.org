@@ -2651,6 +2651,36 @@
           ]
         },
         {
+          "id": "fixture-ifs-15-day-store",
+          "row_label": "dynamical.org · virtual",
+          "source_label": null,
+          "source": "fixture-ifs-15-day-store",
+          "cadence_hours": 12,
+          "variant": {
+            "id": "ecmwf-ifs-ens-long",
+            "label": "15 day · every 12 h"
+          },
+          "init_hours": ["00", "12"],
+          "lead_groups": [{"name": "f144", "label": "6d"}, {"name": "f360", "label": "15d"}],
+          "recent_inits": [
+            {
+              "init_time": "2026-07-24T12:00:00Z",
+              "status": "complete",
+              "lead_groups": [{"name": "f144", "status": "complete", "leads_expected": 1, "leads_available": 1}, {"name": "f360", "status": "complete", "leads_expected": 2, "leads_available": 2}]
+            },
+            {
+              "init_time": "2026-07-25T00:00:00Z",
+              "status": "complete",
+              "lead_groups": [{"name": "f144", "status": "complete", "leads_expected": 1, "leads_available": 1}, {"name": "f360", "status": "complete", "leads_expected": 2, "leads_available": 2}]
+            },
+            {
+              "init_time": "2026-07-25T12:00:00Z",
+              "status": "complete",
+              "lead_groups": [{"name": "f144", "status": "complete", "leads_expected": 1, "leads_available": 1}, {"name": "f360", "status": "complete", "leads_expected": 2, "leads_available": 2}]
+            }
+          ]
+        },
+        {
           "id": "fixture-ifs-15-day-mirror",
           "row_label": "GCS",
           "variant": {
@@ -2679,7 +2709,7 @@
             "id": "ecmwf-ifs-ens-short",
             "label": "6 day · every 6 h"
           },
-          "init_hours": ["06", "18"],
+          "init_hours": ["00", "06", "12", "18"],
           "lead_groups": [{"name": "f144", "label": "6d"}],
           "recent_inits": [
             {
@@ -2689,6 +2719,41 @@
             },
             {
               "init_time": "2026-07-25T06:00:00Z",
+              "status": "complete",
+              "lead_groups": [{"name": "f144", "status": "complete", "leads_expected": 1, "leads_available": 1}]
+            }
+          ]
+        },
+        {
+          "id": "fixture-ifs-6-day-store",
+          "row_label": "dynamical.org · virtual",
+          "source_label": null,
+          "source": "fixture-ifs-6-day-store",
+          "cadence_hours": 6,
+          "variant": {
+            "id": "ecmwf-ifs-ens-short",
+            "label": "6 day · every 6 h"
+          },
+          "init_hours": ["00", "06", "12", "18"],
+          "lead_groups": [{"name": "f144", "label": "6d"}],
+          "recent_inits": [
+            {
+              "init_time": "2026-07-24T18:00:00Z",
+              "status": "complete",
+              "lead_groups": [{"name": "f144", "status": "complete", "leads_expected": 1, "leads_available": 1}]
+            },
+            {
+              "init_time": "2026-07-25T00:00:00Z",
+              "status": "complete",
+              "lead_groups": [{"name": "f144", "status": "complete", "leads_expected": 1, "leads_available": 1}]
+            },
+            {
+              "init_time": "2026-07-25T06:00:00Z",
+              "status": "complete",
+              "lead_groups": [{"name": "f144", "status": "complete", "leads_expected": 1, "leads_available": 1}]
+            },
+            {
+              "init_time": "2026-07-25T12:00:00Z",
               "status": "complete",
               "lead_groups": [{"name": "f144", "status": "complete", "leads_expected": 1, "leads_available": 1}]
             }

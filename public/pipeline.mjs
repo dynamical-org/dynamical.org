@@ -24,7 +24,6 @@ const DASHBOARD_VERSIONS = new Set([2, 3]); // granular schemas; the lead-only s
 const CELL_PX = 12; // one measurement, the same size in every view
 const CLUMP_GAP_PX = 2; // between the lead columns within one run
 const RUN_GAP_PX = 6; // between different inits
-const VARIANT_GAP_PX = 2; // between variants of the same init
 const FACET_CELL_PX = 8; // compact rows when a facet owns the vertical axis
 const FACET_CLUMP_GAP_PX = 1; // lead columns remain visibly separate
 const FACET_RUN_GAP_PX = 6; // separate runs after the lead columns compact
@@ -390,7 +389,10 @@ function columnKey({ init_time, variant }) {
 }
 
 /* Combine source rows while retaining each variant's schedule and reports.
-   The longest member still supplies the common lead scale and history stats. */
+   The longest member still supplies the common lead scale and history stats.
+   dynamical.org stores are different datasets, so each keeps a row of its own
+   where the merged row would be, longest horizon first, titled by its horizon
+   when the section has more than one. */
 export function mergeVariantRows(products) {
   const rows = [];
   const byLabel = new Map();
@@ -404,10 +406,10 @@ export function mergeVariantRows(products) {
     members.push(product);
   }
 
-  return rows.map((rowProducts) => {
+  const merged = rows.flatMap((rowProducts) => {
     rowProducts.sort((a, b) => horizonHours(b.variant) - horizonHours(a.variant));
     const [longest] = rowProducts;
-    if (rowProducts.length === 1) return withCycleCoverage(longest);
+    if (rowProducts.length === 1 || isDynamicalRow(longest)) return rowProducts.map(withCycleCoverage);
     const canonical = new Map(leadAxis(longest).map(({ key, label }) => [label, key]));
     const members = rowProducts.map((product) => {
       const axis = leadAxis(product);
@@ -497,6 +499,12 @@ export function mergeVariantRows(products) {
       sizingLeadGroups: sizingRun(longest)?.lead_groups ?? [],
       recent_inits: recent,
     };
+  });
+  const stores = merged.filter(isDynamicalRow);
+  if (stores.length < 2) return merged;
+  return merged.map((row) => {
+    const horizon = isDynamicalRow(row) && variantHorizon(row.variant);
+    return horizon ? { ...row, rowTitle: `${displayRowLabel(row.row_label)}, ${horizon}` } : row;
   });
 }
 
@@ -825,15 +833,16 @@ export function runsThatFit(product, availablePx, local, {
   return runsFitting(availablePx, gutter, column, RUN_GAP_PX);
 }
 
-/* A report always supplies a column for its variant. At other reported inits
-   in the family, a variant appears if its schedule and history include them. */
+/* One column per reported init in the family. A column names the variants
+   that may fill it: any that reported the init, and any whose schedule and
+   history include it. */
 export function familyInitColumns(rows) {
   const times = new Map();
   const variants = new Map();
   for (const product of rows.flatMap(rowMembers)) {
     const id = product.variant?.id;
     if (!variants.has(id)) {
-      variants.set(id, { variant: product.variant, oldest: Infinity, products: [], reported: new Set() });
+      variants.set(id, { oldest: Infinity, products: [], reported: new Set() });
     }
     const entry = variants.get(id);
     entry.products.push(product);
@@ -844,63 +853,44 @@ export function familyInitColumns(rows) {
       if (!times.has(ms)) times.set(ms, init_time);
     }
   }
-  const ordered = [...variants.values()].sort((a, b) => horizonHours(b.variant) - horizonHours(a.variant));
-  return [...times].sort(([a], [b]) => a - b).flatMap(([ms, init_time]) =>
-    ordered.flatMap(({ variant, oldest, products, reported }) =>
+  return [...times].sort(([a], [b]) => a - b).map(([ms, init_time]) => ({
+    init_time,
+    variants: new Set([...variants].flatMap(([id, { oldest, products, reported }]) =>
       reported.has(ms) || (ms >= oldest && products.some((product) => scheduledAt(product, init_time)))
-        ? [{ init_time, variant }]
+        ? [id]
         : [],
-    ),
-  );
+    )),
+  }));
 }
 
+/* What a row shows at an init. A merged source row shows its longest variant
+   with a report there, else its longest variant scheduled there: at a shared
+   init the shorter variant checks the same files as the start of the longer.
+   A row with nothing scheduled leaves the slot blank. */
 export function resolveColumnRun(row, column) {
-  const { init_time, variant } = column;
-  const member = rowMembers(row).find((product) => product.variant?.id === variant?.id);
-  const own = row.reportedRuns
-    ? row.reportedRuns.get(columnKey(column))
-    : member?.recent_inits.find((init) => Date.parse(init.init_time) === Date.parse(init_time));
-  if (own) {
-    return own.init_time === init_time ? own : { ...own, init_time };
+  const { init_time } = column;
+  const members = rowMembers(row);
+  for (const member of members) {
+    const own = row.reportedRuns
+      ? row.reportedRuns.get(columnKey({ init_time, variant: member.variant }))
+      : member.recent_inits.find((init) => Date.parse(init.init_time) === Date.parse(init_time));
+    if (own) return own.init_time === init_time ? own : { ...own, init_time };
   }
-  return member && scheduledAt(member, init_time)
+  const member = members.find((product) =>
+    (!column.variants || column.variants.has(product.variant?.id)) && scheduledAt(product, init_time));
+  const variant = member?.variant;
+  return member
     ? {
-        ...column, status: "unobserved", unreported: true,
+        init_time, variant, status: "unobserved", unreported: true,
         coverage: cycleCoverage(
           member, init_time, row.variantNames?.get(variant?.id), row.variantCoverage?.get(variant?.id),
         ),
       }
-    : { ...column, status: "not_scheduled" };
+    : { init_time, status: "not_scheduled" };
 }
 
-function columnGap(previous, current, gap = RUN_GAP_PX) {
-  return previous?.init_time === current?.init_time ? VARIANT_GAP_PX : gap;
-}
-
-function pairedColumnStyle(columns, index) {
-  const gap = columnGap(columns[index - 1], columns[index]);
-  return gap === RUN_GAP_PX ? null : `margin-inline-start:${gap - RUN_GAP_PX}px`;
-}
-
-function fittedColumns(columns, available, gutter, width) {
-  const usable = available - gutter - BAND_GUTTER_GAP_PX - FIT_SLACK_PX;
-  let start = columns.length;
-  let used = 0;
-  while (start > 0) {
-    let first = start - 1;
-    while (first > 0 && columns[first - 1].init_time === columns[first].init_time) first -= 1;
-    const size = start - first;
-    const next = used + (used ? RUN_GAP_PX : 0) + size * width + (size - 1) * VARIANT_GAP_PX;
-    if (next > usable || columns.length - first > RUNS_MAX) break;
-    start = first;
-    used = next;
-  }
-  // Keep a complete init together whenever it fits.
-  return columns.slice(Math.min(start, columns.length - 1));
-}
-
-/* The shared gutter, column width and fit put each variant at the same
-   position across the family's source rows. Legacy rows keep their own axes. */
+/* The shared gutter, column width and fit put each init at the same position
+   across the family's rows. Legacy rows keep their own axes. */
 export function sharedInitAxes(products, widths, local) {
   const rows = products.filter((row) => row.variant);
   if (!rows.length) return new Map();
@@ -908,16 +898,17 @@ export function sharedInitAxes(products, widths, local) {
   const gutter = Math.max(...rows.map((row) => gutterPx(bandsOf(row))));
   const column = initColumnPx({ recent_inits: all }, selectedTimeZone(local));
   const available = Math.min(...rows.map((row) => widths.get(row.id) || Infinity));
-  const columns = fittedColumns(all, available, gutter, column);
+  const columns = all.slice(-runsFitting(available, gutter, column, RUN_GAP_PX));
   const showVariants = new Set(rows.flatMap(rowMembers).map((row) => row.variant.id)).size > 1;
   const axis = { gutter, column, columns, showVariants };
   return new Map(rows.map((row) => [row.id, axis]));
 }
 
+// a run names its horizon wherever the family has more than one
 function axisRuns(product, columns, sharedAxis) {
   return sharedAxis ? columns.map((column) => {
     const run = resolveColumnRun(product, column);
-    return sharedAxis.showVariants && !run.variant ? { ...run, variant: column.variant } : run;
+    return sharedAxis.showVariants && !run.variant ? { ...run, variant: product.variant } : run;
   }) : columns;
 }
 
@@ -1133,46 +1124,22 @@ export function viewAt(product, index) {
   return views[wrapIndex(index, views.length)];
 }
 
-function initColumnGroups(columns) {
-  const groups = [];
-  for (const column of columns) {
-    const last = groups.at(-1);
-    if (last?.[0].init_time === column.init_time) last.push(column);
-    else groups.push([column]);
-  }
-  return groups;
-}
-
-/* One time tick across an init, with a compact horizon under each bar when
-   there is a choice of variants. Dates are shown only when they turn over. */
-function InitTiers({ columns, runWidth, local }) {
+/* One time tick per init. Dates are shown only when they turn over. */
+function InitTiers({ columns, local }) {
   const zone = selectedTimeZone(local);
-  const groups = initColumnGroups(columns);
-  const paired = groups.some((group) => group.length > 1);
   let previousDate = null;
-  const ticks = groups.map((group) => {
-    const { init_time } = group[0];
+  const ticks = columns.map(({ init_time }) => {
     const { date, time } = initParts(init_time, zone);
     const turned = date !== previousDate;
     previousDate = date;
-    const style = group.length > 1 ? `width:${group.length * runWidth + (group.length - 1) * VARIANT_GAP_PX}px` : null;
-    return { init_time, date: turned ? date : "", time, style };
+    return { init_time, date: turned ? date : "", time };
   });
-  return html`${paired && html`
-      <${Band} className="pipeline-band pipeline-band--foot" clumped>
-        ${groups.flatMap((group) => group.map((column, index) => html`<span
-          key=${columnKey(column)}
-          class="pipeline-run-horizon"
-          style=${pairedColumnStyle(group, index)}
-        >${group.length > 1 ? html`<span title=${column.variant?.label}>${horizonLabel(column.variant)}</span>` : null}</span>`))}
-      <//>`}
-    <${Band} className=${paired ? "pipeline-band" : "pipeline-band pipeline-band--foot"} clumped>
-      ${ticks.map(({ init_time, time, style }) => html`<span key=${init_time} class="pipeline-run-label"
-        style=${style} title=${initShort(init_time, local)}>${time}</span>`)}
+  return html`<${Band} className="pipeline-band pipeline-band--foot" clumped>
+      ${ticks.map(({ init_time, time }) => html`<span key=${init_time} class="pipeline-run-label"
+        title=${initShort(init_time, local)}>${time}</span>`)}
     <//>
     <${Band} clumped>
-      ${ticks.map(({ init_time, date, style }) => html`<span key=${init_time} class="pipeline-run-date"
-        style=${style}>${date}</span>`)}
+      ${ticks.map(({ init_time, date }) => html`<span key=${init_time} class="pipeline-run-date">${date}</span>`)}
     <//>`;
 }
 
@@ -1205,70 +1172,39 @@ function splitFacetLanes(columns, at = Math.ceil(columns.length / FACET_LANES)) 
   return at > 0 && at < columns.length ? [columns.slice(0, at), columns.slice(at)] : [columns];
 }
 
-function fitFacetLanes(columns, perLane) {
-  // Keep as much recent history as possible, then balance the two lanes
-  // while placing the break between inits.
-  const cuts = [0];
-  for (const group of initColumnGroups(columns)) cuts.push(cuts.at(-1) + group.length);
-  for (const start of cuts.slice(0, -1)) {
-    const count = columns.length - start;
-    if (count > perLane * FACET_LANES) continue;
-    const middle = start + Math.ceil(count / FACET_LANES);
-    const split = cuts.filter((cut) => cut >= start && cut - start <= perLane && columns.length - cut <= perLane)
-      .reduce((best, cut) => best == null || Math.abs(middle - cut) <= Math.abs(middle - best) ? cut : best, null);
-    if (split != null) return splitFacetLanes(columns.slice(start), split - start);
-  }
-  // A very narrow lane may hold just one variant of the newest init.
-  return splitFacetLanes(columns.slice(-perLane * FACET_LANES));
-}
-
 /* The facet-row field: one row per facet, one block per run, one column per
    lead group inside a block. Same squares and same hover labels as the banded
    field — only which dimension owns which axis changes.
 
    One grid per field, and every node a direct child of it, emitted in the
    order the eye reads: a lane's lead labels, then each facet's gutter label
-   followed by that facet's squares run by run, then the horizons, times and
-   dates. So a screen reader or a text selection follows the picture. Each
-   node is keyed by what it belongs to — the run's init and the facet — so
-   when the window rolls forward and a run moves from the newer lane up into
-   the older, its squares keep their nodes and only their grid areas change. */
+   followed by that facet's squares run by run, then the times and dates. So
+   a screen reader or a text selection follows the picture. Each node is keyed
+   by what it belongs to — the run's init and the facet — so when the window
+   rolls forward and a run moves from the newer lane up into the older, its
+   squares keep their nodes and only their grid areas change. */
 
 function FacetRowsField({ product, local, runCount, dimension, sharedAxis, fieldWidth }) {
   const { leads, extents, facets, runWidth, gutter } = facetGridGeometry(product, dimension);
   const leadWidth = (lead) => extents.get(lead.key) ?? FACET_CELL_PX;
-  const lanes = sharedAxis
-    ? fitFacetLanes(sharedAxis.columns, runsFitting(fieldWidth, gutter, runWidth, FACET_RUN_GAP_PX))
-    : splitFacetLanes(displayedRuns(product, runCount));
+  const lanes = splitFacetLanes(sharedAxis
+    ? sharedAxis.columns.slice(-runsFitting(fieldWidth, gutter, runWidth, FACET_RUN_GAP_PX) * FACET_LANES)
+    : displayedRuns(product, runCount));
   const runs = lanes.map((columns) => axisRuns(product, columns, sharedAxis));
   const joint = jointIndex(product, runs.flat(), leads);
   const zone = selectedTimeZone(local);
   const runsPerLane = Math.max(...lanes.map((lane) => lane.length));
-  const pairedTimes = new Set(initColumnGroups(lanes.flat())
-    .filter((group) => group.length > 1).map(([column]) => column.init_time));
-  const timeRow = facets.length + (pairedTimes.size ? 2 : 1);
+  const timeRow = facets.length + 1;
   const rowsPerLane = timeRow + 2;
   const rowOf = (lane, row) => lane * (rowsPerLane + 1) + row + 1;
-  const axisRows = pairedTimes.size ? "repeat(3, var(--label-h))" : "calc(var(--label-h) + 0.3rem) var(--label-h)";
-  const laneRows = `calc(var(--label-h) + 0.2rem) repeat(${facets.length}, var(--sq)) ${axisRows}`;
+  const laneRows = `calc(var(--label-h) + 0.2rem) repeat(${facets.length}, var(--sq)) calc(var(--label-h) + 0.3rem) var(--label-h)`;
   const templateRows = lanes.map(() => laneRows).join(
     " calc(var(--lane-gap) - 2 * var(--band-gap)) ",
   );
 
   const children = [];
   for (const [lane, laneRuns] of runs.entries()) {
-    const groups = initColumnGroups(laneRuns);
-    // Bring siblings towards the middle of their grid tracks, leaving the
-    // shared tick centred while each lane can use a different grouping.
-    const insets = groups.flatMap((group) => group.map((_, index) =>
-      ((group.length - 1) / 2 - index) * (FACET_RUN_GAP_PX - VARIANT_GAP_PX),
-    ));
-    const at = (row, column, span = 1) => {
-      const area = `grid-area:${rowOf(lane, row)} / ${column + 2}`;
-      if (span > 1) return `${area} / auto / span ${span};width:auto`;
-      const inset = insets[column];
-      return inset ? `${area};position:relative;inset-inline-start:${inset}px` : area;
-    };
+    const at = (row, column) => `grid-area:${rowOf(lane, row)} / ${column + 2}`;
     const owned = (init) => ({
       "data-lane": String(lane),
       "data-init-time": init.init_time,
@@ -1340,36 +1276,19 @@ function FacetRowsField({ product, local, runCount, dimension, sharedAxis, field
       });
     });
     laneRuns.forEach((init, column) => {
-      if (!pairedTimes.has(init.init_time)) return;
-      children.push(
-        html`<span
-          key=${`horizon/${columnKey(init)}`}
-          class="pipeline-run-horizon"
-          ...${owned(init)}
-          style=${at(facets.length + 1, column)}
-        ><span title=${init.variant?.label}>${horizonLabel(init.variant)}</span></span>`,
-      );
-    });
-    let first = 0;
-    const ticks = groups.map((group) => {
-      const entry = { init: group[0], first, span: group.length };
-      first += group.length;
-      return entry;
-    });
-    for (const { init, first, span } of ticks) {
       children.push(
         html`<span
           key=${`time/${columnKey(init)}`}
           class="pipeline-run-label"
           ...${owned(init)}
-          style=${at(timeRow, first, span)}
+          style=${at(timeRow, column)}
           title=${initShort(init.init_time, local)}
         >${initParts(init.init_time, zone).time}</span>`,
       );
-    }
+    });
     // Each lane starts with a date to set its first time in context.
     let previousDate = null;
-    for (const { init, first, span } of ticks) {
+    laneRuns.forEach((init, column) => {
       const { date } = initParts(init.init_time, zone);
       const turned = date !== previousDate;
       previousDate = date;
@@ -1378,10 +1297,10 @@ function FacetRowsField({ product, local, runCount, dimension, sharedAxis, field
           key=${`date/${columnKey(init)}`}
           class="pipeline-run-date"
           ...${owned(init)}
-          style=${at(timeRow + 1, first, span)}
+          style=${at(timeRow + 1, column)}
         >${turned ? date : ""}</span>`,
       );
-    }
+    });
   }
 
   return html`<div
@@ -1420,13 +1339,12 @@ function LeadField({ product, local, runCount, sharedAxis }) {
                 band=${band}
                 init=${init}
                 local=${local}
-                variant=${sharedAxis?.showVariants ? columns[index].variant : null}
-                style=${pairedColumnStyle(columns, index)}
+                variant=${sharedAxis?.showVariants ? init.variant : null}
               />`,
           )}
         <//>`,
     )}
-    <${InitTiers} columns=${columns} runWidth=${column} local=${local} />
+    <${InitTiers} columns=${columns} local=${local} />
   </div>`;
 }
 
@@ -1643,16 +1561,16 @@ function arrivedAt(init, name) {
 
 /* When an init's horizons landed on the source. Several sources means the
    earliest of them, which is the comparison the feed's own lag statistics
-   make. */
+   make. On a merged source row, only the run of the store's own variant. */
 
-function sourceArrivals(sources, target) {
+function sourceArrivals(sources, target, variant) {
   const arrivals = new Map();
   if (!target) return arrivals;
   for (const source of sources) {
     const { keyByName, ambiguous } = horizonIndex(source);
     const init = (source.recent_inits ?? []).find(
       (candidate) => Date.parse(candidate.init_time) === Date.parse(target.init_time) &&
-        (!source.members || !target.variant || candidate.variant?.id === target.variant.id),
+        (!source.members || !variant || candidate.variant?.id === variant.id),
     );
     for (const [name, key] of keyByName) {
       if (ambiguous.has(key)) continue;
@@ -1767,8 +1685,8 @@ export function detailRows(product, now, local, sources = []) {
       (!active || Date.parse(init.init_time) <= Date.parse(active.init_time))) ??
     summaryRun(product, isFinishedRun);
   const upcoming = active ? null : product.next_expected_init;
-  const afterLast = sourceArrivals(sources, last);
-  const afterActive = sourceArrivals(sources, active);
+  const afterLast = sourceArrivals(sources, last, product.variant);
+  const afterActive = sourceArrivals(sources, active, product.variant);
   const horizons = horizonIndex(product);
   const historyTitle = product.memberIds ? `${variantHorizon(product.variant)} history` : "time after init";
   const lastLag = product.memberIds ? last?.pipelineLag : product.pipeline_lag;
@@ -2515,11 +2433,11 @@ export function alignedChartScales(series, domain = latencyDomain(series), heigh
    square, and a point sits at the column's centre — whether or not the runs
    around it have a time to plot. */
 
-export function runColumns(count, runWidth, gap, columns = []) {
+export function runColumns(count, runWidth, gap) {
   const centers = [];
   let width = 0;
   for (let index = 0; index < count; index += 1) {
-    if (index) width += columns.length ? columnGap(columns[index - 1], columns[index], gap) : gap;
+    if (index) width += gap;
     centers.push(width + runWidth / 2);
     width += runWidth;
   }
@@ -2753,7 +2671,7 @@ function AlignedRunChart({ product, now, local, runCount, fieldWidth, sharedAxis
   const plotted = new Map(series.runs.map((run) => [run.init, run]));
   const runWidth = sharedAxis?.column ?? initColumnPx(product, selectedTimeZone(local));
   const gutter = sharedAxis?.gutter ?? gutterPx(bandsOf(product));
-  const columns = runColumns(axis.length, runWidth, RUN_GAP_PX, axis);
+  const columns = runColumns(axis.length, runWidth, RUN_GAP_PX);
   // the labels hang off the right edge while the field's column has room
   // for the widest of them beside the plot; the gutter and its gap are the
   // field's own
@@ -2788,7 +2706,7 @@ function AlignedRunChart({ product, now, local, runCount, fieldWidth, sharedAxis
       local=${local}
       parked=${parked}
     />
-    <${InitTiers} columns=${axis} runWidth=${runWidth} local=${local} />
+    <${InitTiers} columns=${axis} local=${local} />
     <${RunKey} items=${[
       ...runChartKey(product, series.runs),
       ...timingMarksKey(series.timingMarks ?? []),
@@ -2808,7 +2726,7 @@ function LeadLanes({ product, now, local, runCount, fieldWidth, sharedAxis }) {
   const lanes = leadLaneSeries(product, now, laneRuns);
   const gutter = sharedAxis?.gutter ?? gutterPx(bandsOf(product));
   const runWidth = sharedAxis?.column ?? initColumnPx(product, selectedTimeZone(local));
-  const columns = runColumns(axis.length, runWidth, RUN_GAP_PX, axis);
+  const columns = runColumns(axis.length, runWidth, RUN_GAP_PX);
   const em = chartEm();
   const height = Math.max(44, CHART_HEIGHT_PX / 2);
   const scale = alignedChartScales({ runs: [] }, lanes.domain, height);
@@ -2958,7 +2876,7 @@ function LeadLanes({ product, now, local, runCount, fieldWidth, sharedAxis }) {
         })}
       </svg>
     </div>
-    <${InitTiers} columns=${axis} runWidth=${runWidth} local=${local} />
+    <${InitTiers} columns=${axis} local=${local} />
     ${selected ? html`<p class="pipeline-lane-selection" role="status">${selected}</p>` : null}
     <${RunKey} items=${[...key, ...parkedItems]} />
     <ul class="sr-only">${lanes.map((lane) => html`<li key=${lane.name}>${lane.label}: ${lane.slots.map((slot) => {
@@ -2986,8 +2904,8 @@ function Details({
   sharedAxis,
 }) {
   const details = detailRows(product, now, local, sources);
-  // Keep a multi-variant family's chart on its lead axis when switching
-  // views, so simultaneous runs still have distinct positions.
+  // Keep a multi-variant family's chart on its shared init axis when
+  // switching views, so it plots the run each column shows.
   const chart = dimension
     ? sharedAxis?.showVariants
       ? html`<${AlignedRunChart} key="chart" product=${product} now=${now} local=${local}
@@ -3186,7 +3104,7 @@ function Row({
 
   return html`<section
     class="pipeline-row"
-    id=${product.memberIds && `pipeline-product-${product.id}`}
+    id=${`pipeline-product-${product.id}`}
     data-product-id=${product.id}
     data-view=${String(index)}
   >
@@ -3194,7 +3112,7 @@ function Row({
       ${product.memberIds?.slice(1).map(
         (id) => html`<span key=${id} id=${`pipeline-product-${id}`}></span>`,
       )}
-      <strong>${displayRowLabel(product.row_label)}</strong>
+      <strong>${product.rowTitle ?? displayRowLabel(product.row_label)}</strong>
       <div class="pipeline-source-meta">
         <div>${product.memberSources?.join(", ") || displaySource(product.source)}</div>
         <div>${`${product.cadence_hours ?? "—"}h init cadence`}</div>
