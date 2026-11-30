@@ -468,7 +468,7 @@ function readChart(page, id) {
   });
 }
 
-// The legend and bar order: producers NOAA, ECMWF, then ECCC and Google, with
+// The equal-horizon legend and bar order: producers NOAA, ECMWF, then ECCC and Google, with
 // each family together. Written out here rather than read from MODEL_STYLE, so a
 // model pinned in the wrong place fails this spec instead of agreeing with it.
 const LEGEND_ORDER = [
@@ -490,13 +490,14 @@ const LEGEND_ORDER = [
 ];
 
 // Holds a drawn chart to the fixed-order rule and its ranks:
-// - the legend follows LEGEND_ORDER;
+// - the legend follows descending horizon, with ties in LEGEND_ORDER;
 // - every model sits at one x in every facet, and facets run in legend order, so
 //   a missing model leaves a gap instead of shifting the bars after it;
 // - every bar's title carries its rank at that lead, `ranks[i]`.
 function expectChartRules({ legend, legendFill, facets }, ranks, label) {
+  const lastScoredLead = (model) => ranks.findLastIndex((lead) => Object.hasOwn(lead, model));
   expect(legend, `${label}: legend order`).toEqual(
-    LEGEND_ORDER.filter((m) => legend.includes(m)),
+    LEGEND_ORDER.filter((m) => legend.includes(m)).sort((a, b) => lastScoredLead(b) - lastScoredLead(a)),
   );
   expect(legend.filter((m) => !LEGEND_ORDER.includes(m)), `${label}: unordered models`).toEqual([]);
   expect(facets.length, `${label}: facets`).toBe(ranks.length);
@@ -669,6 +670,24 @@ async function fixturePage(page) {
       { spec, metric, yLabel: FIXTURES[metric].yLabel, rows },
     );
 }
+
+test("expired horizons leave no empty slot before a remaining bar", async ({ page }, testInfo) => {
+  const draw = await fixturePage(page);
+  await draw("RMSE", fixtureRows([
+    [3, 2, 1, 4],
+    [3, 2, 1, null],
+    [3, 2],
+    [null, 2],
+  ]));
+  await page.locator("#temperature-chart").screenshot({ path: testInfo.outputPath("mixed-horizons.png") });
+  const { facets, legend } = await readChart(page, "temperature-chart");
+  const slots = facets[0].map((bar) => bar.x);
+  expect(facets.map((bars) => bars.length)).toEqual([4, 3, 2, 1]);
+  for (const bars of facets) {
+    expect(bars.map((bar) => bar.x)).toEqual(slots.slice(0, bars.length));
+    expect(bars.map((bar) => bar.model)).toEqual(legend.slice(0, bars.length));
+  }
+});
 
 for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {
   test(`WeatherNext 3 keeps distinct colors and unclipped legends and bars on ${device}`, async ({ page }, testInfo) => {
