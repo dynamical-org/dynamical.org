@@ -391,9 +391,9 @@ function expectedRanks(rows, distance) {
   );
 }
 
-// The legend badges a lead should show: every model ranked third or better.
+// The legend badges a lead should show: every model ranked ninth or better.
 const legendBadges = (ranks) =>
-  Object.fromEntries(Object.entries(ranks).filter(([, rank]) => rank <= 3));
+  Object.fromEntries(Object.entries(ranks).filter(([, rank]) => rank <= 9));
 
 // A metric chart as drawn: the legend in order with each entry's color and rank
 // badge, any caption, the announcement, the selection band, each lead's
@@ -413,6 +413,9 @@ function readChart(page, id) {
       legendFill: Object.fromEntries(
         swatches.map((s) => [s.lastChild.textContent.trim(), s.querySelector("svg").getAttribute("fill")]),
       ),
+      filledSquares: swatches
+        .filter((s) => getComputedStyle(s.querySelector("svg rect")).visibility === "visible")
+        .map((s) => s.lastChild.textContent.trim()),
       badges: Object.fromEntries(
         swatches
           .filter((s) => s.querySelector("svg g"))
@@ -540,6 +543,9 @@ function expectSelected(chart, i, ranks, label) {
     Object.fromEntries(Object.entries(chart.badges).map(([m, b]) => [m, b.rank])),
     `${where}: legend badges`,
   ).toEqual(legendBadges(ranks));
+  expect(chart.filledSquares, `${where}: plain squares`).toEqual(
+    chart.legend.filter((model) => !Object.hasOwn(chart.badges, model)),
+  );
   for (const [model, badge] of Object.entries(chart.badges)) {
     expect(badge.frame, `${where}: ${model}'s badge is an empty square outlined in its color`).toEqual([
       "none",
@@ -554,10 +560,12 @@ function expectSelected(chart, i, ranks, label) {
   expect(Math.abs(chart.band.cx - cx), `${where}: band is over the lead`).toBeLessThan(1);
   expect(chart.leads.filter((l) => l.bold).map((l) => l.lead), `${where}: bold`).toEqual([lead]);
   expect(chart.caption, `${where}: caption`).toBeNull();
-  expect(chart.announced, `${where}: announcement`).toMatch(new RegExp(`, day ${lead}: `));
-  if (Object.keys(chart.badges).length === 0) {
-    expect(chart.announced, `${where}: announcement`).toMatch(/no scores$/);
-  }
+  const announcedRanks = Object.entries(chart.badges)
+    .sort(([, a], [, b]) => a.rank - b.rank)
+    .map(([model, badge]) => `rank ${badge.rank} ${model}`);
+  expect(chart.announced.replace(/^[^,]+, /, ""), `${where}: announcement`).toBe(
+    `day ${lead}: ${announcedRanks.join(", ") || "no scores"}`,
+  );
 }
 
 // Live data cannot be counted on to hold ties, gaps, a missing lead, or zero and
@@ -582,7 +590,7 @@ const FIXTURES = {
       [2.0, 2.1, 2.2, 1.5, 1.9, 1.8, 2.4],
       [2.0, 1.4, undefined, 1.6, 1.9, 1.8, 2.4], // a missing middle model
       [2.0, 2.1, 2.2, 1.6, null, 1.8, 1.2], // a null value
-      [2.0, 1.3, 1.3, 1.6, 1.6, 1.8, 2.4], // ranks 1, 1, 3, 3: four badges
+      [2.0, 1.3, 1.3, 1.6, 1.6, 1.8, 2.4], // ties for first and third
       [1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7], // everyone ties for first
       [null, null, null, null, null, null, null], // nothing to rank
       [0, 2.1, 2.2, 1.6, 1.9, 1.8, 2.4], // a perfect zero
@@ -704,17 +712,21 @@ for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {
       "Google WeatherNext 3, 48 hour, 0.1 degree, virtual",
       "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual",
     ];
-    const rows = Array.from({ length: 10 }, (_, lead) =>
+    // Day 0 has a tenth place. Day 1 ties two models for ninth.
+    const leads = Array.from({ length: 10 }, (_, lead) =>
       models.map((model, i) => ({ model, lead_time_days: lead, value: 1 + i / 10 })),
-    ).flat();
-    await draw("RMSE", rows);
+    );
+    leads[1][9].value = leads[1][8].value;
+    await draw("RMSE", leads.flat());
+    await page.locator("#temperature-chart figure > svg").focus();
     await page.locator("#temperature-chart").screenshot({ path: testInfo.outputPath("all-models.png") });
     const chart = await readChart(page, "temperature-chart");
     expect(chart.legend).toEqual(LEGEND_ORDER);
     expect(new Set(Object.values(chart.legendFill)).size).toBe(models.length);
-    const ranks = Array.from({ length: 10 }, () =>
-      expectedRanks(models.map((model, i) => ({ model: legendName(model), value: 1 + i / 10 })), DISTANCE.RMSE),
+    const ranks = leads.map((rows) =>
+      expectedRanks(rows.map(({ model, value }) => ({ model: legendName(model), value })), DISTANCE.RMSE),
     );
+    expectSelected(chart, 0, ranks[0], device);
     expectChartRules(chart, ranks, device);
     const layout = await page.locator("#temperature-chart").evaluate((el) => {
       const box = el.getBoundingClientRect();
@@ -733,11 +745,13 @@ for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {
     expect(layout).toEqual({ legendsFit: true, barsFit: true, bars: models.length * 10 });
     await page.emulateMedia({ colorScheme: "dark" });
     await page.locator("#temperature-chart").screenshot({ path: testInfo.outputPath("all-models-dark.png") });
+    await page.keyboard.press("ArrowRight");
+    expectSelected(await readChart(page, "temperature-chart"), 1, ranks[1], device);
   });
 }
 
 for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {
-  test(`hovering a lead ranks its top three on the legend on ${device}`, async ({ page }) => {
+  test(`hovering a lead badges every single-digit rank on the legend on ${device}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const errors = collectPageErrors(page);
     const draw = await fixturePage(page);
@@ -778,6 +792,9 @@ for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {
       "NOAA GFS": 1,
       "NOAA HRRR": 3,
       "ECMWF AIFS ENS": 3,
+      "ECMWF AIFS Single": 5,
+      "ECMWF IFS ENS": 6,
+      "Google WeatherNext 2": 7,
     });
     expect(Object.values(await badgesAt(4))).toEqual(Array(7).fill(1));
     expect(await badgesAt(5)).toEqual({});
@@ -822,9 +839,7 @@ test("the keyboard ranks lead by lead from one tab stop", async ({ page }) => {
   expectSelected(await read(), 9, ranks[9], "ArrowRight at the end");
   await page.keyboard.press("Home");
   expectSelected(await read(), 0, ranks[0], "Home");
-  expect((await read()).announced).toBe(
-    "RMSE, day 0: rank 1 NOAA HRRR, rank 2 ECMWF AIFS Single, rank 3 ECMWF AIFS ENS",
-  );
+  expect((await read()).announced).toMatch(/^RMSE, /);
   await page.keyboard.press("Escape");
   expectNothingSelected(await read(), "Escape");
   await page.keyboard.press("ArrowLeft");
@@ -873,7 +888,7 @@ test("each legend badge's numeral sits on its square's center", async ({ browser
   const draw = await fixturePage(page);
   await draw("RMSE");
   const { leads, plotMiddle } = await readChart(page, "temperature-chart");
-  // Day 0 badges 1, 2, 3; day 3 badges a tie on 1 and on 3.
+  // Day 0 badges ranks 1 through 7; day 3 badges a tie on 1 and on 3.
   for (const i of [0, 3]) {
     await page.mouse.move(leads[i].cx, plotMiddle);
     const swatches = page.locator("#temperature-chart figure > div > span svg:has(g)");
