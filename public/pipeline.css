@@ -3,9 +3,10 @@
   --pipeline-progress: #f4b942;
   --pipeline-failed: #c5221f;
   --pipeline-unobserved: #a8a8ad;
-  /* still arriving with no verdict yet: grey, as the row summary words it, so
-     it reads as neither on time nor delayed, and follows the theme */
-  --pipeline-processing: var(--muted-text);
+  /* still arriving with no verdict yet: ink, as the run chart draws a run with
+     none. A grey would read as a third kind of run, and no single grey stays
+     apart from failed, on time, delayed and unobserved in both themes */
+  --pipeline-processing: var(--text-color);
 }
 
 .pipeline-ribbon:not([hidden]),
@@ -612,8 +613,9 @@
 
 /* a status wears the color its square wears on the grid: green once a run has
    landed or is running on time, amber once judged delayed, red when it failed,
-   and grey while it is running with no verdict yet. pending and unobserved
-   stay uncolored, as their empty squares do. */
+   and ink while it is running with no verdict yet. pending and unobserved
+   stay uncolored, as their empty squares do. The in-flight rule must come
+   before the delayed one, which has the same specificity and must win. */
 .pipeline-row-details [data-status="complete"],
 .pipeline-row-details [data-status="in_flight"][data-timing="on_time"] {
   color: var(--pipeline-ok);

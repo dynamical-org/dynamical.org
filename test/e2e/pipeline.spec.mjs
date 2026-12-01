@@ -870,7 +870,8 @@ test("scan-confirmed late pending work is visibly delayed", async ({ page }) => 
 test("an in-flight band with no verdict is processing, not amber", async ({ page }) => {
   const AMBER = "rgb(244, 185, 66)";
   const GREEN = "rgb(91, 197, 74)";
-  const GREY = { light: "rgb(102, 102, 102)", dark: "rgb(181, 181, 181)" };
+  // no verdict is ink, as the run chart draws it
+  const INK = { light: "rgb(17, 17, 17)", dark: "rgb(232, 232, 234)" };
   const row = await openPipeline(page, (payload) => {
     const product = payload.groups[0].products[0];
     const running = product.recent_inits.findLast((init) => init.status === "in_flight");
@@ -888,7 +889,7 @@ test("an in-flight band with no verdict is processing, not amber", async ({ page
   const fill = (selector) =>
     row.locator(`${selector} .pipeline-cell-fill`).first().evaluate((node) => getComputedStyle(node).backgroundColor);
   const unjudged = '.pipeline-cell.g-in_flight:not([data-timing])';
-  expect(await fill(unjudged)).toBe(GREY.light);
+  expect(await fill(unjudged)).toBe(INK.light);
   expect(await fill('.pipeline-cell.g-in_flight[data-timing="on_time"]')).toBe(GREEN);
   expect(await fill('.pipeline-cell.g-in_flight[data-timing="delayed"]')).toBe(AMBER);
   expect(await fill('.pipeline-cell.g-complete[data-timing="delayed"]')).toBe(AMBER);
@@ -898,17 +899,18 @@ test("an in-flight band with no verdict is processing, not amber", async ({ page
   await expect(row.locator('[data-slot="eta-state"]')).not.toHaveCSS("color", AMBER);
 
   await row.locator('[data-slot="details-button"]').click();
-  const statuses = await row.locator(".pipeline-row-details").evaluate((node) =>
+  const readStatuses = () => row.locator(".pipeline-row-details").evaluate((node) =>
     [...node.querySelectorAll("td[data-status]")].map((cell) => ({
       state: `${cell.dataset.status}/${cell.dataset.timing ?? "none"}`,
       text: cell.textContent.trim(),
       color: getComputedStyle(cell).color,
     })),
   );
+  let statuses = await readStatuses();
   const colorsOf = (state) => [...new Set(statuses.filter((cell) => cell.state === state).map((cell) => cell.color))];
   // the lead table's three bands and the facet table's in-flight facets
   expect(statuses.filter((cell) => cell.state === "in_flight/none").length).toBeGreaterThan(1);
-  expect(colorsOf("in_flight/none")).toEqual([GREY.light]);
+  expect(colorsOf("in_flight/none")).toEqual([INK.light]);
   expect(colorsOf("in_flight/on_time")).toEqual([GREEN]);
   expect(colorsOf("in_flight/delayed")).toEqual([AMBER]);
   expect(colorsOf("complete/delayed")).toEqual([AMBER]);
@@ -916,10 +918,16 @@ test("an in-flight band with no verdict is processing, not amber", async ({ page
     expect(cell.text).toBe("processing");
   }
 
-  // the grey follows the theme, so the square stays legible and neutral in the dark
+  // ink follows the theme, so the square and its status stay legible and
+  // neutral in the dark
   await page.emulateMedia({ colorScheme: "dark" });
-  expect(await fill(unjudged)).toBe(GREY.dark);
+  expect(await fill(unjudged)).toBe(INK.dark);
   expect(await fill('.pipeline-cell.g-in_flight[data-timing="delayed"]')).toBe(AMBER);
+  statuses = await readStatuses();
+  expect(colorsOf("in_flight/none")).toEqual([INK.dark]);
+  expect(colorsOf("in_flight/on_time")).toEqual([GREEN]);
+  expect(colorsOf("in_flight/delayed")).toEqual([AMBER]);
+  expect(colorsOf("complete/delayed")).toEqual([AMBER]);
 });
 
 test("details distinguish last, current or upcoming, and historical timings", async ({

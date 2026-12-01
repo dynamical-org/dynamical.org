@@ -3630,6 +3630,14 @@ test("in flight with no verdict is processing, not amber", () => {
     /\.pipeline-row-details \[data-status="in_flight"\]\s*{\s*color: var\(--pipeline-processing\);\s*}/,
   );
   assert.match(css, /\.pipeline-cell\.g-in_flight\[data-timing="on_time"\] \.pipeline-cell-fill\s*{\s*background: var\(--pipeline-ok\);/);
+  // no verdict is ink, as the run chart draws it: not a status color, not a grey
+  assert.match(css, /\.pipeline-page\s*{[^}]*--pipeline-processing: var\(--text-color\);/);
+  // the two details rules share a specificity, so a delayed run in flight is
+  // amber only while the in-flight rule comes first
+  const inFlightText = css.indexOf('.pipeline-row-details [data-status="in_flight"] {');
+  const delayedText = css.indexOf('.pipeline-row-details [data-timing="delayed"] {');
+  assert.ok(inFlightText >= 0 && delayedText >= 0, "both details rules stand alone");
+  assert.ok(inFlightText < delayedText, "the in-flight details rule comes before the delayed one");
 });
 
 test("run chart scales: every value inside the plot, the late run above the line", () => {
