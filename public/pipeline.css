@@ -3,10 +3,6 @@
   --pipeline-progress: #f4b942;
   --pipeline-failed: #c5221f;
   --pipeline-unobserved: #a8a8ad;
-  /* still arriving with no verdict yet: ink, as the run chart draws a run with
-     none. A grey would read as a third kind of run, and no single grey stays
-     apart from failed, on time, delayed and unobserved in both themes */
-  --pipeline-processing: var(--text-color);
 }
 
 .pipeline-ribbon:not([hidden]),
@@ -182,22 +178,16 @@
   height: auto;
 }
 
-.pipeline-cell.g-complete .pipeline-cell-fill {
-  background: var(--pipeline-ok);
-}
-
-/* a band in flight is not late until it is judged so: only "delayed" is amber */
+/* amber only when judged delayed: a band landed or still arriving is green
+   otherwise, on time or not yet judged */
+.pipeline-cell.g-complete .pipeline-cell-fill,
 .pipeline-cell.g-in_flight .pipeline-cell-fill {
-  background: var(--pipeline-processing);
+  background: var(--pipeline-ok);
 }
 
 .pipeline-cell.g-complete[data-timing="delayed"] .pipeline-cell-fill,
 .pipeline-cell.g-in_flight[data-timing="delayed"] .pipeline-cell-fill {
   background: var(--pipeline-progress);
-}
-
-.pipeline-cell.g-in_flight[data-timing="on_time"] .pipeline-cell-fill {
-  background: var(--pipeline-ok);
 }
 
 .pipeline-cell.g-failed .pipeline-cell-fill {
@@ -612,17 +602,13 @@
 }
 
 /* a status wears the color its square wears on the grid: green once a run has
-   landed or is running on time, amber once judged delayed, red when it failed,
-   and ink while it is running with no verdict yet. pending and unobserved
-   stay uncolored, as their empty squares do. The in-flight rule must come
-   before the delayed one, which has the same specificity and must win. */
+   landed or while it is running, on time or not yet judged; amber only when
+   judged delayed; red when it failed. pending and unobserved stay uncolored,
+   as their empty squares do. The delayed rule has the same specificity as the
+   green one, so it must come after it to win. */
 .pipeline-row-details [data-status="complete"],
-.pipeline-row-details [data-status="in_flight"][data-timing="on_time"] {
-  color: var(--pipeline-ok);
-}
-
 .pipeline-row-details [data-status="in_flight"] {
-  color: var(--pipeline-processing);
+  color: var(--pipeline-ok);
 }
 
 .pipeline-row-details [data-timing="delayed"] {

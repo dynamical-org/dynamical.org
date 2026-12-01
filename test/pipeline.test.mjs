@@ -3610,34 +3610,56 @@ test("run chart marks: green for on time, no grey for no verdict", () => {
 });
 
 // a band in flight has no verdict until a finished scan settles it, and no
-// verdict is not late: amber is for "delayed" alone, on squares and in details
-test("in flight with no verdict is processing, not amber", () => {
-  const css = readFileSync(new URL("../public/pipeline.css", import.meta.url), "utf8");
-  const amberSelectors = [...css.matchAll(/([^{}]+){[^}]*var\(--pipeline-progress\)/g)]
-    .flatMap(([, selectors]) => selectors.split(","))
-    .map((selector) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim());
-  const inFlight = amberSelectors.filter((selector) => /in_flight/.test(selector));
-  assert.ok(inFlight.length > 0, "an in-flight band judged delayed is still amber");
-  for (const selector of inFlight) assert.match(selector, /\[data-timing="delayed"\]/);
-  assert.ok(amberSelectors.includes('.pipeline-cell.g-complete[data-timing="delayed"] .pipeline-cell-fill'));
-  assert.ok(amberSelectors.includes('.pipeline-row-details [data-timing="delayed"]'));
-  assert.match(
-    css,
-    /\.pipeline-cell\.g-in_flight \.pipeline-cell-fill\s*{\s*background: var\(--pipeline-processing\);\s*}/,
-  );
-  assert.match(
-    css,
-    /\.pipeline-row-details \[data-status="in_flight"\]\s*{\s*color: var\(--pipeline-processing\);\s*}/,
-  );
-  assert.match(css, /\.pipeline-cell\.g-in_flight\[data-timing="on_time"\] \.pipeline-cell-fill\s*{\s*background: var\(--pipeline-ok\);/);
-  // no verdict is ink, as the run chart draws it: not a status color, not a grey
-  assert.match(css, /\.pipeline-page\s*{[^}]*--pipeline-processing: var\(--text-color\);/);
-  // the two details rules share a specificity, so a delayed run in flight is
-  // amber only while the in-flight rule comes first
-  const inFlightText = css.indexOf('.pipeline-row-details [data-status="in_flight"] {');
-  const delayedText = css.indexOf('.pipeline-row-details [data-timing="delayed"] {');
-  assert.ok(inFlightText >= 0 && delayedText >= 0, "both details rules stand alone");
-  assert.ok(inFlightText < delayedText, "the in-flight details rule comes before the delayed one");
+// verdict is not late: amber is for "delayed" alone, and everything else in
+// progress is green, on squares and in details
+test("in flight is green unless judged delayed", () => {
+  const css = readFileSync(new URL("../public/pipeline.css", import.meta.url), "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+  // every rule as its selectors, its declarations, and where it starts
+  const rules = [...css.matchAll(/([^{}]+){([^}]*)}/g)].map((match) => ({
+    selectors: match[1].split(",").map((selector) => selector.trim()),
+    body: match[2],
+    at: match.index,
+  }));
+  const ruleOf = (selector) => rules.find((rule) => rule.selectors.includes(selector));
+  const selectorsUsing = (token) =>
+    rules.filter((rule) => rule.body.includes(`var(${token})`)).flatMap((rule) => rule.selectors);
+
+  // a square or a status in flight is amber only with a "delayed" verdict
+  const amber = selectorsUsing("--pipeline-progress");
+  const inFlightAmber = amber.filter((selector) => /in_flight/.test(selector));
+  assert.ok(inFlightAmber.length > 0, "an in-flight band judged delayed is still amber");
+  for (const selector of inFlightAmber) assert.match(selector, /\[data-timing="delayed"\]/);
+  assert.ok(amber.includes('.pipeline-cell.g-complete[data-timing="delayed"] .pipeline-cell-fill'));
+  assert.ok(amber.includes('.pipeline-cell.g-in_flight[data-timing="delayed"] .pipeline-cell-fill'));
+  assert.ok(amber.includes('.pipeline-row-details [data-timing="delayed"]'));
+
+  // with no verdict, in flight is green, as on time is: no timing qualifier
+  const green = selectorsUsing("--pipeline-ok");
+  assert.ok(green.includes(".pipeline-cell.g-in_flight .pipeline-cell-fill"));
+  assert.ok(green.includes('.pipeline-row-details [data-status="in_flight"]'));
+  // and no third color for it
+  assert.doesNotMatch(css, /--pipeline-processing/);
+  for (const rule of rules.filter((candidate) => /background/.test(candidate.body))) {
+    for (const selector of rule.selectors.filter((s) => /g-in_flight.*\.pipeline-cell-fill/.test(s))) {
+      assert.match(rule.body, /var\(--pipeline-(ok|progress)\)/, `${selector} fills in flight with neither green nor amber`);
+    }
+  }
+  assert.match(css, /\.pipeline-page\s*{[^}]*--pipeline-ok: #5bc54a;[^}]*--pipeline-progress: #f4b942;/);
+
+  // the square's amber rule outranks its green one by its attribute; the
+  // details' rules share a specificity, so the amber one must come later
+  const greenText = ruleOf('.pipeline-row-details [data-status="in_flight"]');
+  const amberText = ruleOf('.pipeline-row-details [data-timing="delayed"]');
+  assert.ok(greenText.at < amberText.at, "the delayed details rule comes after the green one");
+  // nothing after the delayed rule turns an in-flight status back from amber
+  for (const rule of rules.filter((candidate) => candidate.at > amberText.at)) {
+    for (const selector of rule.selectors) {
+      if (/^\.pipeline-row-details/.test(selector) && /color:/.test(rule.body)) {
+        assert.doesNotMatch(selector, /in_flight|data-timing/, `${selector} overrides the delayed color`);
+      }
+    }
+  }
 });
 
 test("run chart scales: every value inside the plot, the late run above the line", () => {

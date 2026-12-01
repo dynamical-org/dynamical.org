@@ -867,11 +867,11 @@ test("scan-confirmed late pending work is visibly delayed", async ({ page }) => 
 // A band in flight has no verdict until a finished scan settles it, even past
 // its deadline, and no verdict is not late. Amber was every in-flight square's
 // and status's unless judged on time, so a band on schedule read as delayed.
-test("an in-flight band with no verdict is processing, not amber", async ({ page }) => {
+// Amber is for a "delayed" verdict alone; everything else in progress is green.
+test("an in-flight band is green unless judged delayed", async ({ page }) => {
+  // the status colors are the same in both themes
   const AMBER = "rgb(244, 185, 66)";
   const GREEN = "rgb(91, 197, 74)";
-  // no verdict is ink, as the run chart draws it
-  const INK = { light: "rgb(17, 17, 17)", dark: "rgb(232, 232, 234)" };
   const row = await openPipeline(page, (payload) => {
     const product = payload.groups[0].products[0];
     const running = product.recent_inits.findLast((init) => init.status === "in_flight");
@@ -889,7 +889,7 @@ test("an in-flight band with no verdict is processing, not amber", async ({ page
   const fill = (selector) =>
     row.locator(`${selector} .pipeline-cell-fill`).first().evaluate((node) => getComputedStyle(node).backgroundColor);
   const unjudged = '.pipeline-cell.g-in_flight:not([data-timing])';
-  expect(await fill(unjudged)).toBe(INK.light);
+  expect(await fill(unjudged)).toBe(GREEN);
   expect(await fill('.pipeline-cell.g-in_flight[data-timing="on_time"]')).toBe(GREEN);
   expect(await fill('.pipeline-cell.g-in_flight[data-timing="delayed"]')).toBe(AMBER);
   expect(await fill('.pipeline-cell.g-complete[data-timing="delayed"]')).toBe(AMBER);
@@ -910,7 +910,7 @@ test("an in-flight band with no verdict is processing, not amber", async ({ page
   const colorsOf = (state) => [...new Set(statuses.filter((cell) => cell.state === state).map((cell) => cell.color))];
   // the lead table's three bands and the facet table's in-flight facets
   expect(statuses.filter((cell) => cell.state === "in_flight/none").length).toBeGreaterThan(1);
-  expect(colorsOf("in_flight/none")).toEqual([INK.light]);
+  expect(colorsOf("in_flight/none")).toEqual([GREEN]);
   expect(colorsOf("in_flight/on_time")).toEqual([GREEN]);
   expect(colorsOf("in_flight/delayed")).toEqual([AMBER]);
   expect(colorsOf("complete/delayed")).toEqual([AMBER]);
@@ -918,13 +918,14 @@ test("an in-flight band with no verdict is processing, not amber", async ({ page
     expect(cell.text).toBe("processing");
   }
 
-  // ink follows the theme, so the square and its status stay legible and
-  // neutral in the dark
+  // and the same in the dark
   await page.emulateMedia({ colorScheme: "dark" });
-  expect(await fill(unjudged)).toBe(INK.dark);
+  expect(await fill(unjudged)).toBe(GREEN);
+  expect(await fill('.pipeline-cell.g-in_flight[data-timing="on_time"]')).toBe(GREEN);
   expect(await fill('.pipeline-cell.g-in_flight[data-timing="delayed"]')).toBe(AMBER);
+  expect(await fill('.pipeline-cell.g-complete[data-timing="delayed"]')).toBe(AMBER);
   statuses = await readStatuses();
-  expect(colorsOf("in_flight/none")).toEqual([INK.dark]);
+  expect(colorsOf("in_flight/none")).toEqual([GREEN]);
   expect(colorsOf("in_flight/on_time")).toEqual([GREEN]);
   expect(colorsOf("in_flight/delayed")).toEqual([AMBER]);
   expect(colorsOf("complete/delayed")).toEqual([AMBER]);
