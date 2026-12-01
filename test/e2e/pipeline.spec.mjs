@@ -864,6 +864,73 @@ test("scan-confirmed late pending work is visibly delayed", async ({ page }) => 
   );
 });
 
+// A band in flight has no verdict until a finished scan settles it, even past
+// its deadline, and no verdict is not late. Amber was every in-flight square's
+// and status's unless judged on time, so a band on schedule read as delayed.
+// Amber is for a "delayed" verdict alone; everything else in progress is green.
+test("an in-flight band is green unless judged delayed", async ({ page }) => {
+  // the status colors are the same in both themes
+  const AMBER = "rgb(244, 185, 66)";
+  const GREEN = "rgb(91, 197, 74)";
+  const row = await openPipeline(page, (payload) => {
+    const product = payload.groups[0].products[0];
+    const running = product.recent_inits.findLast((init) => init.status === "in_flight");
+    // the run waits on its unjudged band, so it has no verdict either
+    delete running.timing;
+    const verdicts = { f000: null, f024: "on_time", f072: "delayed" };
+    for (const group of running.lead_groups) {
+      group.status = "in_flight";
+      group.completion_pct = 0.5;
+      group.timing = verdicts[group.name];
+    }
+    return payload;
+  });
+
+  const fill = (selector) =>
+    row.locator(`${selector} .pipeline-cell-fill`).first().evaluate((node) => getComputedStyle(node).backgroundColor);
+  const unjudged = '.pipeline-cell.g-in_flight:not([data-timing])';
+  expect(await fill(unjudged)).toBe(GREEN);
+  expect(await fill('.pipeline-cell.g-in_flight[data-timing="on_time"]')).toBe(GREEN);
+  expect(await fill('.pipeline-cell.g-in_flight[data-timing="delayed"]')).toBe(AMBER);
+  expect(await fill('.pipeline-cell.g-complete[data-timing="delayed"]')).toBe(AMBER);
+  // the summary names the run's state and no verdict it does not have
+  await expect(row.locator('[data-slot="eta-state"]')).toHaveText(/^processing/);
+  await expect(row.locator('[data-slot="eta-state"]')).not.toContainText("delayed");
+  await expect(row.locator('[data-slot="eta-state"]')).not.toHaveCSS("color", AMBER);
+
+  await row.locator('[data-slot="details-button"]').click();
+  const readStatuses = () => row.locator(".pipeline-row-details").evaluate((node) =>
+    [...node.querySelectorAll("td[data-status]")].map((cell) => ({
+      state: `${cell.dataset.status}/${cell.dataset.timing ?? "none"}`,
+      text: cell.textContent.trim(),
+      color: getComputedStyle(cell).color,
+    })),
+  );
+  let statuses = await readStatuses();
+  const colorsOf = (state) => [...new Set(statuses.filter((cell) => cell.state === state).map((cell) => cell.color))];
+  // the lead table's three bands and the facet table's in-flight facets
+  expect(statuses.filter((cell) => cell.state === "in_flight/none").length).toBeGreaterThan(1);
+  expect(colorsOf("in_flight/none")).toEqual([GREEN]);
+  expect(colorsOf("in_flight/on_time")).toEqual([GREEN]);
+  expect(colorsOf("in_flight/delayed")).toEqual([AMBER]);
+  expect(colorsOf("complete/delayed")).toEqual([AMBER]);
+  for (const cell of statuses.filter((entry) => entry.state === "in_flight/none")) {
+    expect(cell.text).toBe("processing");
+  }
+
+  // and the same in the dark
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await fill(unjudged)).toBe(GREEN);
+  expect(await fill('.pipeline-cell.g-in_flight[data-timing="on_time"]')).toBe(GREEN);
+  expect(await fill('.pipeline-cell.g-in_flight[data-timing="delayed"]')).toBe(AMBER);
+  expect(await fill('.pipeline-cell.g-complete[data-timing="delayed"]')).toBe(AMBER);
+  statuses = await readStatuses();
+  expect(colorsOf("in_flight/none")).toEqual([GREEN]);
+  expect(colorsOf("in_flight/on_time")).toEqual([GREEN]);
+  expect(colorsOf("in_flight/delayed")).toEqual([AMBER]);
+  expect(colorsOf("complete/delayed")).toEqual([AMBER]);
+});
+
 test("details distinguish last, current or upcoming, and historical timings", async ({
   page,
 }) => {

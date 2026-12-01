@@ -178,17 +178,16 @@
   height: auto;
 }
 
-.pipeline-cell.g-complete .pipeline-cell-fill {
+/* amber only when judged delayed: a band landed or still arriving is green
+   otherwise, on time or not yet judged */
+.pipeline-cell.g-complete .pipeline-cell-fill,
+.pipeline-cell.g-in_flight .pipeline-cell-fill {
   background: var(--pipeline-ok);
 }
 
 .pipeline-cell.g-complete[data-timing="delayed"] .pipeline-cell-fill,
-.pipeline-cell.g-in_flight .pipeline-cell-fill {
+.pipeline-cell.g-in_flight[data-timing="delayed"] .pipeline-cell-fill {
   background: var(--pipeline-progress);
-}
-
-.pipeline-cell.g-in_flight[data-timing="on_time"] .pipeline-cell-fill {
-  background: var(--pipeline-ok);
 }
 
 .pipeline-cell.g-failed .pipeline-cell-fill {
@@ -603,14 +602,15 @@
 }
 
 /* a status wears the color its square wears on the grid: green once a run has
-   landed on time, amber while it is running or running late, red when it failed.
-   pending and unobserved stay uncolored, as their empty squares do. */
+   landed or while it is running, on time or not yet judged; amber only when
+   judged delayed; red when it failed. pending and unobserved stay uncolored,
+   as their empty squares do. The delayed rule has the same specificity as the
+   green one, so it must come after it to win. */
 .pipeline-row-details [data-status="complete"],
-.pipeline-row-details [data-status="in_flight"][data-timing="on_time"] {
+.pipeline-row-details [data-status="in_flight"] {
   color: var(--pipeline-ok);
 }
 
-.pipeline-row-details [data-status="in_flight"],
 .pipeline-row-details [data-timing="delayed"] {
   color: var(--pipeline-progress);
 }
