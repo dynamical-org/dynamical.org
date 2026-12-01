@@ -393,9 +393,8 @@ export function metricChart(Plot, rows, { cfg, yLabel, width }) {
 }
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-// Badges go to every model ranked this high or better, so a tie at the cutoff
-// badges all of its models: ranks 1, 1, 3, 3 badge four.
-const LEGEND_RANKS = 3;
+// Keep badge numerals to one digit. Models tied at the cutoff all get a badge.
+const LEGEND_RANKS = 9;
 
 // Turn a legend swatch into an empty square outlined in the model's color with
 // the model's rank in it, or back into its filled square. Drawn inside the
@@ -440,7 +439,7 @@ function inkOffset(text, size, family) {
   };
 }
 
-// Selecting a lead time ranks its top three models on the legend, shades the
+// Selecting a lead time badges single-digit ranks on the legend, shades the
 // lead's group, and bolds its label; nothing is selected until the reader asks.
 // The chart carries no instructions: a pointer cursor over the plot and the
 // shading that follows the mouse are what invite a reader to try it. A mouse
