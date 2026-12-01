@@ -3609,6 +3609,29 @@ test("run chart marks: green for on time, no grey for no verdict", () => {
   assert.doesNotMatch(css, /\.pipeline-runs circle\s*{[^}]*--muted-text/);
 });
 
+// a band in flight has no verdict until a finished scan settles it, and no
+// verdict is not late: amber is for "delayed" alone, on squares and in details
+test("in flight with no verdict is processing, not amber", () => {
+  const css = readFileSync(new URL("../public/pipeline.css", import.meta.url), "utf8");
+  const amberSelectors = [...css.matchAll(/([^{}]+){[^}]*var\(--pipeline-progress\)/g)]
+    .flatMap(([, selectors]) => selectors.split(","))
+    .map((selector) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim());
+  const inFlight = amberSelectors.filter((selector) => /in_flight/.test(selector));
+  assert.ok(inFlight.length > 0, "an in-flight band judged delayed is still amber");
+  for (const selector of inFlight) assert.match(selector, /\[data-timing="delayed"\]/);
+  assert.ok(amberSelectors.includes('.pipeline-cell.g-complete[data-timing="delayed"] .pipeline-cell-fill'));
+  assert.ok(amberSelectors.includes('.pipeline-row-details [data-timing="delayed"]'));
+  assert.match(
+    css,
+    /\.pipeline-cell\.g-in_flight \.pipeline-cell-fill\s*{\s*background: var\(--pipeline-processing\);\s*}/,
+  );
+  assert.match(
+    css,
+    /\.pipeline-row-details \[data-status="in_flight"\]\s*{\s*color: var\(--pipeline-processing\);\s*}/,
+  );
+  assert.match(css, /\.pipeline-cell\.g-in_flight\[data-timing="on_time"\] \.pipeline-cell-fill\s*{\s*background: var\(--pipeline-ok\);/);
+});
+
 test("run chart scales: every value inside the plot, the late run above the line", () => {
   const now = Date.parse("2026-07-25T14:30:00Z");
   const series = runChartSeries(chartProduct(), now);
