@@ -1,7 +1,7 @@
-const DASHBOARD_KEY = "wxopticon/dashboard.json";
+const ALLOWED_KEYS = new Set(["wxopticon/dashboard.json", "wxopticon/analysis.json"]);
 
 function isAllowed(key) {
-  return key === DASHBOARD_KEY;
+  return ALLOWED_KEYS.has(key);
 }
 
 export async function onRequestGet(context) {

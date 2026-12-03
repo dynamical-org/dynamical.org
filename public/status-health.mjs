@@ -28,17 +28,17 @@ export function systemHealth(data) {
   return { state: "operational", label: "all systems", value: "operational" };
 }
 
-export function agencyHealth(advisories) {
-  if (!Array.isArray(advisories)) return unavailable(UPSTREAM_LABEL);
+export function agencyHealth(advisories, label = UPSTREAM_LABEL) {
+  if (!Array.isArray(advisories)) return unavailable(label);
   if (advisories.length === 0) {
-    return { state: "nominal", label: UPSTREAM_LABEL, value: "nominal" };
+    return { state: "nominal", label, value: "nominal" };
   }
   const agencies = [
     ...new Set(advisories.map(({ agency }) => agency.toUpperCase())),
   ];
   return {
     state: "advisory",
-    label: UPSTREAM_LABEL,
+    label,
     value: `${agencies.join(", ")} advisor${advisories.length === 1 ? "y" : "ies"}`,
   };
 }

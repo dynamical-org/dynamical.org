@@ -1,4 +1,4 @@
-{% macro statusSubnav(statusSection, statusFeed, pipelineAssetsBase) %}
+{% macro statusSubnav(statusSection, statusFeed, pipelineAssetsBase, agencyLabel = "upstream forecast sources") %}
 <div class="status-subnav-row">
   <div class="status-subnav" role="navigation" aria-label="Status">
     <a href="/status/"{% if statusSection == "uptime" %} aria-current="page"{% endif %}>uptime</a>
@@ -21,7 +21,7 @@
     </li>
     <li data-slot="agency-health" data-state="unavailable">
       <span aria-hidden="true"></span>
-      <span data-health-label>upstream forecast sources</span>
+      <span data-health-label>{{ agencyLabel }}</span>
       <strong>checking…</strong>
     </li>
   </ul>
