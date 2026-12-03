@@ -16,17 +16,58 @@ const golden = JSON.parse(readFileSync(new URL("./fixtures/analysis.json", impor
 const edge = JSON.parse(readFileSync(new URL("./fixtures/analysis-edge.json", import.meta.url)));
 const example = edge.groups[0].products[0];
 
-test("accepts published analysis snapshots and rejects unsupported versions or malformed steps", () => {
+test("accepts published analysis snapshots, including an empty catalog", () => {
   assert.doesNotThrow(() => validateAnalysis(golden));
   assert.doesNotThrow(() => validateAnalysis(edge));
   assert.doesNotThrow(() => validateAnalysis({ ...golden, groups: [] }));
-  assert.throws(() => validateAnalysis({ ...edge, v: 2 }), TypeError);
-  for (const invalid of [{ status: "waiting" }, { valid_time: "yesterday" }, { latency_s: "60" }]) {
-    const snapshot = structuredClone(edge);
-    Object.assign(snapshot.groups[0].products[0].recent_steps[0], invalid);
-    assert.throws(() => validateAnalysis(snapshot), TypeError);
-  }
 });
+
+for (const [name, change] of [
+  ["advisories with missing or differently typed fields", (snapshot) => {
+    snapshot.advisories.push({ agency: "example", title: null }, { agency: 1 }, null);
+  }],
+  ["ids containing dots and colons", (_, group, product) => {
+    group.id = "example.group";
+    product.id = "example:analysis";
+    product.source.id = "example.forecast";
+  }],
+  ["an empty group", (_, group) => { group.products = []; }],
+  ["a null source page", (_, __, product) => { product.source.page = null; }],
+  ["an unfamiliar source page", (_, __, product) => { product.source.page = "future"; }],
+  ["an unfamiliar run time", (_, __, product) => { product.recent_steps[0].run_time = 123; }],
+  ["a history beyond 96 steps", (_, __, product) => {
+    const first = product.recent_steps[0];
+    product.recent_steps.unshift(...Array.from({ length: 96 }, (_, index) => ({
+      ...first,
+      valid_time: new Date(Date.parse(first.valid_time) - (96 - index) * 1_800_000).toISOString(),
+    })));
+  }],
+]) {
+  test(`accepts ${name} without discarding the snapshot`, () => {
+    const snapshot = structuredClone(edge);
+    const [group] = snapshot.groups;
+    change(snapshot, group, group.products[0]);
+    assert.doesNotThrow(() => validateAnalysis(snapshot));
+  });
+}
+
+for (const [name, change] of [
+  ["an unsupported payload version", (snapshot) => { snapshot.v = 2; }],
+  ["a non-array advisory list", (snapshot) => { snapshot.advisories = null; }],
+  ["an empty id", (_, product) => { product.id = ""; }],
+  ["an unknown step status", (_, __, steps) => { steps[0].status = "waiting"; }],
+  ["an unknown timing verdict", (_, __, steps) => { steps[0].timing = "early"; }],
+  ["an invalid valid time", (_, __, steps) => { steps[0].valid_time = "yesterday"; }],
+  ["a nonnumeric latency", (_, __, steps) => { steps[0].latency_s = "60"; }],
+  ["out-of-order valid times", (_, __, steps) => { steps.reverse(); }],
+]) {
+  test(`rejects ${name}`, () => {
+    const snapshot = structuredClone(edge);
+    const [product] = snapshot.groups[0].products;
+    change(snapshot, product, product.recent_steps);
+    assert.throws(() => validateAnalysis(snapshot), TypeError);
+  });
+}
 
 const midnight = Date.parse("2026-01-02T00:00:00Z");
 function stepAt(minutes) {
@@ -68,6 +109,11 @@ test("groups consecutive steps from one run and keeps steps without run times se
   assert.deepEqual(stepClumps([steps[0], steps[2], steps[1]]).map((run) => run.length), [1, 1, 1]);
 });
 
+test("keeps adjacent steps with the same invalid run time in separate clumps", () => {
+  const steps = example.recent_steps.slice(0, 2).map((step) => ({ ...step, run_time: "unknown" }));
+  assert.deepEqual(stepClumps(steps).map((run) => run.length), [1, 1]);
+});
+
 test("shows the oldest outstanding step ahead of the next schedule and uses published due times", () => {
   const [upstream, downstream] = golden.groups[0].products;
   const latestUpstream = summaryOf(upstream).latest;
@@ -100,6 +146,7 @@ test("links sources to the row on their published page and leaves unknown pages 
   assert.equal(sourceHref(source), "#analysis-product-external-noaa-rtma-aws");
   assert.equal(sourceHref(example.source), "/status/pipeline/#pipeline-product-example-forecast");
   assert.equal(sourceHref({ ...source, page: "future" }), null);
+  assert.equal(sourceHref({ ...source, page: null }), null);
 });
 
 test("analysis health uses its supplied label for nominal, advisory, and unavailable states", () => {

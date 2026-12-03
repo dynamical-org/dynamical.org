@@ -57,8 +57,16 @@ async function assertFits(page) {
   expect(boxes.every(Boolean)).toBe(true);
 }
 
-test("keeps all 96 steps visible and aligned on desktop and phone", async ({ page }) => {
+test("keeps the newest 96 steps visible and aligned on desktop and phone despite optional feed variations", async ({ page }) => {
   const payload = fullHistory();
+  const upstream = payload.groups[0].products[0];
+  upstream.recent_steps.unshift({
+    ...upstream.recent_steps[0],
+    valid_time: new Date(Date.parse(upstream.recent_steps[0].valid_time) - 3_600_000).toISOString(),
+  });
+  upstream.active_advisories = ["missing-agency"];
+  payload.advisories.push({ incident_id: "missing-agency", title: "Unusable advisory" }, null);
+  payload.groups.push({ id: "empty-group", label: "Empty group", agency: "Example", products: [] });
   // One sibling's earlier observation creates a lane that the other row must
   // reserve too, even though that row has no cells in it.
   const downstream = payload.groups[0].products[1].recent_steps;
@@ -68,6 +76,12 @@ test("keeps all 96 steps visible and aligned on desktop and phone", async ({ pag
   await page.goto(PATH);
   const groups = page.locator(".pipeline-group");
   await expect(groups).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "Empty group" })).toHaveCount(0);
+  const upstreamRow = groups.first().locator(".pipeline-row").first();
+  await expect(upstreamRow.getByText(/advisory/i)).toHaveCount(0);
+  await expect(page.locator('[data-slot="agency-health"]')).toContainText("nominal");
+  await expect(upstreamRow.locator(".pipeline-cell").first())
+    .toHaveAttribute("data-valid-time", upstream.recent_steps[1].valid_time);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     for (const group of await groups.all()) {
@@ -112,7 +126,9 @@ test("single-strip preview fits the newest steps after a resize", async ({ page 
 
 test("renders published states, deadlines and advisories with working details and time controls", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
-  await serveAnalysis(page, edge, Date.parse(edge.generated_at) + 11 * 60_000);
+  const payload = structuredClone(edge);
+  payload.advisories.push({ agency: "example", title: "Advisory without an incident ID" });
+  await serveAnalysis(page, payload, Date.parse(edge.generated_at) + 11 * 60_000);
   await page.goto(PATH);
   const row = page.locator("#analysis-product-example-analysis");
   await expect(row.getByRole("link", { name: "example-forecast" })).toHaveAttribute(
@@ -120,6 +136,7 @@ test("renders published states, deadlines and advisories with working details an
   );
   await expect(row.getByText(/advisory/i)).toBeVisible();
   await expect(page.getByRole("link", { name: /Example source delay/ })).toBeVisible();
+  await expect(page.getByText("EXAMPLE — Advisory without an incident ID")).toBeVisible();
   await expect(page.locator('[data-slot="agency-health"]')).toContainText("upstream analysis sources");
   await expect(page.locator('[data-slot="system-health"]')).not.toContainText("checking");
   await expect(page.locator('[data-slot="ribbon"]')).toBeVisible();

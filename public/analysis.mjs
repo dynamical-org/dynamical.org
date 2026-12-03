@@ -26,6 +26,7 @@ const HEALTH_REFRESH_INTERVAL_MS = 5 * 60_000;
 const STALE_AFTER_MS = 10 * 60_000;
 const FETCH_TIMEOUT_MS = 10_000;
 
+const MAX_RECENT_STEPS = 96;
 const LANE_SLOTS = 24;
 const CELL_PX = 10;
 const RUN_GAP_PX = 5;
@@ -37,7 +38,7 @@ function isTimestamp(value) {
 }
 
 const isString = (value) => typeof value === "string";
-const isId = (value) => isString(value) && /^[\w-]+$/.test(value);
+const isId = (value) => isString(value) && value.length > 0;
 const nullableTimestamp = (value) => value === null || isTimestamp(value);
 const nullableSeconds = (value) => value === null || Number.isFinite(value);
 const isCount = (value) => Number.isInteger(value) && value >= 0;
@@ -54,12 +55,13 @@ function validStep(step) {
     STEP_STATES.has(step.status) && TIMINGS.has(step.timing) &&
     [step.source_at, step.completed_at].every(nullableTimestamp) &&
     [step.latency_s, step.lag_s].every(nullableSeconds) &&
-    [step.run_time, step.due_at].every((value) => value == null || isTimestamp(value));
+    (step.due_at == null || isTimestamp(step.due_at));
 }
 
 function validSource(source) {
   return source === null ||
-    (source && isId(source.id) && isString(source.page) && nullableSeconds(source.budget_after_source_s));
+    (source && isId(source.id) && (source.page === null || isString(source.page)) &&
+      nullableSeconds(source.budget_after_source_s));
 }
 
 function validProduct(product) {
@@ -73,7 +75,7 @@ function validProduct(product) {
     !(product.stats.lag_behind_source === null ||
       (validStats(product.stats.lag_behind_source) && isString(product.stats.lag_behind_source.status))) ||
     !Array.isArray(product.active_advisories) || !product.active_advisories.every(isString) ||
-    !Array.isArray(product.recent_steps) || product.recent_steps.length > 96
+    !Array.isArray(product.recent_steps)
   ) return false;
 
   const { latest, next, recent_steps: steps } = product;
@@ -88,20 +90,32 @@ function validProduct(product) {
 export function validateAnalysis(data) {
   if (
     !ANALYSIS_VERSIONS.has(data?.v) || !isTimestamp(data.generated_at) ||
-    !Array.isArray(data.groups) || !Array.isArray(data.advisories) ||
-    !data.advisories.every((advisory) =>
-      advisory && [advisory.incident_id, advisory.agency, advisory.title].every(isString) &&
-      (advisory.url == null || isString(advisory.url)))
+    !Array.isArray(data.groups) || !Array.isArray(data.advisories)
   ) throw new TypeError("Invalid analysis dashboard");
 
   for (const group of data.groups) {
     if (!group || !isId(group.id) || !isString(group.label) || !isString(group.agency) ||
-      !Array.isArray(group.products) || group.products.length === 0) {
+      !Array.isArray(group.products)) {
       throw new TypeError("Invalid analysis group");
     }
     if (!group.products.every(validProduct)) throw new TypeError("Invalid analysis product or step");
   }
   return data;
+}
+
+function dashboardForDisplay(data) {
+  return {
+    ...data,
+    // The shared banner and health strip both need a displayable agency.
+    advisories: data.advisories.filter((advisory) => isString(advisory?.agency)),
+    groups: data.groups.filter(({ products }) => products.length > 0).map((group) => ({
+      ...group,
+      products: group.products.map((product) => ({
+        ...product,
+        recent_steps: product.recent_steps.slice(-MAX_RECENT_STEPS),
+      })),
+    })),
+  };
 }
 
 function timeBounds(steps) {
@@ -133,7 +147,7 @@ export function stepClumps(steps) {
   const clumps = [];
   for (const step of steps) {
     const clump = clumps.at(-1);
-    if (step.run_time && clump?.[0].run_time === step.run_time) clump.push(step);
+    if (isTimestamp(step.run_time) && clump?.[0].run_time === step.run_time) clump.push(step);
     else clumps.push([step]);
   }
   return clumps;
@@ -141,7 +155,7 @@ export function stepClumps(steps) {
 
 function stepGaps(steps) {
   const clumps = stepClumps(steps);
-  const grouped = steps.some(({ run_time }) => run_time != null);
+  const grouped = steps.some(({ run_time }) => isTimestamp(run_time));
   return new Map(clumps.flatMap((clump) => clump.map((step, index) => [
     step, grouped ? (index === clump.length - 1 ? RUN_GAP_PX : CLUMP_GAP_PX) : STEP_GAP_PX,
   ])));
@@ -160,8 +174,8 @@ function stepsThatFit(steps, gaps, width) {
 }
 
 export function sourceHref(source) {
-  if (source.page === "analysis") return `#analysis-product-${source.id}`;
-  if (source.page === "forecasts") return `/status/pipeline/#pipeline-product-${source.id}`;
+  if (source.page === "analysis") return `#analysis-product-${encodeURIComponent(source.id)}`;
+  if (source.page === "forecasts") return `/status/pipeline/#pipeline-product-${encodeURIComponent(source.id)}`;
   return null;
 }
 
@@ -461,7 +475,7 @@ function Group({ group, sourceNames, advisories, zone, now, singleStrip }) {
         .filter(Boolean))];
       return html`<${Row} key=${product.id} product=${product}
         sourceName=${sourceNames.get(product.source?.id) ?? product.source?.id}
-        advisory=${product.active_advisories.length ? [agencies.join(", "), "advisory"].filter(Boolean).join(" ") : null}
+        advisory=${agencies.length ? `${agencies.join(", ")} advisory` : null}
         bounds=${bounds} zone=${zone} now=${now} singleStrip=${singleStrip}
       />`;
     })}
@@ -475,7 +489,14 @@ function Groups({ dashboard, failed, zone, now, singleStrip }) {
   useEffect(() => {
     if (!signature) return;
     if (initialHash.current && initialHash.current === location.hash) {
-      const target = document.getElementById(initialHash.current.slice(1));
+      const fragment = initialHash.current.slice(1);
+      let id = fragment;
+      try {
+        id = decodeURIComponent(fragment);
+      } catch {
+        // A fragment may contain a literal percent sign.
+      }
+      const target = document.getElementById(id);
       if (target) {
         target.scrollIntoView();
         initialHash.current = "";
@@ -551,7 +572,7 @@ function start(app) {
     if (document.hidden || polling) return;
     polling = true;
     try {
-      const dashboard = validateAnalysis(await fetchJson(analysisUrl));
+      const dashboard = dashboardForDisplay(validateAnalysis(await fetchJson(analysisUrl)));
       store.update({ dashboard, error: null, now: Date.now() });
     } catch (error) {
       const message = store.get().dashboard
