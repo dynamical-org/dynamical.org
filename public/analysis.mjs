@@ -179,6 +179,11 @@ export function sourceHref(source) {
   return null;
 }
 
+function outstandingState(product, step) {
+  if (product.dynamical) return step.source_at === null ? "waiting on source" : "processing";
+  return step.status === "pending" ? "not yet published" : "in flight";
+}
+
 export function summaryOf(product) {
   const { latest } = product;
   const step = product.recent_steps.find(({ status }) => status === "pending" || status === "in_flight");
@@ -196,7 +201,7 @@ export function summaryOf(product) {
     },
     outstanding: step ? {
       validTime: step.valid_time,
-      state: product.dynamical && step.source_at === null ? "waiting on source" : "processing",
+      state: outstandingState(product, step),
       timing: step.timing,
       dueAt: step.due_at ?? null,
     } : null,
@@ -257,18 +262,19 @@ function laneTicks(cadence) {
   });
 }
 
-function LaneField({ steps, bounds, cadence, zone }) {
+function LaneField({ steps, bounds, cadence, zone, rowName }) {
   const gaps = stepGaps(steps);
   const lanes = lanesFor(steps, cadence, bounds);
   if (!lanes.length) return null;
-  return html`<div class="analysis-field" role="group" aria-label="Recent analysis steps by UTC lane">
+  return html`<div class="analysis-field" role="group" aria-label=${`${rowName}: recent steps`}>
     <div aria-hidden="true">
       <span>UTC</span>
       ${laneTicks(cadence)}
     </div>
     ${lanes.map(({ start, slots }) => {
       const iso = new Date(start).toISOString();
-      const label = cadence * LANE_SLOTS >= 1440 ? iso.slice(5, 10) : `${iso.slice(11, 13)}Z`;
+      const midnight = iso.slice(11, 16) === "00:00";
+      const label = cadence * LANE_SLOTS >= 1440 || midnight ? iso.slice(5, 10) : `${iso.slice(11, 13)}Z`;
       return html`<div key=${start}>
         <time datetime=${iso} title=${dateTime(start, "UTC")}>${label}</time>
         ${slots.map((step, slot) => step && html`<${StepCell}
@@ -279,7 +285,7 @@ function LaneField({ steps, bounds, cadence, zone }) {
   </div>`;
 }
 
-function SingleStrip({ steps, zone }) {
+function SingleStrip({ steps, zone, rowName }) {
   const strip = useRef(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -293,18 +299,19 @@ function SingleStrip({ steps, zone }) {
 
   const gaps = stepGaps(steps);
   return html`<div class="analysis-field" data-strip="single" ref=${strip}
-    role="group" aria-label="Recent analysis steps">
+    role="group" aria-label=${`${rowName}: recent steps`}>
     ${stepsThatFit(steps, gaps, width).map((step) => html`<${StepCell}
       key=${step.valid_time} step=${step} zone=${zone} gap=${gaps.get(step)}
     />`)}
   </div>`;
 }
 
-function StepField({ product, bounds, zone, singleStrip }) {
+function StepField({ product, bounds, zone, singleStrip, rowName }) {
   const steps = product.recent_steps;
   return singleStrip
-    ? html`<${SingleStrip} steps=${steps} zone=${zone} />`
-    : html`<${LaneField} steps=${steps} bounds=${bounds} cadence=${product.cadence_minutes} zone=${zone} />`;
+    ? html`<${SingleStrip} steps=${steps} zone=${zone} rowName=${rowName} />`
+    : html`<${LaneField} steps=${steps} bounds=${bounds} cadence=${product.cadence_minutes}
+      zone=${zone} rowName=${rowName} />`;
 }
 
 function fieldOf(product) {
@@ -338,8 +345,8 @@ function Summary({ summary, zone, now }) {
     <strong>Latest ${latest ? html`<${StepTime} timestamp=${latest.validTime} zone=${zone} withDate />` : "—"}</strong>
     ${latest?.seconds != null && html`<span>${formatSignedLatency(latest.seconds)} ${latest.reference}</span>`}
     ${outstanding && html`
-      <span><${StepTime} timestamp=${outstanding.validTime} zone=${zone} withDate />
-        ${` · ${outstanding.state}`}</span>
+      <span><${StepTime} timestamp=${outstanding.validTime} zone=${zone} withDate /></span>
+      <span>${outstanding.state}</span>
       ${outstanding.timing && html`<span data-timing=${outstanding.timing}>${labelOf(outstanding.timing)}</span>`}
       ${outstanding.dueAt && html`<span>due <${StepTime} timestamp=${outstanding.dueAt} zone=${zone} /></span>
         <${Countdown} timestamp=${outstanding.dueAt} now=${now} past />`}
@@ -347,6 +354,7 @@ function Summary({ summary, zone, now }) {
     ${next && html`
       <span>next step <${StepTime} timestamp=${next.valid_time} zone=${zone} />${next.expected_at &&
         html` · typically ~<${StepTime} timestamp=${next.expected_at} zone=${zone} />`}</span>
+      ${isTimestamp(next.due_at) && html`<span>due <${StepTime} timestamp=${next.due_at} zone=${zone} /></span>`}
       <${Countdown} timestamp=${next.valid_time} now=${now} prefix="step " />
     `}
   `;
@@ -364,12 +372,24 @@ function StatsRow({ label, stats, budget }) {
 }
 
 function StepChart({ product, zone }) {
+  const svg = useRef(null);
+  const [width, setWidth] = useState(300);
   const steps = product.recent_steps;
   const label = product.source ? "Lag behind source" : "Latency after valid time";
   const metric = product.source ? "lag_s" : "latency_s";
   const budget = product.source?.budget_after_source_s;
   const measured = steps.filter((step) => step[metric] !== null);
-  if (measured.length === 0 && budget == null) return null;
+  const mounted = measured.length > 0 || budget != null;
+  useLayoutEffect(() => {
+    const node = svg.current;
+    if (!node) return;
+    const measure = () => setWidth(node.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [mounted]);
+  if (!mounted) return null;
 
   const values = measured.map((step) => step[metric]);
   if (budget != null) values.push(budget);
@@ -377,35 +397,40 @@ function StepChart({ product, zone }) {
   const max = Math.max(min + 1, ...values);
   const y = (seconds) => 73 - (seconds - min) * 56 / (max - min);
   const [first, last] = timeBounds(steps) ?? [0, 0];
-  const x = (timestamp) => first === last ? 170 : 46 + (Date.parse(timestamp) - first) * 244 / (last - first);
+  const right = width - 10;
+  const left = 46;
+  const x = (timestamp) => first === last
+    ? (left + right) / 2
+    : left + (Date.parse(timestamp) - first) * (right - left) / (last - first);
   const timeTicks = steps.length ? [...new Set([steps[0].valid_time, steps.at(-1).valid_time])] : [];
 
   return html`<figure class="pipeline-runs">
     <figcaption>${label}${budget != null && ` · budget ${formatSignedLatency(budget)}`}</figcaption>
-    <svg viewBox="0 0 300 92" role="img" aria-label=${`${label} over recent steps`}>
-      <line x1="43" x2="294" y1=${y(0)} y2=${y(0)} />
+    <svg ref=${svg} viewBox=${`0 0 ${width} 92`} role="img" aria-label=${`${label} over recent steps`}>
+      <line x1="43" x2=${width - 6} y1=${y(0)} y2=${y(0)} />
       <text x="38" y=${y(0) + 3} text-anchor="end">0s</text>
       <text x="38" y=${y(max) + 3} text-anchor="end">${formatSignedLatency(max)}</text>
       ${min < 0 && html`<text x="38" y=${y(min) + 3} text-anchor="end">${formatSignedLatency(min)}</text>`}
-      ${budget != null && html`<line data-budget="" x1="43" x2="294" y1=${y(budget)} y2=${y(budget)} />`}
+      ${budget != null && html`<line data-budget="" x1="43" x2=${width - 6} y1=${y(budget)} y2=${y(budget)} />`}
       ${timeTicks.map((timestamp, index) => html`<text key=${timestamp} x=${x(timestamp)} y="89"
         text-anchor=${timeTicks.length === 1 ? "middle" : index === 0 ? "start" : "end"}>
         ${initParts(timestamp, zone).date} ${timeLabel(timestamp, zone)}
       </text>`)}
       ${measured.map((step) => html`<circle key=${step.valid_time} cx=${x(step.valid_time)}
-        cy=${y(step[metric])} r="2" data-timing=${step.timing}>
+        cy=${y(step[metric])} r=${step.timing === "delayed" ? 3.5 : 2} data-timing=${step.timing}>
         <title>${dateTime(step.valid_time, zone)} · ${formatSignedLatency(step[metric])}</title>
       </circle>`)}
     </svg>
   </figure>`;
 }
 
-function Details({ product, zone }) {
+function Details({ product, zone, rowName }) {
   const { latency, lag_behind_source: lag } = product.stats;
   const note = timingBaselineNote(product);
+  const statsName = `${rowName}: timing statistics`;
   return html`
-    <div class="table-container" tabindex="0" role="region" aria-label="Analysis timing statistics">
-      <table aria-label="Analysis timing statistics">
+    <div class="table-container" tabindex="0" role="region" aria-label=${statsName}>
+      <table aria-label=${statsName}>
         <thead><tr>
           <th scope="col">Measure</th><th scope="col">p50</th><th scope="col">p95</th><th scope="col">p99</th>
           <th scope="col">Steps</th><th scope="col">Days</th><th scope="col">Status</th><th scope="col">Budget</th>
@@ -421,23 +446,25 @@ function Details({ product, zone }) {
   `;
 }
 
-function Row({ product, sourceName, advisory, bounds, zone, now, singleStrip }) {
+function Row({ product, groupLabel, sourceName, advisory, bounds, zone, now, singleStrip }) {
   const [expanded, setExpanded] = useState(false);
   const id = `analysis-product-${product.id}`;
   const href = product.source && sourceHref(product.source);
+  const label = displayRowLabel(product.row_label);
+  const rowName = `${groupLabel} · ${label}`;
   const field = useMemo(() => {
     const Field = fieldOf(product);
-    return html`<${Field} product=${product} bounds=${bounds} zone=${zone} singleStrip=${singleStrip} />`;
-  }, [product, bounds, zone, singleStrip]);
+    return html`<${Field} product=${product} bounds=${bounds} zone=${zone} singleStrip=${singleStrip} rowName=${rowName} />`;
+  }, [product, bounds, zone, singleStrip, rowName]);
   const summary = useMemo(() => summaryOf(product), [product]);
   const details = useMemo(
-    () => expanded && html`<${Details} product=${product} zone=${zone} />`,
-    [expanded, product, zone],
+    () => expanded && html`<${Details} product=${product} zone=${zone} rowName=${rowName} />`,
+    [expanded, product, zone, rowName],
   );
 
   return html`<section class="pipeline-row" id=${id}>
     <header>
-      <strong>${displayRowLabel(product.row_label)}</strong>
+      <strong>${label}</strong>
       <div class="pipeline-source-meta">
         ${product.source_label && product.source_label !== product.row_label &&
           html`<div>${displaySource(product.source_label)}</div>`}
@@ -473,7 +500,7 @@ function Group({ group, sourceNames, advisories, zone, now, singleStrip }) {
       const agencies = [...new Set(product.active_advisories
         .map((id) => advisories.get(id)?.agency.toUpperCase())
         .filter(Boolean))];
-      return html`<${Row} key=${product.id} product=${product}
+      return html`<${Row} key=${product.id} product=${product} groupLabel=${group.label}
         sourceName=${sourceNames.get(product.source?.id) ?? product.source?.id}
         advisory=${agencies.length ? `${agencies.join(", ")} advisory` : null}
         bounds=${bounds} zone=${zone} now=${now} singleStrip=${singleStrip}

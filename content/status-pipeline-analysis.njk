@@ -31,7 +31,8 @@ pageStylesheet: /pipeline.css
     min-height: var(--sq);
   }
 
-  .analysis-field time { white-space: nowrap; }
+  .analysis-field time,
+  #analysis-app .pipeline-stats time { white-space: nowrap; }
 
   .analysis-field .pipeline-cell {
     width: min(100%, var(--cell-width));
@@ -59,6 +60,7 @@ pageStylesheet: /pipeline.css
   #analysis-app .pipeline-runs svg {
     width: 100%;
     max-width: 48rem;
+    font-size: 1.2rem;
   }
 
   #analysis-app .pipeline-runs [data-budget] {

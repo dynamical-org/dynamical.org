@@ -110,7 +110,7 @@ test("single-strip preview fits the newest steps after a resize", async ({ page 
   await serveAnalysis(page, fullHistory());
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${PATH}?strip=single`);
-  const field = page.locator('[data-slot="field"]').first();
+  const field = page.getByRole("group", { name: "NOAA RTMA analysis · AWS: recent steps" });
   const cells = field.locator(".pipeline-cell");
   await expect(cells.last()).toBeVisible();
   const desktopCount = await cells.count();
@@ -122,6 +122,86 @@ test("single-strip preview fits the newest steps after a resize", async ({ page 
   expect(new Set(cellYs).size).toBe(1);
   await expect(cells.last()).toHaveAttribute("data-valid-time", golden.groups[0].products[0].recent_steps.at(-1).valid_time);
   await assertFits(page);
+});
+
+test("counts down to the next valid time and displays typical completion and published due time separately", async ({ page }) => {
+  const payload = structuredClone(edge);
+  const [group] = payload.groups;
+  const [example] = group.products;
+  example.recent_steps = example.recent_steps.slice(0, 2);
+  group.products.push(
+    {
+      ...example, id: "example-upstream", dynamical: false, source: null,
+      next: { ...example.next, due_at: "2026-01-02T03:45:00Z" },
+    },
+    { ...example, id: "example-no-budget", next: { ...example.next, due_at: null } },
+  );
+  const now = Date.parse(payload.generated_at);
+  await page.clock.install({ time: now - 1_000 });
+  await page.clock.pauseAt(now);
+  await serveAnalysis(page, payload, now);
+  await page.goto(PATH);
+  await page.getByRole("combobox", { name: "Time zone" }).selectOption("utc");
+
+  const row = page.locator("#analysis-product-example-upstream");
+  await expect(row.getByText("next step 03:00Z · typically ~03:25Z")).toBeVisible();
+  await expect(row.getByText("step in 25m 0s")).toBeVisible();
+  const due = row.getByText("due 03:45Z");
+  await expect(due).toBeVisible();
+  expect((await due.boundingBox()).y)
+    .toBeGreaterThan((await row.getByText(/next step/).boundingBox()).y);
+  for (const id of ["example-analysis", "example-no-budget"]) {
+    const stats = page.locator(`#analysis-product-${id} .pipeline-stats`);
+    await expect(stats.getByText("next step 03:00Z · typically ~03:25Z")).toBeVisible();
+    await expect(stats.getByText(/^due /)).toHaveCount(0);
+  }
+
+  await page.clock.setSystemTime(Date.parse(example.next.valid_time));
+  await page.clock.runFor(1_000);
+  await expect(row.getByText(/^step in /)).toHaveCount(0);
+});
+
+test("distinguishes analysis rows, UTC lane dates, and delayed chart points at both widths", async ({ page }) => {
+  const payload = structuredClone(golden);
+  payload.groups[1].products[0].recent_steps.at(-1).status = "in_flight";
+  await serveAnalysis(page, payload);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(PATH);
+  await page.getByRole("combobox", { name: "Time zone" }).selectOption("utc");
+
+  const hourly = page.locator("#analysis-product-external-noaa-rtma-aws");
+  await expect(hourly.getByText(/after valid time/)).toBeVisible();
+  await expect(hourly.getByText("not yet published")).toBeVisible();
+  await expect(hourly.getByRole("group").locator("time")).toHaveText(["12-02", "12-03"]);
+  const upstream = page.locator("#analysis-product-external-noaa-rtma-ru-aws");
+  await expect(upstream.getByText("in flight")).toBeVisible();
+  const row = page.locator("#analysis-product-noaa-rtma-ru-analysis-virtual");
+  const rowName = "NOAA RTMA-RU analysis · dynamical.org";
+  const field = row.getByRole("group", { name: `${rowName}: recent steps` });
+  await expect(field.locator("time")).toHaveText(["12-02", "06Z", "12Z", "18Z", "12-03"]);
+  await row.getByRole("button", { name: "more details" }).click();
+  const statsName = `${rowName}: timing statistics`;
+  await expect(row.getByRole("region", { name: statsName })).toBeVisible();
+  await expect(row.getByRole("table", { name: statsName })).toBeVisible();
+
+  const chart = row.getByRole("img", { name: /lag behind source/i });
+  const delayed = chart.locator('circle[data-timing="delayed"]');
+  const onTime = chart.locator('circle[data-timing="on_time"]').first();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const summary = upstream.locator(".pipeline-stats");
+    const step = summary.getByText("12-03 01:00Z");
+    const state = summary.getByText("in flight");
+    expect((await state.boundingBox()).y).toBeGreaterThan((await step.boundingBox()).y);
+    // SVG geometry excludes the stroke, which is already heavier for delayed points.
+    expect(await delayed.evaluate((node) => node.getBBox().width))
+      .toBeGreaterThan(await onTime.evaluate((node) => node.getBBox().width));
+    const smallTextSize = await summary.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+    await expect.poll(() => chart.locator("text").first().evaluate((node) =>
+      parseFloat(getComputedStyle(node).fontSize) * node.getScreenCTM().d,
+    )).toBeCloseTo(smallTextSize, 0);
+    await assertFits(page);
+  }
 });
 
 test("renders published states, deadlines and advisories with working details and time controls", async ({ page }) => {

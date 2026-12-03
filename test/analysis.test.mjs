@@ -11,7 +11,7 @@ import {
 } from "../public/analysis.mjs";
 import { agencyHealth } from "../public/status-health.mjs";
 
-// Verbatim wxopticon golden_analysis.json from fba5ac7.
+// Verbatim wxopticon golden_analysis.json from ab8fd76.
 const golden = JSON.parse(readFileSync(new URL("./fixtures/analysis.json", import.meta.url)));
 const edge = JSON.parse(readFileSync(new URL("./fixtures/analysis-edge.json", import.meta.url)));
 const example = edge.groups[0].products[0];
@@ -135,7 +135,7 @@ test("shows the oldest outstanding step ahead of the next schedule and uses publ
   assert.equal(summaryOf(withoutDue).outstanding.state, "waiting on source");
   assert.equal(summaryOf(withoutDue).outstanding.dueAt, null);
   assert.equal(summaryOf(withoutDue).outstanding.timing, "delayed");
-  assert.equal(summaryOf(downstream).outstanding.dueAt, null);
+  assert.equal(summaryOf(downstream).outstanding.dueAt, "2026-12-02T20:30:06Z");
   const finished = { ...example, recent_steps: example.recent_steps.slice(0, 2) };
   assert.equal(summaryOf(finished).next, example.next);
   assert.equal(summaryOf(finished).outstanding, null);
