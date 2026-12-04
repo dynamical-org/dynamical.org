@@ -220,7 +220,7 @@ module.exports = function (eleventyConfig) {
       "pipeline-dashboard-fixture.njk",
       JSON.stringify(shiftFixture(now)),
       {
-        permalink: "/pipeline-preview/dashboard.json",
+        permalink: "/pipeline-preview/forecast.json",
         eleventyExcludeFromCollections: true,
       },
     );
