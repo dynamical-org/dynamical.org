@@ -1,0 +1,110 @@
+---
+layout: base.njk
+title: analysis pipeline status
+description: Analysis data availability, latency, and upstream advisories by product.
+permalink: /status/pipeline/analysis/
+eleventyExcludeFromCollections: true
+noindex: true
+socialCardSlug: default
+hideLatestPopup: true
+pageStylesheet: /pipeline.css
+---
+
+<style>
+  {{ tocCSS | safe }}
+  #analysis-app .toc-h2 > ul { display: block; }
+  #analysis-app .toc-h3 > a { white-space: normal; }
+
+  .analysis-field {
+    --sq: 10px;
+    display: grid;
+    row-gap: 4px;
+    color: var(--muted-text);
+    font-size: 1rem;
+    line-height: 1;
+  }
+
+  .analysis-field > div:not(.pipeline-cell) {
+    display: grid;
+    grid-template-columns: 6.5ch repeat(24, minmax(0, 12px));
+    align-items: center;
+    min-height: var(--sq);
+  }
+
+  .analysis-field time,
+  #analysis-app .pipeline-stats time { white-space: nowrap; }
+
+  .analysis-field .pipeline-cell {
+    width: min(100%, var(--cell-width));
+  }
+
+  .analysis-field .pipeline-cell.g-in_flight .pipeline-cell-fill {
+    background-image: repeating-linear-gradient(45deg, transparent 0 2px, var(--bg-color) 2px 3px);
+  }
+
+  .analysis-field[data-strip="single"] {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .analysis-field[data-strip="single"] .pipeline-cell {
+    width: var(--sq);
+  }
+
+  .analysis-field[data-strip="single"] .pipeline-cell:not(:last-child) {
+    margin-inline-end: var(--step-gap);
+  }
+
+  #analysis-app .pipeline-row-details table { min-width: 0; }
+
+  #analysis-app .pipeline-runs svg {
+    width: 100%;
+    max-width: 48rem;
+    font-size: 1.2rem;
+  }
+
+  #analysis-app .pipeline-runs [data-budget] {
+    stroke: var(--pipeline-progress);
+    stroke-dasharray: 4 3;
+  }
+
+  #analysis-app .pipeline-row { scroll-margin-top: 2rem; }
+</style>
+
+<main class="content pipeline-page md-toc-content" id="analysis-app"
+  data-assets-base="{{ pipelineAssetsBase }}" style="margin-top: 4rem;">
+  {% from "status-subnav.njk" import statusSubnav %}
+  {% call statusSubnav(statusSection, statusFeed, pipelineAssetsBase, "upstream analysis sources") %}
+    <p class="status-page-updated">
+      Updated <span data-slot="generated-at">—</span>
+      <label data-slot="time-control" hidden>
+        <span class="visually-hidden">Time zone</span>
+        <select class="status-time-toggle" id="status-time-toggle">
+          <option value="local">—</option>
+          <option value="utc">UTC</option>
+        </select>
+      </label>
+    </p>
+  {% endcall %}
+
+  <div class="md-toc-rail" data-slot="pipeline-toc-rail" hidden>
+    <nav class="md-toc" aria-label="Analysis groups">
+      <ul class="toc-tree" data-slot="pipeline-toc-tree"></ul>
+    </nav>
+  </div>
+
+  <div class="pipeline-ribbon" data-slot="ribbon" hidden>
+    Analysis data is more than 10 minutes old — it may be stalled.
+  </div>
+  <div data-slot="banners" aria-live="polite"></div>
+
+  <div data-slot="advisories"></div>
+  <div data-slot="groups" aria-live="polite">
+    <p data-slot="loading">Loading analysis status…</p>
+  </div>
+
+  <noscript><p>Analysis status requires JavaScript.</p></noscript>
+</main>
+
+<script>{{ tocJS | safe }}</script>
+<script type="module" src="/analysis.mjs?v={{ "public/analysis.mjs" | fileHash }}"></script>

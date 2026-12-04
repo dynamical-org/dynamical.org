@@ -1,0 +1,90 @@
+{
+  "v": 1,
+  "generated_at": "2026-01-02T02:35:00Z",
+  "future_metadata": {"ignored": true},
+  "advisories": [
+    {
+      "incident_id": "example:lag",
+      "agency": "example",
+      "title": "Example source delay",
+      "url": "https://example.org/status",
+      "product_ids": ["example-analysis"]
+    }
+  ],
+  "groups": [
+    {
+      "id": "example",
+      "label": "Example analysis",
+      "agency": "Example",
+      "products": [
+        {
+          "id": "example-analysis",
+          "label": "Example dataset",
+          "row_label": "Example dataset",
+          "source_label": null,
+          "dynamical": true,
+          "kind": "analysis",
+          "notices_on": false,
+          "notice_group_id": "example-analysis",
+          "cadence_minutes": 30,
+          "steps_per_run": 2,
+          "cadence_label": "30 min steps",
+          "source": {"id": "example-forecast", "page": "forecasts", "budget_after_source_s": 300},
+          "timing_baseline": {"status": "established", "history_days": 0, "required_history_days": 0, "method": "source_budget"},
+          "stats": {
+            "latency": {"p50_s": null, "p95_s": null, "p99_s": null, "sample_step_count": 0, "sample_day_count": 0},
+            "lag_behind_source": {"status": "pending", "p50_s": null, "p95_s": null, "p99_s": null, "sample_step_count": 0, "sample_day_count": 0}
+          },
+          "latest": null,
+          "next": {"valid_time": "2026-01-02T03:00:00Z", "expected_at": "2026-01-02T03:25:00Z"},
+          "active_advisories": ["example:lag"],
+          "recent_steps": [
+            {
+              "valid_time": "2026-01-02T00:00:00Z",
+              "run_time": "2026-01-02T00:00:00Z",
+              "status": "failed",
+              "timing": null,
+              "source_at": null,
+              "completed_at": null,
+              "latency_s": null,
+              "lag_s": null,
+              "future_step_key": {"ignored": true}
+            },
+            {
+              "valid_time": "2026-01-02T00:30:00Z",
+              "run_time": "2026-01-02T00:00:00Z",
+              "status": "unobserved",
+              "timing": null,
+              "source_at": null,
+              "completed_at": null,
+              "latency_s": null,
+              "lag_s": null
+            },
+            {
+              "valid_time": "2026-01-02T01:30:00Z",
+              "run_time": "2026-01-02T01:00:00Z",
+              "status": "in_flight",
+              "timing": "on_time",
+              "source_at": "2026-01-02T02:33:00Z",
+              "completed_at": null,
+              "latency_s": null,
+              "lag_s": null,
+              "due_at": "2026-01-02T02:38:00Z"
+            },
+            {
+              "valid_time": "2026-01-02T02:00:00Z",
+              "run_time": "2026-01-02T02:00:00Z",
+              "status": "pending",
+              "timing": "delayed",
+              "source_at": null,
+              "completed_at": null,
+              "latency_s": null,
+              "lag_s": null,
+              "due_at": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

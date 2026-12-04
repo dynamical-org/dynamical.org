@@ -2946,6 +2946,22 @@ test("preview pipeline route exposes only allowlisted staging JSON", async () =>
   assert.deepEqual(requested, ["wxopticon/dashboard.json"]);
 });
 
+test("preview pipeline route serves the staging analysis snapshot", async () => {
+  const analysis = '{"v":1,"groups":[]}';
+  const bucket = {
+    async get(key) {
+      return key === "wxopticon/analysis.json" ? { body: analysis } : null;
+    },
+  };
+
+  const response = await onRequestGet({
+    env: { WXOPTICON_STAGING: bucket },
+    params: { path: ["wxopticon", "analysis.json"] },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), analysis);
+});
+
 test("preview branches select the private staging route", () => {
   const source = readFileSync(
     new URL("../_data/pipelineAssetsBase.js", import.meta.url),
