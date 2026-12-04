@@ -126,7 +126,7 @@ async function stubStatus(
       }),
     });
   });
-  await page.route("**/dashboard.json", (route) =>
+  await page.route("**/forecast.json", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -147,6 +147,18 @@ async function openStatus(page, mutate, mutateHistory, path = PATH) {
 function componentRow(page, name) {
   return page.locator(".status-list > li").filter({ hasText: name });
 }
+
+test("the forecast feed populates the upstream health chip", async ({ page }) => {
+  await stubStatus(page);
+  await Promise.all([
+    page.waitForResponse("**/forecast.json", { timeout: 5_000 }),
+    page.goto(PATH),
+  ]);
+  await expect(page.locator('[data-slot="agency-health"]')).toHaveAttribute(
+    "data-state",
+    "advisory",
+  );
+});
 
 test.describe("service-list state survives a refresh", () => {
   test.beforeEach(async ({ page }) => {
@@ -435,7 +447,7 @@ test("an unavailable status feed renders the established fallback", async ({ pag
   await page.route("**/meta.json", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(META) }),
   );
-  await page.route("**/dashboard.json", (route) =>
+  await page.route("**/forecast.json", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(DASHBOARD) }),
   );
 

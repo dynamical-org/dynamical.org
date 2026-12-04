@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
@@ -2946,13 +2947,17 @@ test("preview pipeline route exposes only allowlisted staging JSON", async () =>
   assert.deepEqual(requested, ["wxopticon/dashboard.json"]);
 });
 
-test("preview branches select the private staging route", () => {
-  const source = readFileSync(
-    new URL("../_data/pipelineAssetsBase.js", import.meta.url),
-    "utf8",
+test("preview branches default to the production forecast assets", () => {
+  const base = execFileSync(
+    process.execPath,
+    ["--print", 'require("./_data/pipelineAssetsBase.js")'],
+    {
+      cwd: new URL("../", import.meta.url),
+      env: { CF_PAGES_BRANCH: "preview" },
+      encoding: "utf8",
+    },
   );
-  assert.match(source, /process\.env\.CF_PAGES_BRANCH/);
-  assert.match(source, /\/pipeline-staging\/wxopticon/);
+  assert.equal(base.trim(), "https://assets.dynamical.org/wxopticon");
 });
 
 test("vendored module imports resolve and cache rules distinguish the shim", () => {

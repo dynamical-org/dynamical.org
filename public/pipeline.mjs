@@ -3334,7 +3334,7 @@ function createStore(initial, paint) {
 
 function start(app) {
   const base = app.dataset.assetsBase.replace(/\/$/, "");
-  const dashboardUrl = `${base}/dashboard.json`;
+  const dashboardUrl = `${base}/forecast.json`;
   const ribbon = app.querySelector('[data-slot="ribbon"]');
   const timeControl = app.querySelector('[data-slot="time-control"]');
   const tocRail = app.querySelector('[data-slot="pipeline-toc-rail"]');

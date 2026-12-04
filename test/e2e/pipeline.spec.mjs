@@ -82,7 +82,7 @@ async function stubPipeline(page, mutate = (payload) => payload, fixture = LEGAC
   await page.addInitScript(() => {
     window.__pipelineInits = {};
   });
-  await page.route("**/dashboard.json", async (route) => {
+  await page.route("**/forecast.json", async (route) => {
     served += 1;
     const payload = mutate(structuredClone(fixture), served);
     await page.evaluate((inits) => {
@@ -138,6 +138,13 @@ async function openPipeline(page, mutate, fixture) {
   await expect(page.locator('[data-slot="banners"]')).toHaveText("");
   return page.locator(".pipeline-row").first();
 }
+
+test("the forecast feed populates the pipeline rows", async ({ page }) => {
+  await Promise.all([
+    page.waitForResponse("**/forecast.json", { timeout: 5_000 }),
+    openPipeline(page),
+  ]);
+});
 
 /** What each row of the field measures: its label, and its first cell's size.
  * In the lead grid a row is a band; in a facet grid the labels sit in a gutter
