@@ -528,14 +528,14 @@ function formatLatency(seconds) {
 // a lag can run either way: the source's completion is wxopticon's stricter
 // one — every component and lead of the run — so dynamical can finish first,
 // and the column has to carry a sign
-function formatSignedLatency(seconds) {
+export function formatSignedLatency(seconds) {
   if (seconds == null || !Number.isFinite(seconds)) return "—";
   return seconds < 0
     ? `−${formatLatency(-seconds)}`
     : formatLatency(seconds);
 }
 
-function formatDuration(seconds) {
+export function formatDuration(seconds) {
   if (seconds >= 3600) {
     const hours = Math.floor(seconds / 3600);
     const minutes = Math.floor((seconds % 3600) / 60);
@@ -647,7 +647,7 @@ export function clockTime(timestamp, timeZone = "UTC") {
   }).format(new Date(timestamp));
 }
 
-function TimeNode({ timestamp }) {
+export function TimeNode({ timestamp }) {
   return html`<span>
     <span class="pipeline-time-utc">${formatTime(timestamp, false, false)}</span>
     <span class="pipeline-time-local-only">
@@ -3181,7 +3181,7 @@ function Row({
   </section>`;
 }
 
-function Advisories({ advisories }) {
+export function Advisories({ advisories }) {
   if (advisories.length === 0) return null;
   return html`<div class="pipeline-advisories">
     <strong>${`${advisories.length} active upstream dissemination advisor${advisories.length === 1 ? "y" : "ies"}`}</strong>
@@ -3196,7 +3196,7 @@ function Advisories({ advisories }) {
   </div>`;
 }
 
-function TocTree({ agencies }) {
+export function TocTree({ agencies }) {
   return agencies.map(
     ({ agency, groups }) => html`<li key=${agency} class="toc-h2">
       <strong>${agency}</strong>
@@ -3311,7 +3311,7 @@ function Groups({ state, actions, agencies }) {
    expanded maps. Every change repaints from the whole state; Preact's keyed
    diff decides what the DOM needs. */
 
-function createStore(initial, paint) {
+export function createStore(initial, paint) {
   let state = initial;
   let queued = false;
   return {
