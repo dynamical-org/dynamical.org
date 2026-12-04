@@ -238,14 +238,40 @@ test("renders published states, deadlines and advisories with working details an
   const utcTitle = await cells.nth(2).getAttribute("title");
   await page.getByRole("combobox", { name: "Time zone" }).selectOption("local");
   await expect(cells.nth(2)).not.toHaveAttribute("title", utcTitle);
-  await expect(page.getByRole("combobox", { name: "Time zone" })).toHaveValue("local");
+  const timeZone = page.getByRole("combobox", { name: "Time zone" });
+  await expect(timeZone).toHaveValue("local");
+  const zone = await timeZone.locator("option:checked").textContent();
+  const stepTime = row.locator(".pipeline-stats").getByText("01-01 19:30 CST");
+  await expect(stepTime).toBeVisible();
+  await expect(stepTime).toHaveAttribute("title", `1 Jan, 19:30:00 ${zone}`);
+  await expect(cells.nth(2)).toHaveAttribute("title", new RegExp(`^Valid time: 1 Jan, 19:30:00 ${zone}\\n`));
 
   await row.getByRole("button", { name: "more details" }).click();
   await expect(row.getByRole("table")).toBeVisible();
-  await expect(row.getByRole("img", { name: /lag behind source/i })).toBeVisible();
+  const chart = row.getByRole("img", { name: /lag behind source/i });
+  await expect(chart).toBeVisible();
+  await expect(chart.getByText("01-01 18:00 CST")).toBeVisible();
   await assertFits(page);
   await row.getByRole("button", { name: "less" }).click();
   await expect(row.getByRole("table")).toBeHidden();
+});
+
+test("opens details and keeps the chart when timing baselines are unavailable", async ({ page }) => {
+  const payload = structuredClone(edge);
+  const [product] = payload.groups[0].products;
+  product.stats.latency = null;
+  product.stats.lag_behind_source.sample_step_count = null;
+  product.stats.lag_behind_source.sample_day_count = null;
+  await serveAnalysis(page, payload, Date.parse(payload.generated_at));
+  await page.goto(PATH);
+
+  const row = page.locator("#analysis-product-example-analysis");
+  await row.getByRole("button", { name: "more details" }).click();
+  const table = row.getByRole("table");
+  await expect(table.getByRole("rowheader", { name: "Latency after valid time" })).toHaveCount(0);
+  const lag = table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Lag behind source" }) });
+  await expect(lag.getByRole("cell", { name: "—", exact: true })).toHaveCount(5);
+  await expect(row.getByRole("img", { name: /lag behind source/i })).toBeVisible();
 });
 
 test("rejects an unknown payload version with a load error", async ({ page }) => {

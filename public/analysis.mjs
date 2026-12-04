@@ -41,12 +41,12 @@ const isString = (value) => typeof value === "string";
 const isId = (value) => isString(value) && value.length > 0;
 const nullableTimestamp = (value) => value === null || isTimestamp(value);
 const nullableSeconds = (value) => value === null || Number.isFinite(value);
-const isCount = (value) => Number.isInteger(value) && value >= 0;
+const nullableCount = (value) => value === null || (Number.isInteger(value) && value >= 0);
 
 function validStats(stats) {
-  return stats &&
+  return stats === null || (stats &&
     [stats.p50_s, stats.p95_s, stats.p99_s].every(nullableSeconds) &&
-    isCount(stats.sample_step_count) && isCount(stats.sample_day_count);
+    [stats.sample_step_count, stats.sample_day_count].every(nullableCount));
 }
 
 function validStep(step) {
@@ -212,15 +212,20 @@ export function summaryOf(product) {
 const labelOf = (value) => value?.replaceAll("_", " ") ?? "—";
 const dateTimeFormats = new Map();
 
+function localZoneSuffix(timestamp, zone) {
+  return initParts(timestamp, zone).time.slice(2);
+}
+
 function dateTime(timestamp, zone) {
   if (timestamp == null) return "—";
   if (!dateTimeFormats.has(zone)) {
     dateTimeFormats.set(zone, new Intl.DateTimeFormat("en-GB", {
       day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit",
-      hourCycle: "h23", timeZone: zone, timeZoneName: "short",
+      hourCycle: "h23", timeZone: zone,
     }));
   }
-  return dateTimeFormats.get(zone).format(new Date(timestamp));
+  const date = dateTimeFormats.get(zone).format(new Date(timestamp));
+  return date + (zone === "UTC" ? " UTC" : localZoneSuffix(timestamp, zone));
 }
 
 function cellTitle(step, zone) {
@@ -321,7 +326,7 @@ function fieldOf(product) {
 }
 
 function timeLabel(timestamp, zone) {
-  return `${clockTime(timestamp, zone)}${zone === "UTC" ? "Z" : ""}`;
+  return clockTime(timestamp, zone) + (zone === "UTC" ? "Z" : localZoneSuffix(timestamp, zone));
 }
 
 function StepTime({ timestamp, zone, withDate }) {
@@ -364,8 +369,8 @@ function StatsRow({ label, stats, budget }) {
   return html`<tr>
     <th scope="row">${label}</th>
     ${[stats.p50_s, stats.p95_s, stats.p99_s].map((value) => html`<td>${formatSignedLatency(value)}</td>`)}
-    <td>${stats.sample_step_count}</td>
-    <td>${stats.sample_day_count}</td>
+    <td>${stats.sample_step_count ?? "—"}</td>
+    <td>${stats.sample_day_count ?? "—"}</td>
     <td>${labelOf(stats.status)}</td>
     <td>${formatSignedLatency(budget)}</td>
   </tr>`;
@@ -436,7 +441,7 @@ function Details({ product, zone, rowName }) {
           <th scope="col">Steps</th><th scope="col">Days</th><th scope="col">Status</th><th scope="col">Budget</th>
         </tr></thead>
         <tbody>
-          <${StatsRow} label="Latency after valid time" stats=${latency} />
+          ${latency && html`<${StatsRow} label="Latency after valid time" stats=${latency} />`}
           ${lag && html`<${StatsRow} label="Lag behind source" stats=${lag} budget=${product.source?.budget_after_source_s} />`}
         </tbody>
       </table>

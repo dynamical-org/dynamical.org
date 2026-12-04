@@ -22,6 +22,25 @@ test("accepts published analysis snapshots, including an empty catalog", () => {
   assert.doesNotThrow(() => validateAnalysis({ ...golden, groups: [] }));
 });
 
+test("summarizes an outstanding step while its lag baseline is pending with no counts", () => {
+  const snapshot = structuredClone(edge);
+  const [product] = snapshot.groups[0].products;
+  product.stats.lag_behind_source.sample_step_count = null;
+  product.stats.lag_behind_source.sample_day_count = null;
+
+  const [group] = validateAnalysis(snapshot).groups;
+  assert.equal(summaryOf(group.products[0]).outstanding.validTime, "2026-01-02T01:30:00Z");
+});
+
+test("summarizes an outstanding step without a latency baseline", () => {
+  const snapshot = structuredClone(edge);
+  const [product] = snapshot.groups[0].products;
+  product.stats.latency = null;
+
+  const [group] = validateAnalysis(snapshot).groups;
+  assert.equal(summaryOf(group.products[0]).outstanding.validTime, "2026-01-02T01:30:00Z");
+});
+
 for (const [name, change] of [
   ["advisories with missing or differently typed fields", (snapshot) => {
     snapshot.advisories.push({ agency: "example", title: null }, { agency: 1 }, null);
@@ -55,6 +74,8 @@ for (const [name, change] of [
   ["an unsupported payload version", (snapshot) => { snapshot.v = 2; }],
   ["a non-array advisory list", (snapshot) => { snapshot.advisories = null; }],
   ["an empty id", (_, product) => { product.id = ""; }],
+  ["a non-analysis product", (_, product) => { product.kind = "forecast"; }],
+  ["a zero cadence", (_, product) => { product.cadence_minutes = 0; }],
   ["an unknown step status", (_, __, steps) => { steps[0].status = "waiting"; }],
   ["an unknown timing verdict", (_, __, steps) => { steps[0].timing = "early"; }],
   ["an invalid valid time", (_, __, steps) => { steps[0].valid_time = "yesterday"; }],
