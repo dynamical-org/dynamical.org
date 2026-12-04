@@ -180,7 +180,7 @@ export function sourceHref(source) {
 }
 
 function outstandingState(product, step) {
-  if (product.dynamical) return step.source_at === null ? "waiting on source" : "processing";
+  if (product.dynamical && product.source) return step.source_at === null ? "waiting on source" : "processing";
   return step.status === "pending" ? "not yet published" : "in flight";
 }
 

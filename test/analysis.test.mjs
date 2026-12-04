@@ -141,6 +141,14 @@ test("shows the oldest outstanding step ahead of the next schedule and uses publ
   assert.equal(summaryOf(finished).outstanding, null);
 });
 
+test("reports publication status for a Dynamical dataset without an upstream row", () => {
+  const pending = example.recent_steps.at(-1);
+  const product = { ...example, source: null, recent_steps: [pending] };
+  assert.equal(summaryOf(product).outstanding.state, "not yet published");
+  product.recent_steps = [{ ...pending, status: "in_flight" }];
+  assert.equal(summaryOf(product).outstanding.state, "in flight");
+});
+
 test("links sources to the row on their published page and leaves unknown pages unlinked", () => {
   const source = golden.groups[0].products[1].source;
   assert.equal(sourceHref(source), "#analysis-product-external-noaa-rtma-aws");
