@@ -120,7 +120,11 @@ export function mount(el, options) {
   // The status row keeps one line in every state, so the widget's height never moves.
   // Text that doesn't fit is cut short; Details, shown only then, opens it whole in a
   // popover over the page (see fitStatus).
-  const detailsEl = h("div", { className: "explorer-details", popover: "auto" });
+  // The Popover API (and its :popover-open selector) needs Chrome 114+ / Safari 17+; older
+  // engines ignore the popover attribute and throw on the selector. Without it, Details
+  // stays off and the status's title tooltip carries the full text.
+  const canPopover = typeof HTMLElement.prototype.showPopover === "function";
+  const detailsEl = h("div", { className: "explorer-details", popover: "auto", hidden: !canPopover });
   const detailsBtn = h("button", { type: "button", textContent: "Details", hidden: true });
   detailsBtn.popoverTargetElement = detailsEl;
   const statusRow = h("div", { className: "explorer-status" }, [statusEl, bytesEl, stopBtn, retryBtn, detailsBtn, gpuWarning]);
@@ -221,9 +225,9 @@ export function mount(el, options) {
     // when it stays.
     const focused = document.activeElement === detailsBtn;
     detailsBtn.hidden = true;
-    detailsBtn.hidden = ![statusEl, gpuWarning].some((e) => !e.hidden && e.scrollWidth > e.clientWidth);
+    detailsBtn.hidden = !canPopover || ![statusEl, gpuWarning].some((e) => !e.hidden && e.scrollWidth > e.clientWidth);
     if (focused && !detailsBtn.hidden) detailsBtn.focus({ preventScroll: true });
-    if (detailsEl.matches(":popover-open")) fillDetails();
+    if (canPopover && detailsEl.matches(":popover-open")) fillDetails();
   }
   function fillDetails() {
     const texts = [statusEl.textContent, gpuWarning.hidden ? "" : gpuWarning.textContent].filter(Boolean);
