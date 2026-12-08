@@ -67,6 +67,39 @@ async function moveSlider(page, keys) {
   for (const key of keys) await slider.press(key);
 }
 
+test("without popovers a cut-short status keeps its full tooltip and hides Details", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    for (const property of ["popover", "showPopover", "hidePopover", "togglePopover"]) {
+      delete HTMLElement.prototype[property];
+    }
+    delete HTMLButtonElement.prototype.popoverTargetElement;
+    delete HTMLInputElement.prototype.popoverTargetElement;
+    const matches = Element.prototype.matches;
+    Element.prototype.matches = function (selector) {
+      if (selector.includes(":popover-open")) {
+        throw new DOMException(`'${selector}' is not a valid selector.`, "SyntaxError");
+      }
+      return matches.call(this, selector);
+    };
+  });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error));
+  await offline(page, {
+    overrides: { variables: PARTIAL_ANALYSIS_VARIABLES, defaultVariable: "temperature_2m_analysis_partial", maxTextureLayers: 128 },
+  });
+  await page.goto(PAGE);
+  await loadMap(page).finally(() => expect(errors).toEqual([]));
+  await moveSlider(page, ["ArrowRight"]);
+  await expectState(page, "empty");
+  const fullStatus = await status(page).textContent();
+  expect(await cutTexts(page)).toContain(fullStatus);
+  await expect(status(page)).toHaveAttribute("title", fullStatus);
+  await expect(details(page)).toBeHidden();
+  await expect(page.locator(".explorer-details")).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 for (const [device, viewport] of [
   ["desktop", { width: 1280, height: 900 }],
   ["phone", { width: 390, height: 844 }],

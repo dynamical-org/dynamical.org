@@ -86,6 +86,28 @@ test("sentry init keeps tracing and session replay off", () => {
   }
 });
 
+test("sentry ignores the masked cross-origin error and keeps actionable errors", () => {
+  const { sandbox } = run(inlineScript("sentryLoader"), "dynamical.org");
+  const initCalls = [];
+  sandbox.Sentry = { init: (opts) => initCalls.push(opts) };
+  sandbox.sentryOnLoad();
+
+  const patterns = initCalls[0].ignoreErrors ?? [];
+  const isIgnored = (message) => patterns.some((pattern) =>
+    typeof pattern === "string" ? message.includes(pattern) : pattern.test(message),
+  );
+  const wrapped = "Event `ErrorEvent` captured as exception with message `Script error.`";
+  assert.ok(isIgnored(wrapped), "the wrapped cross-origin error should be ignored");
+  for (const message of [
+    "SyntaxError: Failed to execute 'matches' on 'Element': ':popover-open' is not a valid selector.",
+    "Error: Script error. in loader",
+    `${wrapped} in loader`,
+    `Loader failed after ${wrapped}`,
+  ]) {
+    assert.ok(!isIgnored(message), `should keep ${message}`);
+  }
+});
+
 test("posthog is not loaded off production", () => {
   const source = inlineScript("posthog.init");
   for (const hostname of OFF_PRODUCTION) {

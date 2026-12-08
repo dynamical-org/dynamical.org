@@ -101,6 +101,8 @@
         window.sentryOnLoad = function () {
           Sentry.init({
             environment: 'production',
+            // Ignore the SDK's wrapper for cross-origin errors the browser masks.
+            ignoreErrors: [/^Event `ErrorEvent` captured as exception with message `Script error\.`$/],
             // Errors only — PostHog covers product analytics, and session replay of real
             // visitors is more than /privacy/ discloses. Performance and Replay are also
             // off for this DSN in the dashboard, which is what keeps the loader on the
