@@ -118,11 +118,12 @@ export function mount(el, options) {
   // Outside the live region, so its updates aren't announced.
   const bytesEl = h("span", { className: "dim", dataset: { bytes: "" } });
   // The status row keeps one line in every state, so the widget's height never moves.
-  // Text that doesn't fit is cut short; Details, shown only then, opens it whole in a
-  // popover over the page (see fitStatus).
-  const detailsEl = h("div", { className: "explorer-details", popover: "auto" });
+  // Details opens cut-short text in a popover on browsers that support it.
+  const detailsEl = "popover" in HTMLElement.prototype
+    ? h("div", { className: "explorer-details", popover: "auto" })
+    : null;
   const detailsBtn = h("button", { type: "button", textContent: "Details", hidden: true });
-  detailsBtn.popoverTargetElement = detailsEl;
+  if (detailsEl) detailsBtn.popoverTargetElement = detailsEl;
   const statusRow = h("div", { className: "explorer-status" }, [statusEl, bytesEl, stopBtn, retryBtn, detailsBtn, gpuWarning]);
   const strip = h("div", { className: "explorer-strip" }, [
     h("div", {}, [h("label", {}, [h("span", { className: "dim", textContent: "Variable" }), " ", varSelect]), extrasEl]),
@@ -132,7 +133,8 @@ export function mount(el, options) {
     statusRow,
   ]);
   el.classList.add("explorer");
-  el.replaceChildren(mapEl, strip, detailsEl);
+  el.replaceChildren(mapEl, strip);
+  if (detailsEl) el.append(detailsEl);
 
   // ---- state ----------------------------------------------------------------
   const s = {
@@ -217,6 +219,7 @@ export function mount(el, options) {
     if (s.destroyed) return;
     statusEl.title = statusEl.textContent;
     gpuWarning.title = gpuWarning.textContent;
+    if (!detailsEl) return;
     // Hiding Details to measure drops its keyboard focus, so a focused one gets it back
     // when it stays.
     const focused = document.activeElement === detailsBtn;
@@ -227,9 +230,9 @@ export function mount(el, options) {
   }
   function fillDetails() {
     const texts = [statusEl.textContent, gpuWarning.hidden ? "" : gpuWarning.textContent].filter(Boolean);
-    detailsEl.replaceChildren(...texts.map((t) => h("p", { textContent: t })));
+    detailsEl?.replaceChildren(...texts.map((t) => h("p", { textContent: t })));
   }
-  detailsEl.addEventListener("beforetoggle", (e) => {
+  detailsEl?.addEventListener("beforetoggle", (e) => {
     if (/** @type {any} */ (e).newState === "open") fillDetails();
   });
   const statusResize = new ResizeObserver(() => fitStatus());
