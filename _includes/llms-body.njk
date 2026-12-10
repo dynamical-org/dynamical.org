@@ -40,7 +40,7 @@ Use the JSON point API only when a code execution environment is difficult to pr
 
 ## Datasets
 
-One line per collection, generated from STAC. The id in parentheses is the argument to `dynamical_catalog.open()` and the API's `dataProductId`; the link is the STAC Collection, and the human page is at https://dynamical.org/catalog/<id>/.
+One line per non-deprecated collection, generated from STAC. The id in parentheses is the argument to `dynamical_catalog.open()` and the API's `dataProductId`; the link is the STAC Collection, and the human page is at https://dynamical.org/catalog/<id>/.
 {% for model in catalog.models %}{%- for dataset in model.datasets | rejectWhere("status", "deprecated") %}
 - [{{ dataset.title | safe }}]({{ dataset.stac_href }}) (`{{ dataset.id }}`): {{ dataset.facts | join(" · ") | safe }}
 {%- endfor %}{% endfor %}

@@ -50,7 +50,7 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
 
 {%- set shownModels = [] -%}
 {%- for model in catalog.models -%}
-  {%- set live = model.datasets | selectattr("status", "!=", "deprecated") | list -%}
+  {%- set live = model.datasets | rejectWhere("status", "deprecated") -%}
   {%- if live.length -%}{%- set _ = shownModels.push({ model: model, datasets: live }) -%}{%- endif -%}
 {%- endfor -%}
 
