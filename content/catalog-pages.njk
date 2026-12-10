@@ -382,8 +382,8 @@ eleventyComputed:
     {% if model %}&gt; <a href="/catalog/models/{{ model.id | slugify }}/">{{ model.name }}</a>{% endif %}
     &gt; {{ entry.title }}
   </div>
-  {% set subsCadence = entry.ens_subs_cadence %}
-  {% set ensFinalRun = "The last forecast published will be the 2026-12-31 00Z run." %}
+  {% set subsCadence = entry.ens_subs_cadence -%}
+  {% set ensFinalRun = "The last forecast published will be the 2026-12-31 00Z run." -%}
   {% if entry.id in ["noaa-gfs-forecast", "noaa-gfs-analysis", "noaa-gefs-forecast-35-day", "noaa-gefs-analysis", "noaa-hrrr-forecast-48-hour", "noaa-hrrr-analysis", "noaa-mrms-conus-analysis-hourly", "ecmwf-ifs-ens-forecast-15-day-0-25-degree", "ecmwf-aifs-single-forecast", "dwd-icon-eu-forecast-5-day"] %}
     <aside aria-label="data.dynamical.org migration">
       <strong><code>data.dynamical.org</code> access ends September 30, 2026.</strong>
@@ -452,10 +452,10 @@ eleventyComputed:
   {% if model.description %}
     <p style="text-wrap: balance">{{ model.description | markdown | safe }}</p>
   {% endif %}
-  {% set summary = entry.description_summary %}
-  {% if subsCadence and summary and summary.startsWith("**" ~ ensFinalRun) %}
-    {% set summary = summary.split("\n\n").slice(1) | join("\n\n") %}
-  {% endif %}
+  {% set summary = entry.description_summary -%}
+  {% if subsCadence and summary and summary.startsWith("**" ~ ensFinalRun) -%}
+    {% set summary = summary.split("\n\n").slice(1) | join("\n\n") -%}
+  {% endif -%}
   <p style="text-wrap: balance">{{ summary | markdown | safe }}</p>
   {% if model.datasets.length > 1 %}
     <h3>Related Datasets</h3>
