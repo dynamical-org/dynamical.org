@@ -14,6 +14,10 @@
   .model-pictograms > p {
     grid-column: 1 / -1;
   }
+  .model-pictograms > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   .model-pictograms ul {
     margin: 0;
     padding: 0;
@@ -39,49 +43,56 @@
     font-size: 0.875em;
     color: var(--muted-text);
   }
-  .model-pictograms svg {
+  .model-pictograms figure svg {
     display: block;
     width: 100%;
     max-width: 20rem;
   }
-  .model-pictograms svg path {
+  .model-pictograms figure path {
     fill: currentColor;
     fill-opacity: 0.2;
   }
-  .model-pictograms svg rect:not(:first-child) {
+  .model-pictograms figure rect:not(:first-child) {
     fill: none;
     stroke: currentColor;
     stroke-width: 1;
     stroke-dasharray: 2.5 1.5;
   }
-  .model-pictograms .horizon-bars li {
+  .model-pictograms .horizon-bars li:has(> [aria-hidden] > span) {
     display: grid;
     grid-template-columns: 9ch minmax(0, 1fr);
     align-items: center;
     gap: 0.4rem;
   }
-  .horizon-bars li > span {
+  .horizon-bars li > [aria-hidden]:has(span) {
     height: 0.6rem;
     background: var(--surface-muted);
   }
-  .horizon-bars li > span > span {
+  .horizon-bars li > [aria-hidden] > span {
     display: block;
+    min-width: 2px;
     height: 100%;
     background: currentColor;
+  }
+  .model-pictograms li > svg[width="12"] {
+    margin-inline-end: 0.25rem;
+    vertical-align: baseline;
   }
   .model-pictograms .grid-samples li {
     display: flex;
     align-items: center;
     gap: 0.8rem;
   }
-  .grid-samples li > span[aria-hidden] {
+  .grid-samples svg {
     flex: none;
-    width: 37px;
-    height: 37px;
-    border: 1px solid currentColor;
-    background:
-      repeating-linear-gradient(to right, transparent 0 calc(var(--pitch) - 1px), currentColor calc(var(--pitch) - 1px) var(--pitch)),
-      repeating-linear-gradient(to bottom, transparent 0 calc(var(--pitch) - 1px), currentColor calc(var(--pitch) - 1px) var(--pitch));
+    width: 38px;
+    height: 38px;
+  }
+  @media (forced-colors: active) {
+    .horizon-bars li > [aria-hidden] > span {
+      background: CanvasText;
+      forced-color-adjust: none;
+    }
   }
   @media (max-width: 580px) {
     .model-pictograms {
@@ -97,6 +108,30 @@
     }
   }
 </style>
+
+{% macro unknownMark() %}
+  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+    <rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" stroke-dasharray="2 1"/>
+  </svg>
+{% endmacro %}
+
+{% macro gridMark(sample, index) %}
+  <svg viewBox="-1 -1 38 38" fill="none" stroke="currentColor" aria-hidden="true">
+    {% if sample.pitch %}
+      {% set pattern = "model-grid-" + index %}
+      <defs>
+        <pattern id="{{ pattern }}" width="{{ sample.pitch }}" height="{{ sample.pitch }}" patternUnits="userSpaceOnUse">
+          <path d="M{{ sample.pitch }} 0H0V{{ sample.pitch }}"/>
+        </pattern>
+      </defs>
+      <rect width="36" height="36" fill="url(#{{ pattern }})"/>
+    {% elif sample.triangular %}
+      <path d="M18 4L34 32H2Z M10 18H26L18 32Z"/>
+    {% else %}
+      <rect width="36" height="36" stroke-dasharray="3 2"/>
+    {% endif %}
+  </svg>
+{% endmacro %}
 
 {% set picture = model.pictograms %}
 <section class="model-pictograms" aria-labelledby="model-characteristics">
@@ -115,44 +150,53 @@
                   <rect x="{{ box.x }}" y="{{ box.y }}" width="{{ box.width }}" height="{{ box.height }}"/>
                 {% endfor %}
               </svg>
-              <figcaption>{{ domain.label | escape }} <small>· Approximate bounds</small></figcaption>
+              <figcaption>
+                {{ domain.label | escape }} <small>· Approximate bounds</small>
+                <span class="visually-hidden">. {{ domain.bounds }}.</span>
+              </figcaption>
             </figure>
           {% else %}
-            {{ domain.label | escape }}
+            {{ unknownMark() }}{{ domain.label | escape }} <small>· Bounds unavailable</small>
           {% endif %}
         </li>
       {% else %}
         <li>Coverage unavailable</li>
       {% endfor %}
     </ul>
+    {% if picture.coverage.length and picture.coverageMissing %}
+      <p>Coverage unavailable for some datasets</p>
+    {% endif %}
   </div>
   <div>
     <h3>Forecast reach</h3>
-    {% if picture.forecasts.bars.length %}
-      <ul{% if picture.forecasts.bars.length > 1 %} class="horizon-bars"{% endif %} role="list">
+    {% if picture.forecasts.bars.length or picture.forecasts.unscaled.length or picture.hasAnalysis %}
+      <ul class="horizon-bars" role="list">
         {% for bar in picture.forecasts.bars %}
           <li>
-            {{ bar.label }}
-            {% if bar.percent != null %}
-              <span aria-hidden="true"><span style="width: {{ bar.percent }}%;"></span></span>
-            {% endif %}
+            <span>{{ bar.label }}</span>
+            <span aria-hidden="true"><span style="width: {{ bar.percent }}%;"></span></span>
           </li>
         {% endfor %}
+        {% for label in picture.forecasts.unscaled %}
+          <li>{{ unknownMark() }}{{ label | escape }}</li>
+        {% endfor %}
+        {% if picture.hasAnalysis %}
+          <li>
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+              <circle cx="6" cy="6" r="4" fill="currentColor"/>
+            </svg>
+            {{ "No forecasts · Analysis only" if picture.analysisOnly else "Analyses available" }}
+          </li>
+        {% endif %}
       </ul>
-      {% if picture.forecasts.bars.length > 1 %}
+      {% set longest = picture.forecasts.bars | last %}
+      {% if longest.percent %}
         <p><small>Bars scale to this model’s longest forecast.</small></p>
       {% endif %}
-    {% endif %}
-    {% if picture.forecasts.unscaled.length %}
-      <ul role="list">
-        {% for label in picture.forecasts.unscaled %}
-          <li>{{ label | escape }}</li>
-        {% endfor %}
-      </ul>
-    {% endif %}
-    {% if picture.hasAnalysis %}
-      <p>{{ "No forecasts · Analysis only" if picture.analysisOnly else "Analyses available" }}</p>
-    {% elif not picture.forecasts.bars.length and not picture.forecasts.unscaled.length %}
+      {% if picture.forecasts.missing %}
+        <p>Forecast reach unavailable for some datasets</p>
+      {% endif %}
+    {% else %}
       <p>Forecast reach unavailable</p>
     {% endif %}
   </div>
@@ -162,16 +206,17 @@
       <ul class="grid-samples" role="list">
         {% for sample in picture.grid.samples %}
           <li>
-            {% if sample.pitch %}
-              <span aria-hidden="true" style="--pitch: {{ sample.pitch }}px;"></span>
-            {% endif %}
+            {{ gridMark(sample, loop.index) }}
             <span>{{ sample.label }}{% if sample.qualifier %} <small>· {{ sample.qualifier }}</small>{% endif %}</span>
           </li>
         {% endfor %}
         {% for label in picture.grid.unscaled %}
-          <li>{{ label | escape }}</li>
+          <li>{{ gridMark() }} <span>{{ label | escape }}</span></li>
         {% endfor %}
       </ul>
+      {% if picture.grid.missing %}
+        <p>Grid spacing unavailable for some datasets</p>
+      {% endif %}
     {% else %}
       <p>Grid spacing unavailable</p>
     {% endif %}
@@ -179,10 +224,10 @@
       <p><small>{{ transition.dataset | escape }}</small></p>
       <ul role="list">
         {% for range in transition.ranges %}
-          <li>{{ range }}</li>
+          <li>{{ range | escape }}</li>
         {% endfor %}
       </ul>
     {% endfor %}
   </div>
-  <p><small>Options are listed independently. Dataset details below show which go together.</small></p>
+  <p><small>Options are listed independently. Grid patterns are schematic. Dataset details below show which go together.</small></p>
 </section>
