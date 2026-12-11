@@ -6,7 +6,7 @@ date: 2026-12-02
 ## {{title}}
 **Date:** December 2, 2026
 
-**Members present:**
+**Attendees:**
 - Alden Keefe Sampson
 - Amadou Crookes
 - Genevieve Flaspohler
