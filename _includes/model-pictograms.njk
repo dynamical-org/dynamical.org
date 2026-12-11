@@ -7,9 +7,12 @@
     padding: 1.5rem 0;
     border-block: 1px solid var(--popup-border);
   }
-  .model-pictograms h2 {
+  .model-pictograms h3 {
     margin: 0 0 1rem;
     font-size: 1.5rem;
+  }
+  .model-pictograms > p {
+    grid-column: 1 / -1;
   }
   .model-pictograms ul {
     margin: 0;
@@ -24,7 +27,8 @@
     margin: 0;
   }
   .model-pictograms p + ul,
-  .model-pictograms ul + p {
+  .model-pictograms ul + p,
+  .model-pictograms p + p {
     margin-top: 0.8rem;
   }
   .model-pictograms figcaption {
@@ -45,15 +49,14 @@
     fill-opacity: 0.2;
   }
   .model-pictograms svg rect:not(:first-child) {
-    fill: currentColor;
-    fill-opacity: 0.1;
+    fill: none;
     stroke: currentColor;
     stroke-width: 1;
     stroke-dasharray: 2.5 1.5;
   }
   .model-pictograms .horizon-bars li {
     display: grid;
-    grid-template-columns: 6ch minmax(0, 1fr);
+    grid-template-columns: 9ch minmax(0, 1fr);
     align-items: center;
     gap: 0.4rem;
   }
@@ -84,7 +87,7 @@
     .model-pictograms {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .model-pictograms > :first-child {
+    .model-pictograms > div:first-of-type {
       grid-column: 1 / -1;
     }
   }
@@ -96,15 +99,16 @@
 </style>
 
 {% set picture = model.pictograms %}
-<section class="model-pictograms" aria-label="Model characteristics">
+<section class="model-pictograms" aria-labelledby="model-characteristics">
+  <h2 id="model-characteristics" class="visually-hidden">Model characteristics</h2>
   <div>
-    <h2>Spatial domain</h2>
+    <h3>Spatial domain</h3>
     <ul role="list">
       {% for domain in picture.coverage %}
         <li>
           {% if domain.boxes.length %}
             <figure>
-              <svg viewBox="-1 -1 182 92" role="img" aria-label="Approximate bounds for {{ domain.label | escape }}">
+              <svg viewBox="-1 -1 182 92" aria-hidden="true">
                 <rect width="180" height="90" fill="var(--surface-muted)" stroke="var(--popup-border)" stroke-width="0.5"/>
                 {% include "model-world-land.njk" %}
                 {% for box in domain.boxes %}
@@ -123,16 +127,21 @@
     </ul>
   </div>
   <div>
-    <h2>Forecast reach</h2>
+    <h3>Forecast reach</h3>
     {% if picture.forecasts.bars.length %}
-      <ul class="horizon-bars" role="list">
+      <ul{% if picture.forecasts.bars.length > 1 %} class="horizon-bars"{% endif %} role="list">
         {% for bar in picture.forecasts.bars %}
           <li>
             {{ bar.label }}
-            <span aria-hidden="true"><span style="width: {{ bar.percent }}%;"></span></span>
+            {% if bar.percent != null %}
+              <span aria-hidden="true"><span style="width: {{ bar.percent }}%;"></span></span>
+            {% endif %}
           </li>
         {% endfor %}
       </ul>
+      {% if picture.forecasts.bars.length > 1 %}
+        <p><small>Bars scale to this model’s longest forecast.</small></p>
+      {% endif %}
     {% endif %}
     {% if picture.forecasts.unscaled.length %}
       <ul role="list">
@@ -142,19 +151,21 @@
       </ul>
     {% endif %}
     {% if picture.hasAnalysis %}
-      <p>{{ "Analysis only" if picture.analysisOnly else "Analyses available" }}</p>
+      <p>{{ "No forecasts · Analysis only" if picture.analysisOnly else "Analyses available" }}</p>
     {% elif not picture.forecasts.bars.length and not picture.forecasts.unscaled.length %}
       <p>Forecast reach unavailable</p>
     {% endif %}
   </div>
   <div>
-    <h2>Native grid spacing</h2>
+    <h3>Native grid spacing</h3>
     {% if picture.grid.samples.length or picture.grid.unscaled.length %}
       <ul class="grid-samples" role="list">
         {% for sample in picture.grid.samples %}
           <li>
-            <span aria-hidden="true" style="--pitch: {{ sample.pitch }}px;"></span>
-            <span>{{ sample.label }}{% if sample.projected %} <small>· projected grid</small>{% endif %}</span>
+            {% if sample.pitch %}
+              <span aria-hidden="true" style="--pitch: {{ sample.pitch }}px;"></span>
+            {% endif %}
+            <span>{{ sample.label }}{% if sample.qualifier %} <small>· {{ sample.qualifier }}</small>{% endif %}</span>
           </li>
         {% endfor %}
         {% for label in picture.grid.unscaled %}
@@ -173,4 +184,5 @@
       </ul>
     {% endfor %}
   </div>
+  <p><small>Options are listed independently. Dataset details below show which go together.</small></p>
 </section>

@@ -30,6 +30,7 @@ behavior that `npm test` cannot see. `catalog-page.spec.mjs`, also offline, hold
 dataset page's section order and its example frame's prompt tab (switching, keyboard,
 clipboard, and three tabs at phone widths). `catalog-discovery.spec.mjs` checks keyboard
 navigation, accessible row links and comparison layout against the built catalog.
+`model-pictograms.spec.mjs` checks the model summaries and phone layout with JavaScript disabled.
 `supported-by.spec.mjs`, offline too, holds the
 Supported by section that closes the home and about pages: its place above the footer, its
 links, and which logo each color scheme loads.
