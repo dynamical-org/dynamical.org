@@ -75,10 +75,9 @@ test("does not count retired or unclassified datasets as forecasts or analyses",
   assert.deepEqual(modelFacts([]), []);
 });
 
-const fact = (row, key) => row.facts.find((item) => item.key === key);
-const emphasized = (row) => row.facts.filter((item) => item.differs).map((item) => item.key);
+const fact = (row, label) => row.facts.find((item) => item.label === label);
 
-test("comparison ignores equivalent units, absent values and retired variants while flagging real differences", () => {
+test("comparison flags differences within a section and ignores equivalent, absent and retired values", () => {
   const global = {
     spatial_domain: "Global",
     spatial_resolution: "0.25 degrees (~20km)",
@@ -117,17 +116,50 @@ test("comparison ignores equivalent units, absent values and retired variants wh
   const [archive, virtual] = groups.forecast;
   const [historical] = groups.analysis;
   assert.equal(groups.forecast.length, 2);
-  assert.equal(fact(archive, "reach").value, fact(virtual, "reach").value);
-  assert.equal(fact(archive, "forecastSteps").value, fact(virtual, "forecastSteps").value);
-  assert.match(fact(archive, "grid").value, /0–240h.*0\.25°.*246–840h.*0\.5°/);
-  assert.match(fact(virtual, "runCadence").value, /00 UTC only/);
-  assert.deepEqual(emphasized(archive), ["grid", "runCadence", "archiveStart", "variables", "access"]);
-  assert.deepEqual(emphasized(virtual), emphasized(archive));
-  assert.deepEqual(emphasized(historical), ["grid", "archiveStart", "access"]);
-  assert.equal(fact(historical, "variables"), undefined);
-  assert.equal(fact(historical, "reach"), undefined);
-  assert.equal(fact(historical, "runCadence"), undefined);
-  assert.equal(fact(historical, "analysisCadence").differs, false);
+  assert.equal(fact(archive, "Forecast reach").value, fact(virtual, "Forecast reach").value);
+  assert.equal(fact(archive, "Forecast steps").value, fact(virtual, "Forecast steps").value);
+  assert.match(fact(archive, "Grid spacing").value, /0–240h.*0\.25°.*246–840h.*0\.5°/);
+  assert.match(fact(virtual, "Run cadence").value, /00 UTC only/);
+  for (const row of [archive, virtual]) {
+    for (const label of ["Grid spacing", "Run cadence", "Variables", "Access pattern"]) {
+      assert.equal(fact(row, label).differs, true, label);
+    }
+    for (const label of ["Coverage", "Archive start", "Forecast reach", "Forecast steps"]) {
+      assert.equal(fact(row, label).differs, false, label);
+    }
+  }
+  assert.ok(historical.facts.every(({ differs }) => !differs));
+  assert.equal(fact(historical, "Variables"), undefined);
+  assert.equal(fact(historical, "Forecast reach"), undefined);
+  assert.equal(fact(historical, "Run cadence"), undefined);
+});
+
+test("reach uses hours for comparable ranges and retains minute starts and conflicting qualifiers", () => {
+  const inputs = [
+    "Forecast lead time 0-18 hours ahead",
+    "Forecast lead time 0-2 days ahead",
+    "Forecast lead time 0-48 hours (0-2 days) ahead",
+    "Forecast lead time 0-48 hours (0-3 days) ahead",
+    "Forecast lead time 6-360 hours (0.25-15 days) ahead",
+    "Forecast lead time 15 minutes to 18 hours ahead",
+    "Forecast lead time 0-1.1 days ahead",
+  ];
+  const { forecast } = modelDatasetGroups(inputs.map((forecast_domain) => ({ forecast_domain })));
+  const reaches = forecast.map((row) => fact(row, "Forecast reach").value);
+
+  assert.deepEqual(reaches, ["0–18 h", "0–48 h", "0–48 h", "0–48 h (0–3 days)", "6–360 h", "15m to 18h", "0–26.4 h"]);
+});
+
+test("comparing coverage ignores capitalization and whitespace", () => {
+  const { forecast } = modelDatasetGroups([
+    { forecast_domain: "0-18 hours", spatial_domain: "Global land" },
+    { forecast_domain: "0-18 hours", spatial_domain: "GLOBAL land" },
+    { forecast_domain: "0-18 hours", spatial_domain: "Global  land" },
+  ]);
+
+  for (const row of forecast) {
+    assert.equal(fact(row, "Coverage").differs, false);
+  }
 });
 
 test("a forecast with missing reach remains a forecast, and one known value stays unbolded", () => {
@@ -146,9 +178,9 @@ test("a forecast with missing reach remains a forecast, and one known value stay
   assert.equal(groups.forecast.length, 2);
   assert.equal(groups.analysis.length, 0);
   assert.equal(groups.other.length, 1);
-  assert.equal(fact(groups.other[0], "analysisCadence"), undefined);
-  assert.equal(fact(groups.forecast[0], "reach").differs, false);
-  assert.equal(fact(groups.forecast[0], "grid").differs, false);
-  assert.equal(fact(groups.forecast[1], "reach"), undefined);
-  assert.deepEqual(emphasized(modelDatasetGroups([withReach]).forecast[0]), []);
+  assert.equal(fact(groups.other[0], "Analysis cadence"), undefined);
+  assert.equal(fact(groups.forecast[0], "Forecast reach").differs, false);
+  assert.equal(fact(groups.forecast[0], "Grid spacing").differs, false);
+  assert.equal(fact(groups.forecast[1], "Forecast reach"), undefined);
+  assert.ok(modelDatasetGroups([withReach]).forecast[0].facts.every(({ differs }) => !differs));
 });

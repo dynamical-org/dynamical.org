@@ -47,7 +47,7 @@ const MODEL_DIRECTORY_SUMMARIES = {
   "noaa-rtma": "Near-surface weather analyses that combine observations with a model background to track current conditions over the continental United States.",
   "noaa-urma": "Near-surface analyses use late-arriving observations for a more complete historical record and for forecast verification.",
   "noaa-rrfs": "Pre-operational 3 km weather model for short-range forecasts of storms over the continental United States.",
-  "noaa-rrfs-ens": "Pre-operational 3 km ensemble forecasts use five perturbed members to show a range of possible outcomes over the continental United States.",
+  "noaa-rrfs-ens": "Pre-operational 3 km ensemble forecasts for the continental United States have six members, one deterministic and five perturbed.",
   "noaa-refs": "Pre-operational 3 km ensemble products combine RRFS and HRRR to show forecast averages, spread, and the chance of crossing thresholds.",
   "noaa-mrms": "Radar and other observations inform detailed, near-real-time precipitation analyses over the continental United States.",
   "ecmwf-aifs-single": "Data-driven global weather model that provides a single forecast up to 15 days ahead.",
@@ -55,7 +55,7 @@ const MODEL_DIRECTORY_SUMMARIES = {
   "ecmwf-ifs-ens": "Global physics-based ensemble with 51 members for assessing medium-range forecast uncertainty.",
   "ecmwf-ifs-subs": "Global ensemble forecasts from ECMWF IFS for the subseasonal range, up to 46 days ahead.",
   "google-pardig": "Experimental model for estimating precipitation from satellites and atmospheric analyses, with long-record and near-real-time products.",
-  "google-weathernext3": "Global probabilistic weather model with 0.05° forecasts for temperature and dew point.",
+  "google-weathernext3": "Global probabilistic weather model with forecasts up to 15 days ahead for multiple surface variables at 0.1° and for temperature and dew point at 0.05°.",
   "dwd-icon-eu": "Regional weather model for high-resolution forecasts across Europe, up to five days ahead.",
   "nasa-imerg": "Satellite-based analysis for tracking global precipitation every 30 minutes at 0.1° spacing.",
   "eccc-hrdps": "A 2.5 km deterministic model for fine-scale forecasts across Canada and the northern United States, up to 48 hours ahead.",
@@ -114,6 +114,8 @@ module.exports = async function () {
   Object.values(modelGroups).forEach((model) => {
     model.directorySummary = MODEL_DIRECTORY_SUMMARIES[model.id] ?? plainTextExcerpt(model.description);
     model.datasetGroups = modelDatasetGroups(model.datasets);
+    model.hasDatasetDifferences = Object.values(model.datasetGroups).flat()
+      .some(({ facts }) => facts.some(({ differs }) => differs));
     model.facts = modelFacts(model.datasets);
     // An AWS Open Data registry entry describes a model's own S3 bucket, so only
     // models whose datasets all live on S3 get one.

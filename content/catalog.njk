@@ -14,6 +14,10 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
     text-decoration: underline;
     color: var(--link-color);
   }
+  .catalog-directory .index-list small {
+    margin-inline-start: 1em;
+    color: var(--muted-text);
+  }
   .catalog-directory .index-list p {
     margin: 0.3rem 0 0;
     max-width: 80ch;
@@ -36,6 +40,9 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
         <li id="{{ model.id | slugify }}">
           <a href="/catalog/models/{{ model.id | slugify }}/">
             <strong>{{ model.name }}</strong>
+            {% if model.datasetGroups.forecast.length and model.datasetGroups.analysis.length %}
+              <small>{{ model.facts | join(" · ") }}</small>
+            {% endif %}
             {% if model.directorySummary %}<p>{{ model.directorySummary }}</p>{% endif %}
           </a>
         </li>

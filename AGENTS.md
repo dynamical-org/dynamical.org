@@ -28,7 +28,9 @@ test` has no layout engine to catch that class of bug. `agent-prompt.spec.mjs` i
 offline and drives the copy controls (the migration prompt, the setup pill, and the dataset ID row), whose bugs were clipboard and timer
 behavior that `npm test` cannot see. `catalog-page.spec.mjs`, also offline, holds a
 dataset page's section order and its example frame's prompt tab (switching, keyboard,
-clipboard, and three tabs at phone widths). `supported-by.spec.mjs`, offline too, holds the
+clipboard, and three tabs at phone widths). `catalog-discovery.spec.mjs` checks keyboard
+navigation, accessible row links and comparison layout against the built catalog.
+`supported-by.spec.mjs`, offline too, holds the
 Supported by section that closes the home and about pages: its place above the footer, its
 links, and which logo each color scheme loads.
 Keep all of them out of `npm test`, which stays offline and instant.
@@ -76,10 +78,10 @@ preview builds but never on `main`.
 Write lean, semantic markup with as few classes and declarations as possible. The catalog list in `content/catalog.njk` is the reference example. Before adding a class or a rule, ask whether an existing element, selector, or inherited value already covers it.
 
 - **Semantic elements over `div` soup.** A list of things is a `<ul>`/`<li>`; use the element that already means the thing before reaching for `<div class="…">`. (The catalog rows are `<li>`, not `<div class="cat-row">`.)
-- **One container class; select children contextually.** Give the wrapper a single class and reach inward with element/descendant selectors (`.cat-section li`, `.cat-section li a`) instead of inventing a class for every node (`.cat-row`, `.cat-row-head`, …).
+- **One container class; select children contextually.** Give the wrapper a single class and reach inward with element/descendant selectors (`.catalog-directory .index-list a strong`, `.catalog-directory .index-list p`) instead of inventing a class for every node.
 - **Structural pseudo-classes, not template conditionals or modifier classes.** Use `:not(:last-of-type)`, `:first-child`, etc. for edge cases like separators rather than `loop.last` checks or extra classes.
 - **Inherit; don't restate.** Only write a declaration if it changes something. Let color, size, and weight cascade from the base stylesheet unless a specific override is genuinely needed.
-- **Name only what you target directly.** A class earns its place when you actually select or reuse it (`.cat-name`, `.cat-meta`). Nodes reached only contextually don't need one.
+- **Name only what you target directly.** A class earns its place when you actually select or reuse it (`.catalog-directory`, `.model-datasets`). Nodes reached only contextually don't need one.
 - **Colocate styles with their markup; promote only when shared.** The ladder: a truly one-off tweak goes inline on the element (`style="margin-top: 4rem;"`); page-scoped styling with any structure goes in a `<style>` block at the top of that template (see `catalog.njk`, `status.njk`); `public/main.css` is reserved for genuinely shared rules and the design tokens. "Shared" means used by more than one page or by a shared include — a class that one page uses does not earn a home in `main.css`, and when you touch styles, prefer moving them *down* this ladder over up.
 - **No single-use classes.** Before minting a class, check whether an element, structural, or descendant selector already reaches the node (`.status-incident header + p`, not `.status-incident-summary`). A class that exists to target one node one time is ceremony; delete it.
 - **Reuse the design tokens.** Pull colors, borders, and radii from the `:root` custom properties in `main.css` (`var(--link-color)`, `var(--border-muted-color)`, `var(--radius-sm)`, …) so light/dark themes keep working — never hardcode hex values in a page.

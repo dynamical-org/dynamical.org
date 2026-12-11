@@ -14,19 +14,20 @@ eleventyComputed:
 ---
 {% from "tag-icon.njk" import tagIcon %}
 <style>
-  .model-datasets header strong {
+  .model-datasets p strong {
     text-decoration: underline;
     color: var(--link-color);
   }
-  .model-datasets header span {
+  .model-datasets p span {
     overflow-wrap: anywhere;
     color: var(--muted-text);
   }
-  .model-datasets header {
+  .model-datasets p {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 0.25rem 1rem;
+    margin: 0;
   }
   .model-datasets dl {
     display: grid;
@@ -102,6 +103,10 @@ eleventyComputed:
     machine-readable <a href="https://stac.dynamical.org/catalog.json">STAC</a>.
   </p>
 
+  {% if model.hasDatasetDifferences %}
+    <p><strong>Bold values</strong> differ among datasets in the same section.</p>
+  {% endif %}
+
   {% macro factValue(ds, fact) %}
     {%- if fact.key == "access" -%}
       {%- for t in ds.access_tags %}<span>{{ tagIcon(t.icon) }}{{ t.label }}</span>{{ " · " if not loop.last }}{% endfor -%}
@@ -115,17 +120,24 @@ eleventyComputed:
   {% macro variantRow(row) %}
     {% set ds = row.dataset %}
     {% set linked = ds.status == 'live' or ds.status == 'available' %}
+    {% set titleId = "dataset-" + (ds.id | slugify) %}
     {% set details %}
-      <header>
-        <strong>{{ ds.title }}{% if not linked %} ({{ ds.status }}){% endif %}</strong>
+      <p>
+        <strong id="{{ titleId }}">{{ ds.title }}{% if not linked %} ({{ ds.status }}){% endif %}</strong>
         <span>{{ ds.id }}</span>
-      </header>
+      </p>
       {% if row.facts.length %}
         <dl>
           {% for fact in row.facts %}
             <div>
               <dt>{{ fact.label }}</dt>
-              <dd>{% if fact.differs %}<strong>{{ factValue(ds, fact) }}</strong>{% else %}{{ factValue(ds, fact) }}{% endif %}</dd>
+              <dd>
+                {%- if fact.differs -%}
+                  <strong>{{ factValue(ds, fact) }}</strong> <span class="visually-hidden">(varies in this section)</span>
+                {%- else -%}
+                  {{ factValue(ds, fact) }}
+                {%- endif -%}
+              </dd>
             </div>
           {% endfor %}
         </dl>
@@ -133,7 +145,7 @@ eleventyComputed:
     {% endset %}
     <li>
       {% if linked %}
-        <a href="/catalog/{{ ds.id | slugify }}/">{{ details | safe }}</a>
+        <a href="/catalog/{{ ds.id | slugify }}/" aria-labelledby="{{ titleId }}">{{ details | safe }}</a>
       {% else %}
         {{ details | safe }}
       {% endif %}
