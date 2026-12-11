@@ -17,7 +17,7 @@ test("meeting listings do not repeat each meeting's heading or date", async ({ p
 
 test("2026 meeting notes are published newest first and retain individual pages", async ({ page }) => {
   await page.goto("/meetings/");
-  const dates = ["2026-09-30", "2026-06-03", "2026-03-11", "2025-12-03", "2025-09-03", "2025-06-04"];
+  const dates = ["2026-12-02", "2026-09-30", "2026-06-03", "2026-03-11", "2025-12-03", "2025-09-03", "2025-06-04"];
   const meetings = page.locator("article");
   await expect(meetings).toHaveCount(dates.length);
   for (const [index, date] of dates.entries()) {
