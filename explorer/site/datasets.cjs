@@ -1,8 +1,15 @@
-// Explore is enabled for every catalog entry with an HTTPS Icechunk asset.
-// Opt-outs must name an id and explain why its map cannot work, e.g.
-// { id: "example", reason: "Its grid is not supported by the browser renderer." }.
-// No current dataset requires an opt-out.
-const optOuts = [];
+// Explore is enabled by default for catalog entries with an HTTPS Icechunk asset.
+// Opt-outs must name an id and explain why its map cannot work.
+const optOuts = [
+  {
+    id: "google-pardig-lr-analysis-virtual",
+    reason: "The upstream Google precipitation chunk store omits CORS headers, so browsers block chunk reads.",
+  },
+  {
+    id: "google-pardig-nrt-analysis-virtual",
+    reason: "The upstream Google precipitation chunk store omits CORS headers, so browsers block chunk reads.",
+  },
+];
 
 // Newly enabled first views, measured 2026-10-15 UTC in headless Chromium, a
 // 1280-wide page and the current 778×438 CSS px map. Decimal MB of compressed

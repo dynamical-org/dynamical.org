@@ -34,8 +34,8 @@ The plugin
   (latitude, longitude) or (y, x) pair or a trailing `cell` dim
   (`noMapGrid` in `site/mount-options.cjs`).
 
-`site/datasets.cjs` exports an `optOuts` list of `{ id, reason }` objects, currently
-empty. Add an opt-out only when a dataset cannot work, with a one-line reason;
+`site/datasets.cjs` exports an `optOuts` list of `{ id, reason }` objects.
+Add an opt-out only when a dataset cannot work, with a one-line reason;
 an opt-out without a reason fails the build. Its `datasets` list contains optional
 overrides, not the set of enabled datasets. A new catalog entry needs no row.
 Any of `initialView`, `defaultVariable`, `virtual` and `proj4` may be omitted.
