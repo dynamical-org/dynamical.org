@@ -1,0 +1,176 @@
+<style>
+  .model-pictograms {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem 2rem;
+    margin: 2.4rem 0;
+    padding: 1.5rem 0;
+    border-block: 1px solid var(--popup-border);
+  }
+  .model-pictograms h2 {
+    margin: 0 0 1rem;
+    font-size: 1.5rem;
+  }
+  .model-pictograms ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .model-pictograms li + li {
+    margin-top: 0.55rem;
+  }
+  .model-pictograms p,
+  .model-pictograms figure {
+    margin: 0;
+  }
+  .model-pictograms p + ul,
+  .model-pictograms ul + p {
+    margin-top: 0.8rem;
+  }
+  .model-pictograms figcaption {
+    font-size: inherit;
+    color: inherit;
+  }
+  .model-pictograms small {
+    font-size: 0.875em;
+    color: var(--muted-text);
+  }
+  .model-pictograms svg {
+    display: block;
+    width: 100%;
+    max-width: 20rem;
+  }
+  .model-pictograms svg path {
+    fill: currentColor;
+    fill-opacity: 0.2;
+  }
+  .model-pictograms svg rect:not(:first-child) {
+    fill: currentColor;
+    fill-opacity: 0.1;
+    stroke: currentColor;
+    stroke-width: 1;
+    stroke-dasharray: 2.5 1.5;
+  }
+  .model-pictograms .horizon-bars li {
+    display: grid;
+    grid-template-columns: 6ch minmax(0, 1fr);
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .horizon-bars li > span {
+    height: 0.6rem;
+    background: var(--surface-muted);
+  }
+  .horizon-bars li > span > span {
+    display: block;
+    height: 100%;
+    background: currentColor;
+  }
+  .model-pictograms .grid-samples li {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+  .grid-samples li > span[aria-hidden] {
+    flex: none;
+    width: 37px;
+    height: 37px;
+    border: 1px solid currentColor;
+    background:
+      repeating-linear-gradient(to right, transparent 0 calc(var(--pitch) - 1px), currentColor calc(var(--pitch) - 1px) var(--pitch)),
+      repeating-linear-gradient(to bottom, transparent 0 calc(var(--pitch) - 1px), currentColor calc(var(--pitch) - 1px) var(--pitch));
+  }
+  @media (max-width: 580px) {
+    .model-pictograms {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .model-pictograms > :first-child {
+      grid-column: 1 / -1;
+    }
+  }
+  @media (max-width: 340px) {
+    .model-pictograms {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+{% set picture = model.pictograms %}
+<section class="model-pictograms" aria-label="Model characteristics">
+  <div>
+    <h2>Spatial domain</h2>
+    <ul role="list">
+      {% for domain in picture.coverage %}
+        <li>
+          {% if domain.boxes.length %}
+            <figure>
+              <svg viewBox="-1 -1 182 92" role="img" aria-label="Approximate bounds for {{ domain.label | escape }}">
+                <rect width="180" height="90" fill="var(--surface-muted)" stroke="var(--popup-border)" stroke-width="0.5"/>
+                {% include "model-world-land.njk" %}
+                {% for box in domain.boxes %}
+                  <rect x="{{ box.x }}" y="{{ box.y }}" width="{{ box.width }}" height="{{ box.height }}"/>
+                {% endfor %}
+              </svg>
+              <figcaption>{{ domain.label | escape }} <small>· Approximate bounds</small></figcaption>
+            </figure>
+          {% else %}
+            {{ domain.label | escape }}
+          {% endif %}
+        </li>
+      {% else %}
+        <li>Coverage unavailable</li>
+      {% endfor %}
+    </ul>
+  </div>
+  <div>
+    <h2>Forecast reach</h2>
+    {% if picture.forecasts.bars.length %}
+      <ul class="horizon-bars" role="list">
+        {% for bar in picture.forecasts.bars %}
+          <li>
+            {{ bar.label }}
+            <span aria-hidden="true"><span style="width: {{ bar.percent }}%;"></span></span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% if picture.forecasts.unscaled.length %}
+      <ul role="list">
+        {% for label in picture.forecasts.unscaled %}
+          <li>{{ label | escape }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% if picture.hasAnalysis %}
+      <p>{{ "Analysis only" if picture.analysisOnly else "Analyses available" }}</p>
+    {% elif not picture.forecasts.bars.length and not picture.forecasts.unscaled.length %}
+      <p>Forecast reach unavailable</p>
+    {% endif %}
+  </div>
+  <div>
+    <h2>Native grid spacing</h2>
+    {% if picture.grid.samples.length or picture.grid.unscaled.length %}
+      <ul class="grid-samples" role="list">
+        {% for sample in picture.grid.samples %}
+          <li>
+            <span aria-hidden="true" style="--pitch: {{ sample.pitch }}px;"></span>
+            <span>{{ sample.label }}{% if sample.projected %} <small>· projected grid</small>{% endif %}</span>
+          </li>
+        {% endfor %}
+        {% for label in picture.grid.unscaled %}
+          <li>{{ label | escape }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>Grid spacing unavailable</p>
+    {% endif %}
+    {% for transition in picture.grid.transitions %}
+      <p><small>{{ transition.dataset | escape }}</small></p>
+      <ul role="list">
+        {% for range in transition.ranges %}
+          <li>{{ range }}</li>
+        {% endfor %}
+      </ul>
+    {% endfor %}
+  </div>
+</section>
