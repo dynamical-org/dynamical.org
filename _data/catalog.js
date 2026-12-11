@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 
 const { datasetFacts, modelDatasetGroups, modelFacts } = require("../lib/catalog-format.js");
+const { modelPictograms } = require("../lib/model-pictograms.js");
 
 // On Cloudflare Pages, preview deployments (every branch except the production
 // `main` branch — i.e. PR previews) build against the staging STAC catalog so
@@ -114,6 +115,7 @@ module.exports = async function () {
   Object.values(modelGroups).forEach((model) => {
     model.directorySummary = MODEL_DIRECTORY_SUMMARIES[model.id] ?? plainTextExcerpt(model.description);
     model.datasetGroups = modelDatasetGroups(model.datasets);
+    model.pictograms = modelPictograms(model.datasetGroups);
     model.hasDatasetDifferences = Object.values(model.datasetGroups).flat()
       .some(({ facts }) => facts.some(({ differs }) => differs));
     model.facts = modelFacts(model.datasets);

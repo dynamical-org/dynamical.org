@@ -103,6 +103,8 @@ eleventyComputed:
     machine-readable <a href="https://stac.dynamical.org/catalog.json">STAC</a>.
   </p>
 
+  {% include "model-pictograms.njk" %}
+
   {% if model.hasDatasetDifferences %}
     <p><strong>Bold values</strong> differ among datasets in the same section.</p>
   {% endif %}
