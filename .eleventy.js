@@ -601,13 +601,6 @@ module.exports = function (eleventyConfig) {
       : ""
   );
 
-  // Strip the approximate-km parenthetical from a spatial resolution, e.g.
-  // "0.25 degrees (~20km)" -> "0.25 degrees". Handles multiple occurrences
-  // (some resolutions list two, e.g. GEFS). Used on the model pages.
-  eleventyConfig.addFilter("stripApprox", (s) =>
-    (s || "").replace(/\s*\(~[^)]*\)/g, "")
-  );
-
   return {
     dir: {
       input: "content",
