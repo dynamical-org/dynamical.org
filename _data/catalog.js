@@ -32,6 +32,12 @@ const STAC_PUBLIC_URL = "https://stac.dynamical.org";
 // badge on each catalog page in content/catalog-pages.njk).
 const DATASET_DOI = "10.5281/zenodo.18777399";
 
+// Website-only deprecation and successor cadence for the 46-day ENS archives.
+const IFS_ENS_SUBS_CADENCES = new Map([
+  ["ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree", "daily"],
+  ["ecmwf-ifs-ens-forecast-46-day-6-hourly-1-5-degree", "6-hourly"],
+]);
+
 module.exports = async function () {
   const rootCatalog = await fetch(`${STAC_BASE_URL}/catalog.json`, STAC_FETCH_OPTIONS);
   const childLinks = (rootCatalog.links || []).filter((l) => l.rel === "child");
@@ -45,7 +51,11 @@ module.exports = async function () {
         ? link.href.replace("https://stac.dynamical.org", process.env.STAC_BASE_URL)
         : link.href;
       const collection = await fetch(href, STAC_FETCH_OPTIONS);
-      return { status: "live", ...reshapeStacCollection(collection) };
+      const entry = { status: "live", ...reshapeStacCollection(collection) };
+      const subsCadence = IFS_ENS_SUBS_CADENCES.get(entry.id);
+      return subsCadence
+        ? { ...entry, status: "deprecated", ens_subs_cadence: subsCadence }
+        : entry;
     }),
   );
 

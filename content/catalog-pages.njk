@@ -327,9 +327,7 @@ eleventyComputed:
       filter: invert(1);
     }
   }
-  /* data.dynamical.org sunset notice. The only <aside> on the site, so it needs
-     no class. Amber is the site's warning color (the status page's degraded
-     state); --link-color would have read as navigation, not as a deprecation. */
+  /* Catalog notices use the status page's amber warning color. */
   aside {
     margin: 2rem 0;
     padding: 1rem 1.2rem;
@@ -384,11 +382,18 @@ eleventyComputed:
     {% if model %}&gt; <a href="/catalog/models/{{ model.id | slugify }}/">{{ model.name }}</a>{% endif %}
     &gt; {{ entry.title }}
   </div>
+  {% set subsCadence = entry.ens_subs_cadence -%}
+  {% set ensFinalRun = "The last forecast published will be the 2026-12-31 00Z run." -%}
   {% if entry.id in ["noaa-gfs-forecast", "noaa-gfs-analysis", "noaa-gefs-forecast-35-day", "noaa-gefs-analysis", "noaa-hrrr-forecast-48-hour", "noaa-hrrr-analysis", "noaa-mrms-conus-analysis-hourly", "ecmwf-ifs-ens-forecast-15-day-0-25-degree", "ecmwf-aifs-single-forecast", "dwd-icon-eu-forecast-5-day"] %}
     <aside aria-label="data.dynamical.org migration">
       <strong><code>data.dynamical.org</code> access ends September 30, 2026.</strong>
       If you use a <code>data.dynamical.org</code> URL for this dataset,
       <a href="/migration-2026/">migrate to a supported access pattern</a>.
+    </aside>
+  {% elif subsCadence %}
+    <aside aria-label="ECMWF IFS ENS final forecast">
+      <strong>{{ ensFinalRun }}</strong>
+      For forecasts initialized on or after January 1, 2027, use the <a href="/catalog/ecmwf-ifs-subs-forecast-46-day-{{ subsCadence }}-1-5-degree/">ECMWF IFS SUBS {{ subsCadence }} forecast</a>.
     </aside>
   {% endif %}
   <div style="margin: 3rem 0;">
@@ -447,7 +452,11 @@ eleventyComputed:
   {% if model.description %}
     <p style="text-wrap: balance">{{ model.description | markdown | safe }}</p>
   {% endif %}
-  <p style="text-wrap: balance">{{ entry.description_summary | markdown | safe }}</p>
+  {% set summary = entry.description_summary -%}
+  {% if subsCadence and summary and summary.startsWith("**" ~ ensFinalRun) -%}
+    {% set summary = summary.split("\n\n").slice(1) | join("\n\n") -%}
+  {% endif -%}
+  <p style="text-wrap: balance">{{ summary | markdown | safe }}</p>
   {% if model.datasets.length > 1 %}
     <h3>Related Datasets</h3>
     <ul class="related-datasets">
