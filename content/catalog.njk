@@ -6,55 +6,22 @@ description: Free, live-updating, cloud-optimized weather datasets from NOAA, EC
 keywords: "cloud-optimized weather data, weather data catalog, analysis-ready weather data, weather forecast data, reanalysis data, GRIB alternative, Zarr, Icechunk, Xarray, NOAA GFS, GEFS, HRRR, ECMWF IFS, DWD ICON, open weather data"
 ---
 
-{% from "tag-icon.njk" import tagIcon %}
-
 <style>
-  /* Catalog grouped by model: each model heads a short .index-list of its
-     dataset variants (materialized / virtual / both). Uses the shared
-     .index-list skeleton plus these row styles (title + full-width specs).
-     The scroll-spy TOC rail (lib/markdown-toc.js, tocCSS/tocJS) navigates the
-     model-group <h2>s. */
-  .model-group {
-    margin-top: 2.5rem;
-  }
-  .model-group > strong {
-    display: block;
-    margin-bottom: 0.2rem;
+  .catalog-directory [id] {
     scroll-margin-top: 2rem;
   }
-
-  .cat-name {
-    font-weight: 700;
+  .catalog-directory .index-list a strong {
     text-decoration: underline;
     color: var(--link-color);
   }
-
-  /* Benefit tags: inline icon + label list. Icons inherit currentColor. */
-  .cat-tags {
-    margin-top: 0.3rem;
+  .catalog-directory .index-list p {
+    margin: 0.3rem 0 0;
+    max-width: 80ch;
     color: var(--muted-text);
-  }
-  .cat-tags svg {
-    margin-right: 0.4em;
-  }
-
-  .cat-meta {
-    margin-top: 0.3rem;
-    font-variant-numeric: tabular-nums;
-  }
-  /* Keep each attribute intact; let the row wrap only at the · delimiters. */
-  .cat-meta span {
-    white-space: nowrap;
   }
 </style>
 
-{%- set shownModels = [] -%}
-{%- for model in catalog.models -%}
-  {%- set live = model.datasets | rejectWhere("status", "deprecated") -%}
-  {%- if live.length -%}{%- set _ = shownModels.push({ model: model, datasets: live }) -%}{%- endif -%}
-{%- endfor -%}
-
-<div class="content md-toc-content">
+<div class="content catalog-directory">
   <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
     <h1>Catalog</h1>
     <div style="margin-left: auto; display: flex; gap: 1rem; align-items: center;">
@@ -62,57 +29,29 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
     </div>
   </div>
 
-  <div class="md-toc-rail">
-    <nav class="md-toc" aria-label="Models">
-      <ul class="toc-tree">
-        {% for item in shownModels %}
-        <li class="toc-h2"><a href="#{{ item.model.id | slugify }}">{{ item.model.name }}</a></li>
-        {% endfor %}
-        <li class="toc-h2"><a href="#experimental">Experimental</a></li>
-      </ul>
-    </nav>
-  </div>
-
-  {% macro meta(ds) %}
-    {%- for f in ds.facts %}{% if not loop.first %} {% endif %}<span>{% if not loop.first %}· {% endif %}{{ f }}</span>{% endfor -%}
-  {% endmacro %}
-
-  {% macro tags(ds) %}
-    <div class="cat-tags">{% for t in ds.access_tags %}{{ tagIcon(t.icon) }}{{ t.label }}{{ " · " if not loop.last }}{% endfor %}</div>
-  {% endmacro %}
-
-  {% for item in shownModels %}
-    <section class="model-group">
-      <strong id="{{ item.model.id | slugify }}">{{ item.model.name }}</strong>
-      <ul class="index-list">
-      {% for ds in item.datasets %}
-        <li>
-        {% if ds.status == 'live' or ds.status == 'available' %}
-          <a href="/catalog/{{ ds.id | slugify }}">
-            <div><span class="cat-name">{{ ds.title }}</span></div>
-            {{ tags(ds) }}
-            <div class="cat-meta">{{ meta(ds) }}</div>
+  <ul class="index-list">
+    {% for model in catalog.models %}
+      {% set live = model.datasets | rejectWhere("status", "deprecated") %}
+      {% if live.length %}
+        <li id="{{ model.id | slugify }}">
+          <a href="/catalog/models/{{ model.id | slugify }}/">
+            <strong>{{ model.name }}</strong>
+            {% if model.directorySummary %}<p>{{ model.directorySummary }}</p>{% endif %}
           </a>
-        {% else %}
-          <div><span class="cat-name">{{ ds.title }} ({{ ds.status }})</span></div>
-          {{ tags(ds) }}
-          <div class="cat-meta">{{ meta(ds) }}</div>
-        {% endif %}
         </li>
-      {% endfor %}
-      </ul>
-    </section>
-  {% endfor %}
+      {% endif %}
+    {% endfor %}
+  </ul>
 
-  <section class="model-group">
-    <strong id="experimental">Experimental</strong>
+  <section aria-labelledby="experimental">
+    <h2 id="experimental">Experimental</h2>
     <ul class="index-list">
-    <li>
-      <a href="/catalog/asos-parquet">
-        <div><span class="cat-name">Global Airport Observations (ASOS/AWOS)</span></div>
-        <div class="cat-meta">Historical and near-real-time METAR observations from ~2,500 stations. Updated hourly in GeoParquet.</div>
-      </a>
-    </li>
+      <li>
+        <a href="/catalog/asos-parquet">
+          <strong>Global Airport Observations (ASOS/AWOS)</strong>
+          <p>Historical and near-real-time METAR observations from ~2,500 stations. Updated hourly in GeoParquet.</p>
+        </a>
+      </li>
     </ul>
   </section>
 
@@ -121,6 +60,3 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
   <p>To view work in progress and upcoming roadmap, check out the <a href="https://github.com/orgs/dynamical-org/projects/1">dynamical.org Github project</a>.</p>
 
 </div>
-
-<style>{{ tocCSS | safe }}</style>
-<script>{{ tocJS | safe }}</script>

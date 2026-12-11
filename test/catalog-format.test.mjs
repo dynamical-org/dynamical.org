@@ -6,6 +6,7 @@ const require = createRequire(import.meta.url);
 const {
   abbreviateDuration,
   datasetFacts,
+  modelDatasetGroups,
   modelFacts,
 } = require("../lib/catalog-format.js");
 
@@ -60,16 +61,94 @@ test("pluralizes dataset variable counts", () => {
   }
 });
 
-test("counts a model's live forecasts and analyses, skipping deprecated ones", () => {
+test("does not count retired or unclassified datasets as forecasts or analyses", () => {
   const datasets = [
     { forecast_domain: "Forecast lead time 0-18 hours ahead" },
     { forecast_domain: "Forecast lead time 0-48 hours ahead" },
     { forecast_domain: "Forecast lead time 0-48 hours ahead", status: "deprecated" },
+    { dimensions: [{ name: "time" }] },
     {},
   ];
 
-  assert.deepEqual(modelFacts(datasets), ["2 forecasts", "1 analysis"]);
+  assert.deepEqual(modelFacts(datasets), ["2 forecasts", "1 analysis", "1 dataset"]);
   assert.deepEqual(modelFacts([datasets[0]]), ["1 forecast"]);
-  assert.deepEqual(modelFacts([{}, {}]), ["2 analyses"]);
   assert.deepEqual(modelFacts([]), []);
+});
+
+const fact = (row, key) => row.facts.find((item) => item.key === key);
+const emphasized = (row) => row.facts.filter((item) => item.differs).map((item) => item.key);
+
+test("comparison ignores equivalent units, absent values and retired variants while flagging real differences", () => {
+  const global = {
+    spatial_domain: "Global",
+    spatial_resolution: "0.25 degrees (~20km)",
+    temporal_interval: ["2020-10-01T00:00:00Z", null],
+    variable_count: 27,
+    access_tags: [{ label: "time-optimized" }],
+  };
+  const forecasts = [
+    {
+      ...global,
+      spatial_resolution: "0-240 hours: 0.25 degrees (~20km), 246-840 hours: 0.5 degrees (~40km)",
+      forecast_domain: "Forecast lead time 0-840 hours (0-35 days) ahead",
+      forecast_resolution: "Forecast step 6 hourly",
+      time_resolution: "Forecasts initialized every 24 hours",
+    },
+    {
+      ...global,
+      spatial_resolution: "0.5 degrees (~40km)",
+      forecast_domain: "Forecast lead time 0-840 hours ahead",
+      forecast_resolution: "6 hours",
+      time_resolution: "Forecasts initialized every 24 hours (00 UTC only)",
+      variable_count: 268,
+      access_tags: [{ label: "map-optimized" }, { label: "low-latency" }],
+    },
+    { ...global, status: "deprecated", forecast_domain: "0-960 hours", spatial_domain: "Europe" },
+  ];
+  const analysis = {
+    ...global,
+    dimensions: [{ name: "time" }],
+    time_resolution: "3.0 hours",
+    temporal_interval: ["2000-01-01T00:00:00Z", null],
+    variable_count: null,
+  };
+
+  const groups = modelDatasetGroups([...forecasts, analysis]);
+  const [archive, virtual] = groups.forecast;
+  const [historical] = groups.analysis;
+  assert.equal(groups.forecast.length, 2);
+  assert.equal(fact(archive, "reach").value, fact(virtual, "reach").value);
+  assert.equal(fact(archive, "forecastSteps").value, fact(virtual, "forecastSteps").value);
+  assert.match(fact(archive, "grid").value, /0–240h.*0\.25°.*246–840h.*0\.5°/);
+  assert.match(fact(virtual, "runCadence").value, /00 UTC only/);
+  assert.deepEqual(emphasized(archive), ["grid", "runCadence", "archiveStart", "variables", "access"]);
+  assert.deepEqual(emphasized(virtual), emphasized(archive));
+  assert.deepEqual(emphasized(historical), ["grid", "archiveStart", "access"]);
+  assert.equal(fact(historical, "variables"), undefined);
+  assert.equal(fact(historical, "reach"), undefined);
+  assert.equal(fact(historical, "runCadence"), undefined);
+  assert.equal(fact(historical, "analysisCadence").differs, false);
+});
+
+test("a forecast with missing reach remains a forecast, and one known value stays unbolded", () => {
+  const withReach = {
+    forecast_domain: "Forecast lead time 0-120 hours ahead",
+    spatial_domain: "Europe",
+    spatial_resolution: "6.5 km",
+  };
+  const missingReach = {
+    dimensions: [{ name: "init_time" }, { name: "lead_time" }],
+    spatial_domain: "Europe",
+  };
+  const unclassified = { time_resolution: "6 hours" };
+  const groups = modelDatasetGroups([withReach, missingReach, unclassified]);
+
+  assert.equal(groups.forecast.length, 2);
+  assert.equal(groups.analysis.length, 0);
+  assert.equal(groups.other.length, 1);
+  assert.equal(fact(groups.other[0], "analysisCadence"), undefined);
+  assert.equal(fact(groups.forecast[0], "reach").differs, false);
+  assert.equal(fact(groups.forecast[0], "grid").differs, false);
+  assert.equal(fact(groups.forecast[1], "reach"), undefined);
+  assert.deepEqual(emphasized(modelDatasetGroups([withReach]).forecast[0]), []);
 });

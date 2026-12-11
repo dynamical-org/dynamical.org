@@ -7,7 +7,7 @@ import test from "node:test";
 const require = createRequire(import.meta.url);
 const nunjucks = require("nunjucks");
 
-test("the catalog index hides deprecated forecasts and links to live forecasts", async () => {
+test("the catalog offers one link per model, preserving fragments and experimental access", async () => {
   const source = readFileSync(new URL("../content/catalog.njk", import.meta.url), "utf8");
   const template = source.replace(/^---\n[\s\S]*?\n---\n/, "");
   const env = new nunjucks.Environment(
@@ -22,17 +22,29 @@ test("the catalog index hides deprecated forecasts and links to live forecasts",
 
   const html = env.renderString(template, {
     catalog: {
-      models: [{
-        id: "example-model",
-        name: "Example model",
-        datasets: [
-          { id: "example-live", title: "Example live forecast", status: "live" },
-          { id: "example-archived", title: "Example archived forecast", status: "deprecated" },
-        ],
-      }],
+      models: [
+        {
+          id: "example-model",
+          name: "Example model",
+          datasets: [
+            { id: "example-live", status: "live" },
+            { id: "example-available", status: "available" },
+            { id: "example-archived", status: "deprecated" },
+          ],
+        },
+        {
+          id: "archived-model",
+          name: "Archived model",
+          datasets: [{ id: "archived-only", status: "deprecated" }],
+        },
+      ],
     },
   });
 
-  assert.ok(html.includes('href="/catalog/example-live"'), "the live forecast is linked");
-  assert.ok(!html.includes("Example archived forecast"), "the deprecated forecast is absent even as plain text");
+  const links = [...html.matchAll(/href="(\/catalog\/[^"]+)"/g)].map(([, href]) => href);
+  assert.deepEqual(links, ["/catalog/models/example-model/", "/catalog/asos-parquet"]);
+  assert.match(html, /id="example-model"/);
+  assert.match(html, /id="experimental"/);
+  assert.doesNotMatch(html, /id="archived-model"/);
+  assert.match(html, /href="https:\/\/stac\.dynamical\.org\/catalog\.json"/);
 });

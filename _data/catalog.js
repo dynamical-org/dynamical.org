@@ -2,7 +2,7 @@ const fetch = require("@11ty/eleventy-fetch");
 const fs = require("fs");
 const path = require("path");
 
-const { datasetFacts, modelFacts } = require("../lib/catalog-format.js");
+const { datasetFacts, modelDatasetGroups, modelFacts } = require("../lib/catalog-format.js");
 
 // On Cloudflare Pages, preview deployments (every branch except the production
 // `main` branch — i.e. PR previews) build against the staging STAC catalog so
@@ -37,6 +37,29 @@ const IFS_ENS_SUBS_CADENCES = new Map([
   ["ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree", "daily"],
   ["ecmwf-ifs-ens-forecast-46-day-6-hourly-1-5-degree", "6-hourly"],
 ]);
+
+// Directory excerpts when the STAC model description needs condensing or
+// context from the collections. Model and dataset pages render the full prose.
+const MODEL_DIRECTORY_SUMMARIES = {
+  "noaa-gfs": "Global weather model for surface and atmospheric forecasts up to 16 days ahead.",
+  "noaa-gefs": "Global ensemble forecasts use 31 members to show the range of possible weather outcomes.",
+  "noaa-hrrr": "Hourly updated 3 km weather model that assimilates radar to resolve storms over the continental United States.",
+  "noaa-rtma": "Near-surface weather analyses that combine observations with a model background to track current conditions over the continental United States.",
+  "noaa-urma": "Near-surface analyses use late-arriving observations for a more complete historical record and for forecast verification.",
+  "noaa-rrfs": "Pre-operational 3 km weather model for short-range forecasts of storms over the continental United States.",
+  "noaa-rrfs-ens": "Pre-operational 3 km ensemble forecasts use five perturbed members to show a range of possible outcomes over the continental United States.",
+  "noaa-refs": "Pre-operational 3 km ensemble products combine RRFS and HRRR to show forecast averages, spread, and the chance of crossing thresholds.",
+  "noaa-mrms": "Radar and other observations inform detailed, near-real-time precipitation analyses over the continental United States.",
+  "ecmwf-aifs-single": "Data-driven global weather model that provides a single forecast up to 15 days ahead.",
+  "ecmwf-aifs-ens": "Data-driven global weather model with 51 ensemble members for assessing forecast uncertainty up to 15 days ahead.",
+  "ecmwf-ifs-ens": "Global physics-based ensemble with 51 members for assessing medium-range forecast uncertainty.",
+  "ecmwf-ifs-subs": "Global ensemble forecasts from ECMWF IFS for the subseasonal range, up to 46 days ahead.",
+  "google-pardig": "Experimental model for estimating precipitation from satellites and atmospheric analyses, with long-record and near-real-time products.",
+  "google-weathernext3": "Global probabilistic weather model with 0.05° forecasts for temperature and dew point.",
+  "dwd-icon-eu": "Regional weather model for high-resolution forecasts across Europe, up to five days ahead.",
+  "nasa-imerg": "Satellite-based analysis for tracking global precipitation every 30 minutes at 0.1° spacing.",
+  "eccc-hrdps": "A 2.5 km deterministic model for fine-scale forecasts across Canada and the northern United States, up to 48 hours ahead.",
+};
 
 module.exports = async function () {
   const rootCatalog = await fetch(`${STAC_BASE_URL}/catalog.json`, STAC_FETCH_OPTIONS);
@@ -89,6 +112,8 @@ module.exports = async function () {
   });
 
   Object.values(modelGroups).forEach((model) => {
+    model.directorySummary = MODEL_DIRECTORY_SUMMARIES[model.id] ?? plainTextExcerpt(model.description);
+    model.datasetGroups = modelDatasetGroups(model.datasets);
     model.facts = modelFacts(model.datasets);
     // An AWS Open Data registry entry describes a model's own S3 bucket, so only
     // models whose datasets all live on S3 get one.
@@ -270,10 +295,8 @@ function reshapeStacCollection(collection) {
           { icon: "rabbit", label: "low-latency" },
         ]
       : [{ icon: "chart-line", label: "time-optimized" }],
-    // Total variables across the root group and any nested groups — surfaced on
-    // the catalog list as "N variables" (or "all variables" for space-optimized).
-    variable_count:
-      variables.length + variableGroups.reduce((n, g) => n + g.variables.length, 0),
+    // Count only a published variable inventory, including nested groups.
+    variable_count: rawVariables.length || null,
   };
 
   // Derived from the fields above, so it is attached after the literal.

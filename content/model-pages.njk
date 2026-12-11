@@ -14,46 +14,49 @@ eleventyComputed:
 ---
 {% from "tag-icon.njk" import tagIcon %}
 <style>
-  /* Mirrors the catalog index list styles (content/catalog.njk). */
-  .cat-name {
-    font-weight: 700;
+  .model-datasets header strong {
     text-decoration: underline;
     color: var(--link-color);
   }
-  .cat-meta {
-    margin-top: 0.3rem;
+  .model-datasets header span {
+    overflow-wrap: anywhere;
     color: var(--muted-text);
   }
-  .cat-id {
-    margin-left: 1rem;
-    font-weight: 400;
-    color: var(--muted-text-2);
-  }
-  .cat-head {
+  .model-datasets header {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.6rem;
+    gap: 0.25rem 1rem;
   }
-  .cat-tags {
-    margin-top: 0.3rem;
+  .model-datasets dl {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.65rem 1rem;
+    margin: 0.7rem 0 0;
+  }
+  .model-datasets dt {
     color: var(--muted-text);
+    font-size: 0.875em;
   }
-  .cat-tags svg {
-    margin-right: 0.4em;
+  .model-datasets dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .model-datasets dd span {
+    display: inline-block;
+    max-width: 100%;
+  }
+  .model-datasets svg {
+    margin-inline-end: 0.4em;
+  }
+  @media (max-width: 48rem) {
+    .model-datasets dl {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 </style>
 
-{%- set liveDatasets = [] -%}
-{%- for ds in model.datasets -%}
-  {%- if ds.status != "deprecated" -%}{%- set _ = liveDatasets.push(ds) -%}{%- endif -%}
-{%- endfor -%}
-{%- set forecasts = [] -%}
-{%- set analyses = [] -%}
-{%- for ds in liveDatasets -%}
-  {%- if ds.forecast_domain -%}{%- set _ = forecasts.push(ds) -%}
-  {%- else -%}{%- set _ = analyses.push(ds) -%}{%- endif -%}
-{%- endfor -%}
+{%- set liveDatasets = model.datasets | rejectWhere("status", "deprecated") -%}
 
 <script type="application/ld+json">
 {
@@ -85,48 +88,66 @@ eleventyComputed:
 
 <div class="content">
   <div>
-    <a href="/catalog">Catalog</a>
+    <a href="/catalog/">Catalog</a>
     &gt; {{ model.name }}
   </div>
 
   <h1 style="margin: 3rem 0 1rem;">{{ model.name }}</h1>
 
-  {% if model.description %}
-    <p style="text-wrap: balance">{{ model.description | markdown | safe }}</p>
-  {% endif %}
+  {{ model.description | markdown | safe }}
 
   <p>
     dynamical.org publishes {{ model.name }} as analysis-ready Icechunk Zarr.
-    Browse the full <a href="https://dynamical.org/catalog/">catalog</a> or the
+    Browse the full <a href="/catalog/">catalog</a> or the
     machine-readable <a href="https://stac.dynamical.org/catalog.json">STAC</a>.
   </p>
 
-  {% macro variantRow(ds) %}
-    {%- set vars = "all variables" if ds.optimization == "space" else (ds.variable_count | string) + " variable" + ("s" if ds.variable_count != 1) -%}
+  {% macro factValue(ds, fact) %}
+    {%- if fact.key == "access" -%}
+      {%- for t in ds.access_tags %}<span>{{ tagIcon(t.icon) }}{{ t.label }}</span>{{ " · " if not loop.last }}{% endfor -%}
+    {%- elif fact.key == "grid" or fact.key == "forecastSteps" -%}
+      {%- for segment in fact.value.split(", ") %}<span>{{ segment }}{{ "," if not loop.last }}</span>{{ " " if not loop.last }}{% endfor -%}
+    {%- else -%}
+      {{ fact.value }}
+    {%- endif -%}
+  {% endmacro %}
+
+  {% macro variantRow(row) %}
+    {% set ds = row.dataset %}
+    {% set linked = ds.status == 'live' or ds.status == 'available' %}
+    {% set details %}
+      <header>
+        <strong>{{ ds.title }}{% if not linked %} ({{ ds.status }}){% endif %}</strong>
+        <span>{{ ds.id }}</span>
+      </header>
+      {% if row.facts.length %}
+        <dl>
+          {% for fact in row.facts %}
+            <div>
+              <dt>{{ fact.label }}</dt>
+              <dd>{% if fact.differs %}<strong>{{ factValue(ds, fact) }}</strong>{% else %}{{ factValue(ds, fact) }}{% endif %}</dd>
+            </div>
+          {% endfor %}
+        </dl>
+      {% endif %}
+    {% endset %}
     <li>
-      {%- set tags %}<div class="cat-tags">{% for t in ds.access_tags %}{{ tagIcon(t.icon) }}{{ t.label }}{{ " · " if not loop.last }}{% endfor %}</div>{% endset -%}
-      {% if ds.status == 'live' or ds.status == 'available' %}
-        <a href="/catalog/{{ ds.id | slugify }}/">
-          <div class="cat-head"><span class="cat-name">{{ ds.title }}</span><span class="cat-id">{{ ds.id }}</span></div>
-          {{ tags | safe }}
-          <div class="cat-meta">{{ ds.spatial_domain | replace("Continental United States", "CONUS") }} · {{ vars }} · {{ ds.spatial_resolution | stripApprox }}</div>
-        </a>
+      {% if linked %}
+        <a href="/catalog/{{ ds.id | slugify }}/">{{ details | safe }}</a>
       {% else %}
-        <div class="cat-head"><span class="cat-name">{{ ds.title }} ({{ ds.status }})</span><span class="cat-id">{{ ds.id }}</span></div>
-        {{ tags | safe }}
-        <div class="cat-meta">{{ ds.spatial_domain | replace("Continental United States", "CONUS") }} · {{ vars }} · {{ ds.spatial_resolution | stripApprox }}</div>
+        {{ details | safe }}
       {% endif %}
     </li>
   {% endmacro %}
 
-  {% if forecasts.length %}
-    <h2 style="margin-top: 3rem;">Forecasts</h2>
-    <ul class="index-list">{% for ds in forecasts %}{{ variantRow(ds) }}{% endfor %}</ul>
-  {% endif %}
+  {% macro variants(label, rows) %}
+    {% if rows.length %}
+      <h2 style="margin-top: 3rem;">{{ label }}</h2>
+      <ul class="index-list model-datasets">{% for row in rows %}{{ variantRow(row) }}{% endfor %}</ul>
+    {% endif %}
+  {% endmacro %}
 
-  {% if analyses.length %}
-    <h2 style="margin-top: 3rem;">Analyses</h2>
-    <ul class="index-list">{% for ds in analyses %}{{ variantRow(ds) }}{% endfor %}</ul>
-  {% endif %}
-
+  {{ variants("Forecasts", model.datasetGroups.forecast) }}
+  {{ variants("Analyses", model.datasetGroups.analysis) }}
+  {{ variants("Datasets", model.datasetGroups.other) }}
 </div>
