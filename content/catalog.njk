@@ -14,9 +14,13 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
     text-decoration: underline;
     color: var(--link-color);
   }
+  .catalog-directory > .index-list {
+    --index-row-padding: 0.75rem;
+  }
   .catalog-directory .index-list small {
-    margin-inline-start: 1em;
+    display: block;
     color: var(--muted-text);
+    overflow-wrap: anywhere;
   }
   .catalog-directory .index-list p {
     margin: 0.3rem 0 0;
@@ -35,15 +39,15 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
 
   <ul class="index-list">
     {% for model in catalog.models %}
-      {% set live = model.datasets | rejectWhere("status", "deprecated") %}
-      {% if live.length %}
+      {% if model.directoryFacts.length %}
         <li id="{{ model.id | slugify }}">
           <a href="/catalog/models/{{ model.id | slugify }}/">
             <strong>{{ model.name }}</strong>
-            {% if model.datasetGroups.forecast.length and model.datasetGroups.analysis.length %}
-              <small>{{ model.facts | join(" · ") }}</small>
-            {% endif %}
-            {% if model.directorySummary %}<p>{{ model.directorySummary }}</p>{% endif %}
+            <small>
+              {%- for fact in model.directoryFacts -%}
+                {{ fact | replace(r/(\d) km\b/g, "$1 km") }}{{ " • " if not loop.last }}
+              {%- endfor -%}
+            </small>
           </a>
         </li>
       {% endif %}

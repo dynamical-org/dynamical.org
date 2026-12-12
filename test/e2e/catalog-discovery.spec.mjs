@@ -3,6 +3,33 @@ import { expect, test } from "@playwright/test";
 const MODEL = "/catalog/models/noaa-gefs/";
 const DATASET = "/catalog/noaa-gefs-forecast-35-day/";
 
+test("model links show a single compact four-detail line that fits on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/catalog/");
+  const models = page.locator('a[href^="/catalog/models/"]');
+  await expect(models.first()).toBeVisible();
+  const modelFacts = models.locator("small");
+  await expect(modelFacts).toHaveCount(await models.count());
+  const titles = await models.locator("strong").allTextContents();
+  const rows = await models.allInnerTexts();
+  for (const [i, text] of (await modelFacts.allTextContents()).entries()) {
+    const facts = text.trim().split(/\s+•\s+/);
+    expect(facts).toHaveLength(4);
+    expect(facts.every(Boolean)).toBe(true);
+    expect(facts[1]).toMatch(/^(?:\+\d+(?:\.\d+)?[dhms]|analysis)$/);
+    expect(rows[i].replace(/\s+/g, " ").trim()).toBe(`${titles[i]} ${facts.join(" • ")}`.replace(/\s+/g, " "));
+  }
+
+  const fits = await modelFacts.evaluateAll((factsLines) => factsLines.every((facts) => {
+    const range = document.createRange();
+    range.selectNodeContents(facts);
+    const lines = [...range.getClientRects()];
+    const bounds = facts.closest("a").getBoundingClientRect();
+    return lines.every(({ left, right }) => left >= bounds.left && right <= bounds.right);
+  }));
+  expect(fits).toBe(true);
+});
+
 test("catalog fragments open the model directory and keyboard users can reach the original dataset docs", async ({ page, request }) => {
   await page.goto(DATASET);
   await expect(page.getByRole("heading", { name: "Variables", exact: true })).toBeVisible();
@@ -39,35 +66,149 @@ test("catalog fragments open the model directory and keyboard users can reach th
   await expect(page.getByRole("heading", { name: "Examples" })).toBeVisible();
 });
 
-test("forecast comparison highlights differences within its list and fits on a phone", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+const FORECAST_LINES = [
+  ["Region", "Grid spacing"],
+  ["Run cadence", "Forecast reach", "Forecast steps"],
+  ["Archive dates"],
+  ["Variables"],
+  ["Store trait"],
+];
+const ANALYSIS_LINES = [
+  ["Region", "Grid spacing"],
+  ["Product type", "Analysis cadence"],
+  ["Archive dates"],
+  ["Variables"],
+  ["Store trait"],
+];
+const DIFFERENCE = "(varies across datasets)";
+const CADENCE = /^(?:every )?\d+(?:\.\d+)?[dhms]\b/;
+const GRID_SPACING = /^(?:\d+(?:\.\d+)?\s*(?:°|km)|\d+\s*[×x]\s*\d+\s*cells)/;
+const REACH = /^\+\d+(?:\.\d+)?[dhms]\b/;
+
+async function expectStackedLines(row, expected) {
+  const lines = await row.locator("dl").evaluateAll((lists) =>
+    lists.map((list) => ({
+      labels: [...list.querySelectorAll("dt")].map((term) => term.textContent),
+      top: list.getBoundingClientRect().top,
+    })),
+  );
+  // A store can have more than one trait on the last line.
+  expect(lines.map(({ labels }) => [...new Set(labels)])).toEqual(expected);
+  expect(lines.every(({ top }, i) => i === 0 || top > lines[i - 1].top)).toBe(true);
+}
+
+function definition(scope, label) {
+  const term = scope.page().getByRole("term").filter({ hasText: new RegExp(`^${label}$`) });
+  return scope.locator("dl > div").filter({ has: term }).getByRole("definition");
+}
+
+function visibleValue(text) {
+  return text.replace(DIFFERENCE, "").trim();
+}
+
+async function expectArchiveAssociation(row, request) {
+  // The linked dataset page is built from the same STAC snapshot as the model.
+  const href = await row.getAttribute("href");
+  const response = await request.get(href);
+  expect(response.ok(), href).toBe(true);
+  const dataset = await row.page().evaluate((html) => {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return [...doc.querySelectorAll('script[type="application/ld+json"]')]
+      .map((script) => JSON.parse(script.textContent))
+      .find((item) => item["@type"] === "Dataset");
+  }, await response.text());
+  await expect(row).toHaveAccessibleName(dataset.name);
+  const [start, end] = dataset.temporalCoverage.split("/");
+  const archive = definition(row, "Archive dates");
+  await expect(archive).toBeVisible();
+  // JSON-LD uses ".." for both an open and an unspecified end.
+  const allowedEnds = end === ".." ? ["Present", "Unknown end"] : [end.slice(0, 10)];
+  expect(allowedEnds.map((day) => `${start.slice(0, 10)} – ${day}`)).toContain(visibleValue(await archive.textContent()));
+  return dataset.variableMeasured;
+}
+
+async function expectComparisonEmphasis(row, label) {
+  const cell = definition(row, label);
+  const values = (await definition(row.page().locator("body"), label).allTextContents())
+    .map((text) => visibleValue(text).toLowerCase().replace(/\s+/g, " "))
+    .filter((text) => !text.includes("unknown"));
+  const differs = new Set(values).size > 1;
+  await expect(cell.locator("strong")).toHaveCount(differs ? 1 : 0);
+  expect((await cell.ariaSnapshot()).includes(DIFFERENCE)).toBe(differs);
+}
+
+async function expectRowFits(row) {
+  expect(await row.evaluate((element) => {
+    const { left, right } = element.getBoundingClientRect();
+    const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node; (node = text.nextNode());) {
+      if (node.parentElement.closest(".visually-hidden")) continue;
+      range.selectNodeContents(node);
+      if ([...range.getClientRects()].some((rect) => rect.left < left - 1 || rect.right > right + 1)) {
+        return false;
+      }
+    }
+    return document.documentElement.scrollWidth <= window.innerWidth;
+  }), "dataset row and page fit the viewport").toBe(true);
+}
+
+test("GEFS rows stack comparable facts and announce archive differences across sections", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(MODEL);
   const row = page.locator(`a[href="${DATASET}"]`);
-  for (const label of ["Coverage", "Grid spacing", "Forecast reach", "Run cadence", "Forecast steps", "Archive start"]) {
-    await expect(row.getByRole("term").filter({ hasText: label })).toBeVisible();
-  }
+  await expectStackedLines(row, FORECAST_LINES);
 
-  const forecasts = page.getByRole("list").filter({ has: row });
-  const cells = await forecasts.getByRole("definition").evaluateAll((definitions) =>
-    definitions.map((cell) => {
-      const bold = cell.querySelector("strong");
-      return {
-        label: cell.previousElementSibling.textContent.trim(),
-        value: (bold ?? cell).textContent.toLowerCase().replace(/\s+/g, " ").trim(),
-        emphasized: Boolean(bold),
-        fits: cell.scrollWidth <= cell.clientWidth,
-      };
-    })
-  );
-  expect(cells.length).toBeGreaterThan(0);
-  for (const cell of cells) {
-    expect(cell.fits, cell.label).toBe(true);
-    const hasDifferentValue = cells.some((other) => other.label === cell.label && other.value !== cell.value);
-    expect(cell.emphasized, `${cell.label} ${cell.value}`).toBe(hasDifferentValue);
-  }
+  await expect(definition(row, "Grid spacing")).toHaveText(GRID_SPACING);
+  await expect(definition(row, "Forecast reach")).toHaveText(REACH);
+  await expect(definition(row, "Forecast steps")).toHaveText(CADENCE);
+  await expectArchiveAssociation(row, request);
+  await expectComparisonEmphasis(row, "Archive dates");
+  await expectComparisonEmphasis(row, "Region");
+  expect(await row.ariaSnapshot()).toContain("term: Grid spacing");
 
-  const fitsPhone = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-  expect(await fitsPhone()).toBe(true);
-  await page.goto("/catalog/");
-  expect(await fitsPhone()).toBe(true);
+  const analysis = page.locator('a[href="/catalog/noaa-gefs-analysis/"]');
+  await expectStackedLines(analysis, ANALYSIS_LINES);
+  await expect(definition(analysis, "Product type").locator("strong")).toHaveText("analysis");
+  await expect(definition(analysis, "Analysis cadence")).toHaveText(CADENCE);
+  await expectArchiveAssociation(analysis, request);
+  await expectComparisonEmphasis(analysis, "Archive dates");
+
+  for (const width of [1280, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectRowFits(row);
+  }
+});
+
+test.describe("model rows on phones without JavaScript", () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 }, colorScheme: "dark" });
+
+  test("HRRR and PARDIG keep stacked details with their own linked archives", async ({ page, request }) => {
+    await page.goto("/catalog/models/noaa-hrrr/");
+    for (const id of ["noaa-hrrr-forecast-18-hour-virtual", "noaa-hrrr-forecast-48-hour"]) {
+      const row = page.locator(`a[href="/catalog/${id}/"]`);
+      await expectStackedLines(row, FORECAST_LINES);
+      await expect(definition(row, "Run cadence")).toHaveText(CADENCE);
+      await expect(definition(row, "Forecast reach")).toHaveText(REACH);
+      await expectArchiveAssociation(row, request);
+      await expectRowFits(row);
+    }
+
+    await page.goto("/catalog/models/google-pardig/");
+    for (const id of ["google-pardig-lr-analysis", "google-pardig-nrt-analysis-virtual"]) {
+      const row = page.locator(`a[href="/catalog/${id}/"]`);
+      await expectStackedLines(row, ANALYSIS_LINES);
+      const fields = await expectArchiveAssociation(row, request);
+      const variables = definition(row, "Variables");
+      await expect(variables).toBeVisible();
+      if (fields.length === 1) {
+        const [{ description, name }] = fields;
+        expect(visibleValue(await variables.textContent())).toBe(description?.trim() || name.split("/").at(-1).replaceAll("_", " "));
+      } else {
+        expect(visibleValue(await variables.textContent())).toMatch(/^(?:[2-9]|[1-9]\d+) variables$/);
+      }
+      await expect(definition(row, "Analysis cadence")).toHaveText(CADENCE);
+      await expectRowFits(row);
+    }
+  });
 });
