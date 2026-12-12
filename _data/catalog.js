@@ -2,7 +2,7 @@ const fetch = require("@11ty/eleventy-fetch");
 const fs = require("fs");
 const path = require("path");
 
-const { datasetFacts, modelDatasetGroups, modelFacts } = require("../lib/catalog-format.js");
+const { datasetFacts, modelDatasetGroups, modelDirectoryFacts, modelFacts } = require("../lib/catalog-format.js");
 
 // On Cloudflare Pages, preview deployments (every branch except the production
 // `main` branch — i.e. PR previews) build against the staging STAC catalog so
@@ -41,24 +41,26 @@ const IFS_ENS_SUBS_CADENCES = new Map([
 // Directory excerpts when the STAC model description needs condensing or
 // context from the collections. Model and dataset pages render the full prose.
 const MODEL_DIRECTORY_SUMMARIES = {
-  "noaa-gfs": "Global weather model for surface and atmospheric forecasts up to 16 days ahead.",
-  "noaa-gefs": "Global ensemble forecasts use 31 members to show the range of possible weather outcomes.",
-  "noaa-hrrr": "Hourly updated 3 km weather model that assimilates radar to resolve storms over the continental United States.",
-  "noaa-rtma": "Near-surface weather analyses that combine observations with a model background to track current conditions over the continental United States.",
-  "noaa-urma": "Near-surface analyses use late-arriving observations for a more complete historical record and for forecast verification.",
-  "noaa-rrfs": "Pre-operational 3 km weather model for short-range forecasts of storms over the continental United States.",
-  "noaa-rrfs-ens": "Pre-operational 3 km ensemble forecasts for the continental United States have six members, one deterministic and five perturbed.",
-  "noaa-refs": "Pre-operational 3 km ensemble products combine RRFS and HRRR to show forecast averages, spread, and the chance of crossing thresholds.",
-  "noaa-mrms": "Radar and other observations inform detailed, near-real-time precipitation analyses over the continental United States.",
-  "ecmwf-aifs-single": "Data-driven global weather model that provides a single forecast up to 15 days ahead.",
-  "ecmwf-aifs-ens": "Data-driven global weather model with 51 ensemble members for assessing forecast uncertainty up to 15 days ahead.",
-  "ecmwf-ifs-ens": "Global physics-based ensemble with 51 members for assessing medium-range forecast uncertainty.",
-  "ecmwf-ifs-subs": "Global ensemble forecasts from ECMWF IFS for the subseasonal range, up to 46 days ahead.",
+  "noaa-gfs": "Forecasts include surface and atmospheric variables.",
+  "noaa-gefs": "31 members show the range of possible weather outcomes.",
+  "noaa-hrrr": "Hourly updated weather model that assimilates radar to resolve storms.",
+  "noaa-rtma": "Combines observations with a model background to track current near-surface conditions.",
+  "noaa-urma": "Uses late-arriving observations for a more complete historical record of near-surface conditions and for forecast verification.",
+  "noaa-rrfs": "Pre-operational weather model for forecasting storms.",
+  "noaa-rrfs-ens": "Pre-operational system with six members, one deterministic and five perturbed.",
+  "noaa-refs": "Pre-operational system combines RRFS and HRRR to show forecast averages, spread, and the chance of crossing thresholds.",
+  "noaa-mrms": "Radar and other observations inform detailed, near-real-time precipitation estimates.",
+  "ecmwf-aifs-single": "Data-driven weather model.",
+  "ecmwf-aifs-ens": "Data-driven weather model with 51 members for assessing forecast uncertainty.",
+  "ecmwf-ifs-ens": "Physics-based model with 51 members for assessing medium-range forecast uncertainty.",
+  "ecmwf-ifs-subs": "Subseasonal configuration of ECMWF IFS.",
   "google-pardig": "Experimental model for estimating precipitation from satellites and atmospheric analyses, with long-record and near-real-time products.",
-  "google-weathernext3": "Global probabilistic weather model with forecasts up to 15 days ahead for multiple surface variables at 0.1° and for temperature and dew point at 0.05°.",
-  "dwd-icon-eu": "Regional weather model for high-resolution forecasts across Europe, up to five days ahead.",
-  "nasa-imerg": "Satellite-based analysis for tracking global precipitation every 30 minutes at 0.1° spacing.",
-  "eccc-hrdps": "A 2.5 km deterministic model for fine-scale forecasts across Canada and the northern United States, up to 48 hours ahead.",
+  "google-weathernext2": "WeatherNext 2 is Google's second-generation weather forecasting model.",
+  "google-weathernext3": "Forecasts gridded surface variables at 0.1°, with station-trained temperature and dew point at 0.05°.",
+  "dwd-icon-eu": "",
+  "nasa-imerg": "Satellite-based precipitation estimates every 30 minutes.",
+  "ucsb-chc-chirps": "The Climate Hazards Center Infrared Precipitation with Stations (CHIRPS) version 3 combines satellite estimates and station observations into a precipitation record.",
+  "eccc-hrdps": "The continental grid extends into the northern United States.",
 };
 
 module.exports = async function () {
@@ -113,6 +115,7 @@ module.exports = async function () {
 
   Object.values(modelGroups).forEach((model) => {
     model.directorySummary = MODEL_DIRECTORY_SUMMARIES[model.id] ?? plainTextExcerpt(model.description);
+    model.directoryFacts = modelDirectoryFacts(model.datasets);
     model.datasetGroups = modelDatasetGroups(model.datasets);
     model.hasDatasetDifferences = Object.values(model.datasetGroups).flat()
       .some(({ facts }) => facts.some(({ differs }) => differs));

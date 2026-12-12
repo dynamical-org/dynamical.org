@@ -7,6 +7,7 @@ const {
   abbreviateDuration,
   datasetFacts,
   modelDatasetGroups,
+  modelDirectoryFacts,
   modelFacts,
 } = require("../lib/catalog-format.js");
 
@@ -183,4 +184,88 @@ test("a forecast with missing reach remains a forecast, and one known value stay
   assert.equal(fact(groups.forecast[0], "Grid spacing").differs, false);
   assert.equal(fact(groups.forecast[1], "Forecast reach"), undefined);
   assert.ok(modelDatasetGroups([withReach]).forecast[0].facts.every(({ differs }) => !differs));
+});
+
+test("directory facts compare forecast maxima without counting analysis or retired products", () => {
+  const forecast = {
+    status: "live",
+    spatial_domain: "Continental United States",
+    spatial_resolution: "3 km",
+    dimensions: [{ name: "lead_time", units: "seconds", statistics_approximate: { max: 64800 } }],
+  };
+  const longer = {
+    ...forecast,
+    status: "available",
+    spatial_domain: "Europe",
+    forecast_domain: "Forecast lead time 15 minutes to 48 hours ahead",
+    dimensions: [{ name: "lead_time" }],
+  };
+  const analysis = {
+    ...forecast, dimensions: [{ name: "time" }],
+  };
+  const excluded = ["deprecated", "unavailable"].map((status) => ({
+    ...longer, status, spatial_domain: "Global", spatial_resolution: "1 km",
+    forecast_domain: "Forecast lead time 0–240 hours ahead",
+  }));
+
+  assert.equal(modelDirectoryFacts([forecast, ...excluded, longer, analysis]).join(" · "),
+    "Deterministic forecast, analysis · CONUS / Europe · 18–48 h · 3 km");
+  assert.equal(modelDirectoryFacts([...excluded, analysis]).join(" · "),
+    "Analysis · CONUS · No forecast horizon · 3 km");
+});
+
+test("directory facts recognize member forecasts and explicitly ensemble-derived statistics", () => {
+  const forecast = {
+    status: "live",
+    spatial_domain: "Global",
+    spatial_resolution: "0–240 hours: 0.25 degrees (~20km), 246–840 hours: 0.5 degrees (~40km)",
+    forecast_domain: "Forecast lead time 0–840 hours (0–35 days) ahead",
+  };
+  const memberForecast = { ...forecast, dimensions: [{ name: "lead_time" }, { name: "ensemble_member" }] };
+  const statisticForecast = {
+    ...forecast,
+    description_summary: "The ensemble mean and percentiles are selected along the statistic dimension.",
+    dimensions: [{ name: "lead_time" }, { name: "statistic" }],
+  };
+  const deterministic = { ...forecast, dimensions: [{ name: "lead_time" }] };
+  for (const ensemble of [memberForecast, statisticForecast]) {
+    assert.equal(modelDirectoryFacts([ensemble]).join(" · "),
+      "Ensemble forecast · Global · 35 days · 0.25–0.5°");
+  }
+  assert.equal(modelDirectoryFacts([statisticForecast, deterministic]).join(" · "),
+    "Deterministic forecast, ensemble forecast · Global · 35 days · 0.25–0.5°");
+});
+
+test("directory facts keep mesh spacing and degree spacing in their published units", () => {
+  const forecast = {
+    status: "live",
+    spatial_domain: "Europe",
+    forecast_domain: "Forecast lead time 0-5 days ahead",
+    dimensions: [{ name: "lead_time" }],
+  };
+  assert.equal(modelDirectoryFacts([
+    { ...forecast, spatial_resolution: "0.0625 degrees (~7 km)" },
+    { ...forecast, spatial_resolution: "6.5 km" },
+  ]).join(" · "), "Deterministic forecast · Europe · 5 days · 6.5 km and 0.0625°");
+});
+
+test("directory facts keep all four slots when classification, extent or spacing is incomplete", () => {
+  const forecast = {
+    status: "live",
+    dimensions: [{ name: "lead_time" }, { name: "statistic" }],
+    description_summary: "Accumulation statistics from each individual forecast run.",
+    spatial_resolution: "1377 × 657 cells",
+  };
+  assert.equal(modelDirectoryFacts([forecast]).join(" · "),
+    "Type unavailable · Extent unavailable · Horizon unavailable · Resolution unavailable");
+  assert.equal(modelDirectoryFacts([
+    forecast,
+    {
+      ...forecast,
+      dimensions: [{ name: "lead_time" }],
+      forecast_domain: "Forecast lead time 0-18 hours ahead",
+      spatial_domain: "Europe",
+      spatial_resolution: "6.5 km",
+    },
+  ]).join(" · "), "Deterministic forecast (partial) · Europe (partial) · 18 h (partial) · 6.5 km (partial)");
 });

@@ -3,6 +3,38 @@ import { expect, test } from "@playwright/test";
 const MODEL = "/catalog/models/noaa-gefs/";
 const DATASET = "/catalog/noaa-gefs-forecast-35-day/";
 
+test("every model row shows four comparable facts that fit on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("/catalog/");
+  const models = page.locator('a[href^="/catalog/models/"]');
+  await expect(models.first()).toBeVisible();
+  const modelFacts = models.locator("small");
+  await expect(modelFacts).toHaveCount(await models.count());
+  for (const text of await modelFacts.allTextContents()) {
+    const facts = text.trim().split(/\s+·\s+/);
+    expect(facts).toHaveLength(4);
+    expect(facts.every(Boolean)).toBe(true);
+  }
+
+  const factsFor = (id) => page.locator(`#${id} small`);
+  await expect(factsFor("noaa-gefs")).toHaveText("Ensemble forecast, analysis · Global · 10–35 days · 0.25–0.5°");
+  await expect(factsFor("noaa-refs")).toHaveText(/^ensemble forecast\s· /i);
+  await expect(factsFor("google-weathernext3")).toHaveText("Ensemble forecast · Global · 2–15 days · 0.05–0.1°");
+  await expect(factsFor("noaa-rtma")).toHaveText("Analysis · CONUS · No forecast horizon · 2.5 km");
+  await expect(factsFor("dwd-icon-eu")).toHaveText("Deterministic forecast · Europe · 5 days · 6.5 km and 0.0625°");
+  const wrapsInsideLink = await factsFor("noaa-gefs").evaluate((facts) => {
+    const range = document.createRange();
+    range.selectNodeContents(facts);
+    const lines = [...range.getClientRects()];
+    const bounds = facts.closest("a").getBoundingClientRect();
+    const tops = lines.map(({ top }) => top);
+    const lineHeight = parseFloat(getComputedStyle(facts).lineHeight);
+    return Math.max(...tops) - Math.min(...tops) >= lineHeight
+      && lines.every(({ left, right }) => left >= bounds.left && right <= bounds.right);
+  });
+  expect(wrapsInsideLink).toBe(true);
+});
+
 test("catalog fragments open the model directory and keyboard users can reach the original dataset docs", async ({ page, request }) => {
   await page.goto(DATASET);
   await expect(page.getByRole("heading", { name: "Variables", exact: true })).toBeVisible();
