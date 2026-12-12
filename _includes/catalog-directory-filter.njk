@@ -178,6 +178,11 @@
       max-height: max(12rem, calc(53dvh - 13rem));
     }
   }
+  @media (max-width: 680px) and (max-height: 720px) {
+    .catalog-filter:has([data-unpin]:not([hidden])) [data-filter-options] {
+      max-height: 8rem;
+    }
+  }
 </style>
 
 {% macro option(dimension, item) %}

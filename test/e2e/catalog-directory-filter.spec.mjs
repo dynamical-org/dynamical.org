@@ -5,6 +5,13 @@ const GEFS = "/catalog/models/noaa-gefs/";
 
 const option = (page, name) => page.getByRole("button", { name, exact: true });
 const model = (page, id) => page.locator(`#${id} > a`);
+const inspectionStatus = (page) => page.getByRole("status").filter({ hasText: "Model options" });
+
+function optionDot(page, name) {
+  return option(page, name).locator("[data-state]").evaluate(
+    (element) => getComputedStyle(element, "::before").content,
+  );
+}
 
 test("maximum lead and spacing must coincide within one dataset, including at a conditional endpoint", async ({ page }) => {
   await page.goto(`${DIRECTORY}#noaa-gefs`);
@@ -54,7 +61,7 @@ test("maximum lead and spacing must coincide within one dataset, including at a 
 test("model options are inspectable by pointer, keyboard and touch while model links still navigate", async ({ page, browser }) => {
   await page.goto(DIRECTORY);
   await model(page, "noaa-gefs").hover();
-  const inspection = page.getByRole("status").filter({ hasText: "Model options" });
+  const inspection = inspectionStatus(page);
   await expect(inspection).toContainText("NOAA GEFS");
   await expect(inspection).toContainText("35 days");
   await expect(inspection).toContainText("0.25°");
@@ -76,19 +83,74 @@ test("model options are inspectable by pointer, keyboard and touch while model l
     const inspect = phone.getByRole("button", { name: "Inspect NOAA GEFS", exact: true });
     await inspect.tap();
     await expect(inspect).toHaveAttribute("aria-pressed", "true");
-    const phoneInspection = phone.getByRole("status").filter({ hasText: "Model options" });
+    const phoneInspection = inspectionStatus(phone);
     await expect(phoneInspection).toContainText("NOAA GEFS");
     await expect(phoneInspection).toBeInViewport();
     await expect(option(phone, "35 days")).toBeVisible();
+    expect(await optionDot(phone, "Global")).not.toBe("none");
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
     await model(phone, "ecmwf-ifs-ens").scrollIntoViewIfNeeded();
     await expect(phoneInspection).toBeInViewport();
     await phone.getByRole("button", { name: "Unpin", exact: true }).tap();
     await expect(inspect).toHaveAttribute("aria-pressed", "false");
+    await expect(inspect).toBeFocused();
+    await expect.soft(phoneInspection).not.toContainText(/NOAA GEFS|35 days/);
+    expect.soft(await optionDot(phone, "Global")).toBe("none");
     await phone.getByText("Filter models", { exact: true }).tap();
     await model(phone, "noaa-gefs").tap();
     await expect(phone).toHaveURL(new RegExp(`${GEFS}$`));
+  } finally {
+    await touch.close();
+  }
+});
+
+test("repeating a pinned model's Inspect control clears the preview and keeps keyboard focus", async ({ page }) => {
+  await page.goto(DIRECTORY);
+  const inspect = option(page, "Inspect NOAA GEFS");
+  await inspect.focus();
+  await page.keyboard.press("Space");
+  await expect(inspect).toHaveAttribute("aria-pressed", "true");
+  expect(await optionDot(page, "Global")).not.toBe("none");
+
+  await page.keyboard.press("Space");
+  await expect(inspect).toHaveAttribute("aria-pressed", "false");
+  await expect(inspect).toBeFocused();
+  await expect.soft(inspectionStatus(page)).not.toContainText(/NOAA GEFS|35 days/);
+  expect.soft(await optionDot(page, "Global")).toBe("none");
+
+  await page.keyboard.press("Shift+Tab");
+  await expect(model(page, "noaa-gefs")).toBeFocused();
+  await expect(inspectionStatus(page)).toContainText("NOAA GEFS");
+});
+
+test("a short phone can reach model controls while pinned with the latest update visible", async ({ browser }) => {
+  const touch = await browser.newContext({
+    ...devices["iPhone 13"],
+    viewport: { width: 390, height: 664 },
+    colorScheme: "dark",
+  });
+  try {
+    const phone = await touch.newPage();
+    await phone.goto(DIRECTORY);
+    await expect(phone.getByText("Latest update", { exact: false })).toBeInViewport();
+    const inspect = option(phone, "Inspect NOAA GEFS");
+    await inspect.tap();
+    await expect(inspect).toHaveAttribute("aria-pressed", "true");
+
+    const other = option(phone, "Inspect NOAA HRRR");
+    await other.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await other.tap({ timeout: 3000 });
+    await expect(other).toHaveAttribute("aria-pressed", "true");
+    await expect(inspectionStatus(phone)).toContainText("NOAA HRRR");
+    await expect(inspectionStatus(phone)).toBeInViewport();
+    await expect(phone.getByText("Latest update", { exact: false })).toBeInViewport();
+
+    await option(phone, "3 km").tap();
+    await expect(option(phone, "3 km")).toHaveAttribute("aria-pressed", "true");
+    await model(phone, "noaa-hrrr").evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await model(phone, "noaa-hrrr").tap();
+    await expect(phone).toHaveURL(/\/catalog\/models\/noaa-hrrr\/$/);
   } finally {
     await touch.close();
   }

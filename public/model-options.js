@@ -94,7 +94,9 @@ function startMinimap() {
   }
 
   function renderInspection() {
-    const active = hovered ?? focused ?? pinned;
+    // Keep the current links in place while focus is in the match list.
+    const active = results.contains(document.activeElement) && focused
+      ? focused : hovered ?? focused ?? pinned;
     // A pinned relationship stays visible during a preview in the other direction.
     const dataset = active?.marks ? active : pinned?.marks ? pinned : undefined;
     const option = active?.matching ? active : pinned?.matching ? pinned : undefined;
@@ -126,6 +128,11 @@ function startMinimap() {
     showResults(option);
   }
 
+  function releasePin() {
+    pinned = hovered = focused = undefined;
+    renderInspection();
+  }
+
   function preview(item, trigger) {
     const { element } = item;
     element.addEventListener("pointerenter", (event) => {
@@ -138,21 +145,40 @@ function startMinimap() {
       hovered = undefined;
       renderInspection();
     });
-    element.addEventListener("focusin", () => {
+    element.addEventListener("focusin", (event) => {
+      // A touch-induced preview can shift the row before the tap becomes a click.
+      if (!event.target.matches(":focus-visible")) return;
       hovered = undefined;
       focused = item;
       renderInspection();
     });
     element.addEventListener("focusout", (event) => {
-      if (focused !== item || element.contains(event.relatedTarget)) return;
+      if (focused !== item || element.contains(event.relatedTarget)
+        || results.contains(event.relatedTarget)) return;
       focused = undefined;
       renderInspection();
     });
     trigger.addEventListener("click", () => {
-      pinned = pinned === item ? undefined : item;
-      renderInspection();
+      if (pinned === item) {
+        releasePin();
+      } else {
+        pinned = item;
+        renderInspection();
+      }
     });
   }
+
+  results.addEventListener("focusin", (event) => {
+    if (results.contains(event.relatedTarget)) return;
+    focused = previousOption;
+    hovered = undefined;
+    renderInspection();
+  });
+  results.addEventListener("focusout", (event) => {
+    if (results.contains(event.relatedTarget) || event.relatedTarget === focused?.element) return;
+    focused = undefined;
+    renderInspection();
+  });
 
   for (const row of rows) {
     preview(row, row.inspect);
@@ -160,9 +186,8 @@ function startMinimap() {
   }
   for (const option of options) preview(option, option.element);
   clear.addEventListener("click", () => {
-    pinned = hovered = focused = undefined;
     heading.focus({ preventScroll: true });
-    renderInspection();
+    releasePin();
   });
   panel.hidden = false;
 }

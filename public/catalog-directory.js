@@ -78,16 +78,19 @@ function updateUrl(url) {
   render();
 }
 
+function releasePin() {
+  pinned = hovered = focused = undefined;
+  showInspection();
+}
+
 panel.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
 
   const url = new URL(location.href);
   if (button === unpin) {
-    const { inspect } = pinned;
-    pinned = null;
-    inspect.focus();
-    showInspection();
+    pinned.inspect.focus();
+    releasePin();
   } else if (button.hasAttribute("data-clear")) {
     for (const dimension of dimensions) url.searchParams.delete(dimension);
     updateUrl(url);
@@ -125,12 +128,14 @@ for (const model of models) {
     showInspection();
   });
   inspect.addEventListener("click", () => {
-    pinned = pinned === model ? null : model;
-    showInspection();
-    if (pinned) {
-      panel.open = true;
-      inspection.scrollIntoView({ block: "nearest" });
+    if (pinned === model) {
+      releasePin();
+      return;
     }
+    pinned = model;
+    showInspection();
+    panel.open = true;
+    inspection.scrollIntoView({ block: "nearest" });
   });
 }
 
