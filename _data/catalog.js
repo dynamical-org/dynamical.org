@@ -38,31 +38,6 @@ const IFS_ENS_SUBS_CADENCES = new Map([
   ["ecmwf-ifs-ens-forecast-46-day-6-hourly-1-5-degree", "6-hourly"],
 ]);
 
-// Directory excerpts when the STAC model description needs condensing or
-// context from the collections. Model and dataset pages render the full prose.
-const MODEL_DIRECTORY_SUMMARIES = {
-  "noaa-gfs": "Forecasts include surface and atmospheric variables.",
-  "noaa-gefs": "31 members show the range of possible weather outcomes.",
-  "noaa-hrrr": "Hourly updated weather model that assimilates radar to resolve storms.",
-  "noaa-rtma": "Combines observations with a model background to track current near-surface conditions.",
-  "noaa-urma": "Uses late-arriving observations for a more complete historical record of near-surface conditions and for forecast verification.",
-  "noaa-rrfs": "Pre-operational weather model for forecasting storms.",
-  "noaa-rrfs-ens": "Pre-operational system with six members, one deterministic and five perturbed.",
-  "noaa-refs": "Pre-operational system combines RRFS and HRRR to show forecast averages, spread, and the chance of crossing thresholds.",
-  "noaa-mrms": "Radar and other observations inform detailed, near-real-time precipitation estimates.",
-  "ecmwf-aifs-single": "Data-driven weather model.",
-  "ecmwf-aifs-ens": "Data-driven weather model with 51 members for assessing forecast uncertainty.",
-  "ecmwf-ifs-ens": "Physics-based model with 51 members for assessing medium-range forecast uncertainty.",
-  "ecmwf-ifs-subs": "Subseasonal configuration of ECMWF IFS.",
-  "google-pardig": "Experimental model for estimating precipitation from satellites and atmospheric analyses, with long-record and near-real-time products.",
-  "google-weathernext2": "WeatherNext 2 is Google's second-generation weather forecasting model.",
-  "google-weathernext3": "Forecasts gridded surface variables at 0.1°, with station-trained temperature and dew point at 0.05°.",
-  "dwd-icon-eu": "",
-  "nasa-imerg": "Satellite-based precipitation estimates every 30 minutes.",
-  "ucsb-chc-chirps": "The Climate Hazards Center Infrared Precipitation with Stations (CHIRPS) version 3 combines satellite estimates and station observations into a precipitation record.",
-  "eccc-hrdps": "The continental grid extends into the northern United States.",
-};
-
 module.exports = async function () {
   const rootCatalog = await fetch(`${STAC_BASE_URL}/catalog.json`, STAC_FETCH_OPTIONS);
   const childLinks = (rootCatalog.links || []).filter((l) => l.rel === "child");
@@ -114,7 +89,6 @@ module.exports = async function () {
   });
 
   Object.values(modelGroups).forEach((model) => {
-    model.directorySummary = MODEL_DIRECTORY_SUMMARIES[model.id] ?? plainTextExcerpt(model.description);
     model.directoryFacts = modelDirectoryFacts(model.datasets);
     model.datasetGroups = modelDatasetGroups(model.datasets);
     model.hasDatasetDifferences = Object.values(model.datasetGroups).flat()

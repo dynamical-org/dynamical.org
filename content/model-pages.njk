@@ -14,6 +14,9 @@ eleventyComputed:
 ---
 {% from "tag-icon.njk" import tagIcon %}
 <style>
+  .model-datasets {
+    --index-row-padding: 0.85rem;
+  }
   .model-datasets p strong {
     text-decoration: underline;
     color: var(--link-color);
@@ -30,30 +33,27 @@ eleventyComputed:
     margin: 0;
   }
   .model-datasets dl {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 0.65rem 1rem;
-    margin: 0.7rem 0 0;
+    margin: 0.25rem 0 0;
+    font-size: 0.875em;
+    overflow-wrap: anywhere;
+  }
+  .model-datasets dl > div,
+  .model-datasets dt,
+  .model-datasets dd {
+    display: inline;
+  }
+  .model-datasets dl > div:not(:last-of-type)::after {
+    content: " • ";
   }
   .model-datasets dt {
     color: var(--muted-text);
-    font-size: 0.875em;
+    white-space: nowrap;
   }
   .model-datasets dd {
     margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .model-datasets dd span {
-    display: inline-block;
-    max-width: 100%;
   }
   .model-datasets svg {
     margin-inline-end: 0.4em;
-  }
-  @media (max-width: 48rem) {
-    .model-datasets dl {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 </style>
 
@@ -110,10 +110,8 @@ eleventyComputed:
   {% macro factValue(ds, fact) %}
     {%- if fact.key == "access" -%}
       {%- for t in ds.access_tags %}<span>{{ tagIcon(t.icon) }}{{ t.label }}</span>{{ " · " if not loop.last }}{% endfor -%}
-    {%- elif fact.key == "grid" or fact.key == "forecastSteps" -%}
-      {%- for segment in fact.value.split(", ") %}<span>{{ segment }}{{ "," if not loop.last }}</span>{{ " " if not loop.last }}{% endfor -%}
     {%- else -%}
-      {{ fact.value }}
+      {{ fact.value | replace(r/(\d) (h|km)\b/g, "$1 $2") }}
     {%- endif -%}
   {% endmacro %}
 
@@ -128,18 +126,15 @@ eleventyComputed:
       </p>
       {% if row.facts.length %}
         <dl>
-          {% for fact in row.facts %}
-            <div>
-              <dt>{{ fact.label }}</dt>
-              <dd>
+          {%- for fact in row.facts -%}
+            <div><dt>{{ fact.label }}:</dt>{{ " " }}<dd>
                 {%- if fact.differs -%}
                   <strong>{{ factValue(ds, fact) }}</strong> <span class="visually-hidden">(varies in this section)</span>
                 {%- else -%}
                   {{ factValue(ds, fact) }}
                 {%- endif -%}
-              </dd>
-            </div>
-          {% endfor %}
+              </dd></div>
+          {%- endfor -%}
         </dl>
       {% endif %}
     {% endset %}

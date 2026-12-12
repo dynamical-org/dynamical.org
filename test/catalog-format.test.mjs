@@ -186,86 +186,103 @@ test("a forecast with missing reach remains a forecast, and one known value stay
   assert.ok(modelDatasetGroups([withReach]).forecast[0].facts.every(({ differs }) => !differs));
 });
 
-test("directory facts compare forecast maxima without counting analysis or retired products", () => {
+test("directory uses the highest numeric lead and largest product inventory, including grouped fields", () => {
   const forecast = {
     status: "live",
     spatial_domain: "Continental United States",
     spatial_resolution: "3 km",
+    forecast_domain: "Forecast lead time 0–24 hours ahead",
     dimensions: [{ name: "lead_time", units: "seconds", statistics_approximate: { max: 64800 } }],
+    "cube:dimensions": { lead_time: {} },
+    "cube:variables": { rain: { type: "data" }, wind: { type: "data" }, snow: { type: "data" } },
   };
-  const longer = {
+  const virtual = {
     ...forecast,
-    status: "available",
+    id: "example-virtual",
     spatial_domain: "Europe",
-    forecast_domain: "Forecast lead time 15 minutes to 48 hours ahead",
-    dimensions: [{ name: "lead_time" }],
+    dimensions: [{ name: "lead_time", units: "hours", statistics_approximate: { max: 12 } }],
+    "cube:variables": {
+      rain: { type: "data" },
+      temperature: { type: "data" },
+      "model_level/wind": { type: "data" },
+      "model_level/snow": { type: "data" },
+      lead_time: { type: "data" },
+      latitude: { type: "auxiliary" },
+    },
   };
   const analysis = {
-    ...forecast, dimensions: [{ name: "time" }],
+    ...forecast, forecast_domain: undefined, dimensions: [{ name: "time" }],
   };
-  const excluded = ["deprecated", "unavailable"].map((status) => ({
-    ...longer, status, spatial_domain: "Global", spatial_resolution: "1 km",
-    forecast_domain: "Forecast lead time 0–240 hours ahead",
-  }));
-
-  assert.equal(modelDirectoryFacts([forecast, ...excluded, longer, analysis]).join(" · "),
-    "Deterministic forecast, analysis · CONUS / Europe · 18–48 h · 3 km");
-  assert.equal(modelDirectoryFacts([...excluded, analysis]).join(" · "),
-    "Analysis · CONUS · No forecast horizon · 3 km");
+  const shorter = {
+    ...forecast, forecast_domain: undefined,
+    dimensions: [{ name: "lead_time", units: "hours", statistics_approximate: { max: 6 } }],
+  };
+  const retired = {
+    ...forecast, status: "deprecated", spatial_domain: "Global", spatial_resolution: "1 km",
+    dimensions: [{ name: "lead_time", units: "days", statistics_approximate: { max: 46 } }],
+    "cube:variables": Object.fromEntries(Array.from({ length: 9 }, (_, i) => [i, { type: "data" }])),
+  };
+  assert.equal(modelDirectoryFacts([shorter, retired, forecast, virtual, analysis]).join(" • "),
+    "CONUS / Europe • +18h • 3 km • 4 variables");
+  assert.deepEqual(modelDirectoryFacts([retired]), []);
 });
 
-test("directory facts recognize member forecasts and explicitly ensemble-derived statistics", () => {
-  const forecast = {
-    status: "live",
-    spatial_domain: "Global",
-    spatial_resolution: "0–240 hours: 0.25 degrees (~20km), 246–840 hours: 0.5 degrees (~40km)",
-    forecast_domain: "Forecast lead time 0–840 hours (0–35 days) ahead",
-  };
-  const memberForecast = { ...forecast, dimensions: [{ name: "lead_time" }, { name: "ensemble_member" }] };
-  const statisticForecast = {
-    ...forecast,
-    description_summary: "The ensemble mean and percentiles are selected along the statistic dimension.",
-    dimensions: [{ name: "lead_time" }, { name: "statistic" }],
-  };
-  const deterministic = { ...forecast, dimensions: [{ name: "lead_time" }] };
-  for (const ensemble of [memberForecast, statisticForecast]) {
-    assert.equal(modelDirectoryFacts([ensemble]).join(" · "),
-      "Ensemble forecast · Global · 35 days · 0.25–0.5°");
+test("directory preserves exact forecast lead when the maximum is a fractional day", () => {
+  for (const [max, units, expected] of [
+    [48, "hours", "+2d"],
+    [35, "days", "+35d"],
+    [1.5, "days", "+36h"],
+    [90, "minutes", "+90m"],
+    [3661.5, "seconds", "+3661.5s"],
+  ]) {
+    const forecast = {
+      status: "live", dimensions: [{ name: "lead_time", units, statistics_approximate: { max } }],
+    };
+    assert.equal(modelDirectoryFacts([forecast])[1], expected);
   }
-  assert.equal(modelDirectoryFacts([statisticForecast, deterministic]).join(" · "),
-    "Deterministic forecast, ensemble forecast · Global · 35 days · 0.25–0.5°");
 });
 
-test("directory facts keep mesh spacing and degree spacing in their published units", () => {
-  const forecast = {
+test("directory deduplicates conditional and alternative grids without converting their native units", () => {
+  const product = {
     status: "live",
     spatial_domain: "Europe",
-    forecast_domain: "Forecast lead time 0-5 days ahead",
-    dimensions: [{ name: "lead_time" }],
+    forecast_domain: "Forecast lead time 0-120 hours ahead",
+    "cube:variables": { a: {}, b: {} },
   };
   assert.equal(modelDirectoryFacts([
-    { ...forecast, spatial_resolution: "0.0625 degrees (~7 km)" },
-    { ...forecast, spatial_resolution: "6.5 km" },
-  ]).join(" · "), "Deterministic forecast · Europe · 5 days · 6.5 km and 0.0625°");
+    { ...product, spatial_resolution: "0–240 hours: 0.25 degrees (~25 km), 246–840 hours: 0.5 degrees (~50 km)" },
+    { ...product, spatial_resolution: "0.250°" },
+    { ...product, spatial_resolution: "0.0625 degrees (~7 km)" },
+    { ...product, spatial_resolution: "6.5 km" },
+  ]).join(" • "), "Europe • +5d • 6.5 km / 0.0625° / 0.25° / 0.5° • 2 variables");
 });
 
-test("directory facts keep all four slots when classification, extent or spacing is incomplete", () => {
-  const forecast = {
+test("directory names a shared sole field and does not choose a name when single fields differ", () => {
+  const analysis = {
     status: "live",
-    dimensions: [{ name: "lead_time" }, { name: "statistic" }],
-    description_summary: "Accumulation statistics from each individual forecast run.",
-    spatial_resolution: "1377 × 657 cells",
+    spatial_domain: "Global", spatial_resolution: "0.1°", dimensions: [{ name: "time" }],
+    "cube:variables": { "surface/rain_rate": { type: "data", long_name: "Precipitation rate" } },
   };
-  assert.equal(modelDirectoryFacts([forecast]).join(" · "),
-    "Type unavailable · Extent unavailable · Horizon unavailable · Resolution unavailable");
-  assert.equal(modelDirectoryFacts([
-    forecast,
-    {
-      ...forecast,
-      dimensions: [{ name: "lead_time" }],
-      forecast_domain: "Forecast lead time 0-18 hours ahead",
-      spatial_domain: "Europe",
-      spatial_resolution: "6.5 km",
-    },
-  ]).join(" · "), "Deterministic forecast (partial) · Europe (partial) · 18 h (partial) · 6.5 km (partial)");
+  const noLongName = { ...analysis, "cube:variables": { "surface/rain_rate": { type: "data" } } };
+  const different = { ...analysis, "cube:variables": { snow_rate: { type: "data", long_name: "Snow rate" } } };
+  assert.equal(modelDirectoryFacts([noLongName, analysis]).join(" • "),
+    "Global • analysis • 0.1° • Precipitation rate");
+  assert.equal(modelDirectoryFacts([noLongName]).at(-1), "rain rate");
+  assert.equal(modelDirectoryFacts([analysis, different]).at(-1), "1 variable per product (different fields)");
+});
+
+test("directory distinguishes missing metadata from a complete forecast or analysis comparison", () => {
+  const unknown = { status: "live", dimensions: [{ name: "lead_time" }], spatial_resolution: "1377 × 657 cells" };
+  const known = {
+    status: "live",
+    forecast_domain: "Forecast lead time 15 minutes to 18 hours ahead",
+    spatial_domain: "Europe",
+    spatial_resolution: "6.5 km",
+    "cube:variables": { rain: { long_name: "Rain" } },
+  };
+  assert.equal(modelDirectoryFacts([unknown]).join(" • "),
+    "Region unavailable • Horizon unavailable • Resolution unavailable • Variables unavailable");
+  assert.equal(modelDirectoryFacts([known, unknown]).join(" • "),
+    "Europe (region unknown for 1 product) • +18h (horizon unknown for 1 product) • "
+    + "6.5 km (resolution unknown for 1 product) • 1 variable (variables unknown for 1 product)");
 });

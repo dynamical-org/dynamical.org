@@ -14,24 +14,18 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
     text-decoration: underline;
     color: var(--link-color);
   }
-  .catalog-directory .index-list small {
-    margin-inline-start: 1em;
-    color: var(--muted-text);
+  .catalog-directory > .index-list {
+    --index-row-padding: 0.75rem;
   }
-  .catalog-directory .index-list small span {
-    display: inline-block;
-    max-width: 100%;
+  .catalog-directory .index-list small {
+    display: block;
+    color: var(--muted-text);
+    overflow-wrap: anywhere;
   }
   .catalog-directory .index-list p {
     margin: 0.3rem 0 0;
     max-width: 80ch;
     color: var(--muted-text);
-  }
-  @media (max-width: 48rem) {
-    .catalog-directory .index-list small {
-      display: block;
-      margin-inline-start: 0;
-    }
   }
 </style>
 
@@ -51,10 +45,9 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
             <strong>{{ model.name }}</strong>
             <small>
               {%- for fact in model.directoryFacts -%}
-                <span>{{ fact }}{{ " ·" if not loop.last }}</span>{{ " " if not loop.last }}
+                {{ fact | replace(r/(\d) km\b/g, "$1 km") }}{{ " • " if not loop.last }}
               {%- endfor -%}
             </small>
-            {% if model.directorySummary %}<p>{{ model.directorySummary }}</p>{% endif %}
           </a>
         </li>
       {% endif %}
