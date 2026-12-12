@@ -76,116 +76,6 @@ test("does not count retired or unclassified datasets as forecasts or analyses",
   assert.deepEqual(modelFacts([]), []);
 });
 
-const fact = (row, label) => row.facts.find((item) => item.label === label);
-
-test("comparison flags differences within a section and ignores equivalent, absent and retired values", () => {
-  const global = {
-    spatial_domain: "Global",
-    spatial_resolution: "0.25 degrees (~20km)",
-    temporal_interval: ["2020-10-01T00:00:00Z", null],
-    variable_count: 27,
-    access_tags: [{ label: "time-optimized" }],
-  };
-  const forecasts = [
-    {
-      ...global,
-      spatial_resolution: "0-240 hours: 0.25 degrees (~20km), 246-840 hours: 0.5 degrees (~40km)",
-      forecast_domain: "Forecast lead time 0-840 hours (0-35 days) ahead",
-      forecast_resolution: "Forecast step 6 hourly",
-      time_resolution: "Forecasts initialized every 24 hours",
-    },
-    {
-      ...global,
-      spatial_resolution: "0.5 degrees (~40km)",
-      forecast_domain: "Forecast lead time 0-840 hours ahead",
-      forecast_resolution: "6 hours",
-      time_resolution: "Forecasts initialized every 24 hours (00 UTC only)",
-      variable_count: 268,
-      access_tags: [{ label: "map-optimized" }, { label: "low-latency" }],
-    },
-    { ...global, status: "deprecated", forecast_domain: "0-960 hours", spatial_domain: "Europe" },
-  ];
-  const analysis = {
-    ...global,
-    dimensions: [{ name: "time" }],
-    time_resolution: "3.0 hours",
-    temporal_interval: ["2000-01-01T00:00:00Z", null],
-    variable_count: null,
-  };
-
-  const groups = modelDatasetGroups([...forecasts, analysis]);
-  const [archive, virtual] = groups.forecast;
-  const [historical] = groups.analysis;
-  assert.equal(groups.forecast.length, 2);
-  assert.equal(fact(archive, "Forecast reach").value, fact(virtual, "Forecast reach").value);
-  assert.equal(fact(archive, "Forecast steps").value, fact(virtual, "Forecast steps").value);
-  assert.match(fact(archive, "Grid spacing").value, /0–240h.*0\.25°.*246–840h.*0\.5°/);
-  assert.match(fact(virtual, "Run cadence").value, /00 UTC only/);
-  for (const row of [archive, virtual]) {
-    for (const label of ["Grid spacing", "Run cadence", "Variables", "Access pattern"]) {
-      assert.equal(fact(row, label).differs, true, label);
-    }
-    for (const label of ["Coverage", "Archive start", "Forecast reach", "Forecast steps"]) {
-      assert.equal(fact(row, label).differs, false, label);
-    }
-  }
-  assert.ok(historical.facts.every(({ differs }) => !differs));
-  assert.equal(fact(historical, "Variables"), undefined);
-  assert.equal(fact(historical, "Forecast reach"), undefined);
-  assert.equal(fact(historical, "Run cadence"), undefined);
-});
-
-test("reach uses hours for comparable ranges and retains minute starts and conflicting qualifiers", () => {
-  const inputs = [
-    "Forecast lead time 0-18 hours ahead",
-    "Forecast lead time 0-2 days ahead",
-    "Forecast lead time 0-48 hours (0-2 days) ahead",
-    "Forecast lead time 0-48 hours (0-3 days) ahead",
-    "Forecast lead time 6-360 hours (0.25-15 days) ahead",
-    "Forecast lead time 15 minutes to 18 hours ahead",
-    "Forecast lead time 0-1.1 days ahead",
-  ];
-  const { forecast } = modelDatasetGroups(inputs.map((forecast_domain) => ({ forecast_domain })));
-  const reaches = forecast.map((row) => fact(row, "Forecast reach").value);
-
-  assert.deepEqual(reaches, ["0–18 h", "0–48 h", "0–48 h", "0–48 h (0–3 days)", "6–360 h", "15m to 18h", "0–26.4 h"]);
-});
-
-test("comparing coverage ignores capitalization and whitespace", () => {
-  const { forecast } = modelDatasetGroups([
-    { forecast_domain: "0-18 hours", spatial_domain: "Global land" },
-    { forecast_domain: "0-18 hours", spatial_domain: "GLOBAL land" },
-    { forecast_domain: "0-18 hours", spatial_domain: "Global  land" },
-  ]);
-
-  for (const row of forecast) {
-    assert.equal(fact(row, "Coverage").differs, false);
-  }
-});
-
-test("a forecast with missing reach remains a forecast, and one known value stays unbolded", () => {
-  const withReach = {
-    forecast_domain: "Forecast lead time 0-120 hours ahead",
-    spatial_domain: "Europe",
-    spatial_resolution: "6.5 km",
-  };
-  const missingReach = {
-    dimensions: [{ name: "init_time" }, { name: "lead_time" }],
-    spatial_domain: "Europe",
-  };
-  const unclassified = { time_resolution: "6 hours" };
-  const groups = modelDatasetGroups([withReach, missingReach, unclassified]);
-
-  assert.equal(groups.forecast.length, 2);
-  assert.equal(groups.analysis.length, 0);
-  assert.equal(groups.other.length, 1);
-  assert.equal(fact(groups.other[0], "Analysis cadence"), undefined);
-  assert.equal(fact(groups.forecast[0], "Forecast reach").differs, false);
-  assert.equal(fact(groups.forecast[0], "Grid spacing").differs, false);
-  assert.equal(fact(groups.forecast[1], "Forecast reach"), undefined);
-  assert.ok(modelDatasetGroups([withReach]).forecast[0].facts.every(({ differs }) => !differs));
-});
-
 test("directory uses the highest numeric lead and largest product inventory, including grouped fields", () => {
   const forecast = {
     status: "live",
@@ -285,4 +175,85 @@ test("directory distinguishes missing metadata from a complete forecast or analy
   assert.equal(modelDirectoryFacts([known, unknown]).join(" • "),
     "Europe (region unknown for 1 product) • +18h (horizon unknown for 1 product) • "
     + "6.5 km (resolution unknown for 1 product) • 1 variable (variables unknown for 1 product)");
+});
+
+const fact = (row, label) => row.facts.flat().find((item) => item.label === label);
+
+test("model comparisons flag cross-section differences and ignore equivalent or unknown values", () => {
+  const common = {
+    spatial_domain: "Continental United States",
+    spatial_resolution: "3.0 km",
+    temporal_interval: ["2018-01-01T00:00:00Z", null],
+    "cube:variables": { "surface/rain": { type: "data" } },
+    access_tags: [{ label: "map-optimized" }],
+  };
+  const { forecast: [archive, equivalent, sparse], analysis: [historical] } = modelDatasetGroups([
+    { ...common, forecast_domain: "0–2 days", forecast_resolution: "Hourly", time_resolution: "Forecasts initialized every hour" },
+    { ...common, spatial_domain: "CONUS", spatial_resolution: "3 km", forecast_domain: "0–48 hours", forecast_resolution: "60 minutes", time_resolution: "Forecasts initialized every 60 minutes" },
+    { dimensions: [{ name: "lead_time" }] },
+    {
+      ...common,
+      dimensions: [{ name: "time" }],
+      spatial_resolution: "0.03 degrees (~3 km)",
+      temporal_interval: ["2018-01-01T00:00:00Z", "2023-12-31T23:45:00Z"],
+      access_tags: [{ label: "map-optimized" }, { label: "low-latency" }],
+      time_resolution: "15 minutes",
+    },
+    { ...common, status: "deprecated", spatial_domain: "Europe" },
+  ]);
+
+  for (const row of [archive, equivalent, historical]) {
+    assert.equal(fact(row, "Region").differs, false);
+    assert.equal(fact(row, "Grid spacing").differs, true);
+    assert.equal(fact(row, "Archive dates").differs, true);
+    assert.equal(fact(row, "Variables").differs, false);
+    assert.equal(row.facts.flat().find(({ value }) => value === "map-optimized").differs, false);
+  }
+  assert.equal(fact(historical, "Product type").differs, true);
+  assert.equal(historical.facts.flat().find(({ value }) => value === "low-latency").differs, true);
+  assert.equal(fact(archive, "Forecast steps").differs, false);
+  assert.equal(fact(archive, "Run cadence").differs, false);
+  assert.equal(fact(archive, "Forecast reach").value, "+48h");
+  assert.equal(fact(equivalent, "Forecast reach").differs, false);
+  assert.equal(fact(sparse, "Forecast reach"), undefined);
+  assert.equal(fact(sparse, "Archive dates").value, "Archive dates unavailable");
+  assert.equal(fact(sparse, "Archive dates").differs, false);
+  assert.equal(fact(sparse, "Store trait"), undefined);
+});
+
+test("model rows use the numeric maximum and retain lead-dependent and run qualifiers", () => {
+  const { forecast: [row] } = modelDatasetGroups([{
+    spatial_resolution: "0-240 hours: 0.25 degrees (~20km), 246-840 hours: 0.5 degrees (~40km)",
+    forecast_domain: "Forecast lead time 0-35 hours ahead",
+    forecast_resolution: "Forecast step 0-240 hours: 3 hourly, 246-840 hours: 6 hourly",
+    dimensions: [{ name: "lead_time", units: "hours", statistics_approximate: { max: 840 } }],
+    time_resolution: "Forecasts initialized every 24 hours (00 UTC only)",
+    "cube:dimensions": { time: {} },
+    "cube:variables": { time: {}, "surface/rain": {}, "levels/wind": {}, latitude: { type: "auxiliary" } },
+  }]);
+
+  assert.equal(fact(row, "Forecast reach").value, "+35d");
+  assert.equal(fact(row, "Grid spacing").value, "0.25° (0–240h) / 0.5° (246–840h)");
+  assert.equal(fact(row, "Forecast steps").value, "3h (0–240h) / 6h (246–840h)");
+  assert.equal(fact(row, "Run cadence").value, "every 24h (00 UTC only)");
+  assert.equal(fact(row, "Variables").value, "2 variables");
+});
+
+test("an unknown interval end stays unknown and grouped single fields keep their readable name", () => {
+  const { analysis: [open, closed, unknown] } = modelDatasetGroups([
+    [ "1999-01-01", null ],
+    [ "1999-01-01", "2023-12-31T23:45:00Z" ],
+    [ "1999-01-01" ],
+  ].map((temporal_interval) => ({
+    dimensions: [{ name: "time" }],
+    temporal_interval,
+    "cube:variables": { "surface/precipitation_rate": { long_name: "Precipitation rate" } },
+  })));
+
+  assert.equal(fact(open, "Archive dates").value, "1999-01-01 – Present");
+  assert.equal(fact(closed, "Archive dates").value, "1999-01-01 – 2023-12-31");
+  assert.equal(fact(unknown, "Archive dates").value, "1999-01-01 – Unknown end");
+  assert.equal(fact(unknown, "Archive dates").differs, false);
+  assert.equal(fact(closed, "Variables").value, "Precipitation rate");
+  assert.equal(fact(closed, "Product type").differs, false);
 });

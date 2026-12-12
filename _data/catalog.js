@@ -92,7 +92,7 @@ module.exports = async function () {
     model.directoryFacts = modelDirectoryFacts(model.datasets);
     model.datasetGroups = modelDatasetGroups(model.datasets);
     model.hasDatasetDifferences = Object.values(model.datasetGroups).flat()
-      .some(({ facts }) => facts.some(({ differs }) => differs));
+      .some(({ facts }) => facts.flat().some(({ differs }) => differs));
     model.facts = modelFacts(model.datasets);
     // An AWS Open Data registry entry describes a model's own S3 bucket, so only
     // models whose datasets all live on S3 get one.

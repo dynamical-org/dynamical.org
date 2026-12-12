@@ -33,21 +33,19 @@ eleventyComputed:
     margin: 0;
   }
   .model-datasets dl {
-    margin: 0.25rem 0 0;
+    margin: 0;
     font-size: 0.875em;
     overflow-wrap: anywhere;
   }
+  .model-datasets p + dl {
+    margin-top: 0.35rem;
+  }
   .model-datasets dl > div,
-  .model-datasets dt,
   .model-datasets dd {
     display: inline;
   }
   .model-datasets dl > div:not(:last-of-type)::after {
     content: " • ";
-  }
-  .model-datasets dt {
-    color: var(--muted-text);
-    white-space: nowrap;
   }
   .model-datasets dd {
     margin: 0;
@@ -104,15 +102,12 @@ eleventyComputed:
   </p>
 
   {% if model.hasDatasetDifferences %}
-    <p><strong>Bold values</strong> differ among datasets in the same section.</p>
+    <p><strong>Bold values</strong> differ across this model’s datasets.</p>
   {% endif %}
 
-  {% macro factValue(ds, fact) %}
-    {%- if fact.key == "access" -%}
-      {%- for t in ds.access_tags %}<span>{{ tagIcon(t.icon) }}{{ t.label }}</span>{{ " · " if not loop.last }}{% endfor -%}
-    {%- else -%}
-      {{ fact.value | replace(r/(\d) (h|km)\b/g, "$1 $2") }}
-    {%- endif -%}
+  {% macro factValue(fact) %}
+    {%- if fact.icon %}{{ tagIcon(fact.icon) }}{% endif -%}
+    {{ fact.value | escape -}}
   {% endmacro %}
 
   {% macro variantRow(row) %}
@@ -124,19 +119,19 @@ eleventyComputed:
         <strong id="{{ titleId }}">{{ ds.title }}{% if not linked %} ({{ ds.status }}){% endif %}</strong>
         <span>{{ ds.id }}</span>
       </p>
-      {% if row.facts.length %}
+      {% for line in row.facts %}
         <dl>
-          {%- for fact in row.facts -%}
-            <div><dt>{{ fact.label }}:</dt>{{ " " }}<dd>
+          {%- for fact in line -%}
+            <div><dt class="visually-hidden">{{ fact.label }}</dt><dd>
                 {%- if fact.differs -%}
-                  <strong>{{ factValue(ds, fact) }}</strong> <span class="visually-hidden">(varies in this section)</span>
+                  <strong>{{ factValue(fact) }}</strong><span class="visually-hidden"> (varies across datasets)</span>
                 {%- else -%}
-                  {{ factValue(ds, fact) }}
+                  {{ factValue(fact) }}
                 {%- endif -%}
               </dd></div>
           {%- endfor -%}
         </dl>
-      {% endif %}
+      {% endfor %}
     {% endset %}
     <li>
       {% if linked %}
