@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8"/>
+    <meta name="robots" content="noindex, nofollow"/>
+    <meta name="Content-Type" content="text/html; charset=UTF-8"/>
+    <meta name="author" content="Dynamical Team"/>
+    <meta name="keywords" content="NOAA GFS, NOAA GFS data, NOAA GFS zarr, NOAA GFS forecast, NOAA GFS download, cloud-optimized weather data, analysis-ready, Xarray, Icechunk"/>
+    <title>dynamical.org - NOAA GFS</title>
+    <meta name="description" content="Cloud-optimized NOAA GFS weather data from dynamical.org — free, analysis-ready Icechunk Zarr archives you can open directly with Xarray, no GRIB wrangling or bulk downloads."/>
+    <meta name="license" content="name=BY-NC-SA(4.0), url=https://creativecommons.org/licenses/by-nc-sa/4.0/"/>
+    
+    <meta name="viewport" content="width=device-width,initial-scale=1"/>
+    <link rel="canonical" href="https://dynamical.org/catalog/models/noaa-gfs/"/>
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    <meta property="og:type" content="website"/>
+    <meta property="og:title" content="NOAA GFS — dynamical.org"/>
+    <meta property="og:description" content="1 forecast · 1 analysis"/>
+    <meta property="og:url" content="https://dynamical.org/catalog/models/noaa-gfs/"/>
+    <meta property="og:site_name" content="dynamical.org"/>
+    <meta property="og:image" content="https://dynamical.org/assets/og/catalog-models-noaa-gfs.png"/>
+    <meta property="og:image:alt" content="NOAA GFS — dynamical.org"/>
+    
+    <meta property="og:image:type" content="image/png"/>
+    <meta property="og:image:width" content="1200"/>
+    <meta property="og:image:height" content="630"/>
+    
+    <meta name="twitter:card" content="summary_large_image"/>
+    <meta name="twitter:title" content="NOAA GFS — dynamical.org"/>
+    <meta name="twitter:description" content="1 forecast · 1 analysis"/>
+    <meta name="twitter:image" content="https://dynamical.org/assets/og/catalog-models-noaa-gfs.png"/>
+    <meta name="twitter:image:alt" content="NOAA GFS — dynamical.org"/>
+    <link rel="stylesheet" type="text/css" href="/main.css?v=e2045c89"/>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com"/>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&display=swap" rel="stylesheet"/>
+    <link href="/prism-atom-dark.css?v=dbd4435b" rel="stylesheet"/>
+    <link rel="icon" href="https://assets.dynamical.org/identity/logo/favicon/favicon.svg" type="image/svg+xml"/>
+    <link rel="alternate icon" href="https://assets.dynamical.org/identity/logo/favicon/favicon.ico"/>
+    <link rel="apple-touch-icon" href="https://assets.dynamical.org/identity/logo/favicon/apple-touch-icon.png"/>
+    <link rel="alternate" href="/feed/feed.xml" type="application/atom+xml" title="dynamical.org"/>
+    <link rel="alternate" href="/feed/feed.json" type="application/json" title="dynamical.org"/>
+    
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://dynamical.org/#organization",
+          "name": "dynamical.org",
+          "url": "https://dynamical.org/",
+          "description": "A not-for-profit research lab advancing how we access, understand, and act on data about our world.",
+          "logo": "https://assets.dynamical.org/identity/logo/lockup/lockup-black.svg",
+          "email": "marshall@dynamical.org",
+          "sameAs": [
+            "https://github.com/dynamical-org",
+            "https://www.linkedin.com/company/dynamical-org",
+            "https://youtube.com/@dynamical-org"
+          ]
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://dynamical.org/#website",
+          "url": "https://dynamical.org/",
+          "name": "dynamical.org",
+          "description": "A not-for-profit research lab advancing how we access, understand, and act on data about our world.",
+          "publisher": { "@id": "https://dynamical.org/#organization" }
+        }
+      ]
+    }
+    </script>
+    <!-- Sentry browser error monitoring (Loader Script) -->
+    <script>
+      // Gate the loader injection, not `sentryOnLoad`. After running that handler the loader
+      // does `isInitialized() || Sentry.init()`, so returning early from it without calling
+      // init makes the loader initialize itself with the dashboard's default config — the
+      // opposite of suppressing. Not injecting the script at all is what keeps local dev and
+      // *.pages.dev previews out of the dashboard.
+      if (location.hostname === 'dynamical.org') {
+        window.sentryOnLoad = function () {
+          Sentry.init({
+            environment: 'production',
+            // Ignore the SDK's wrapper for cross-origin errors the browser masks.
+            ignoreErrors: [/^Event `ErrorEvent` captured as exception with message `Script error\.`$/],
+            // Errors only — PostHog covers product analytics, and session replay of real
+            // visitors is more than /privacy/ discloses. Performance and Replay are also
+            // off for this DSN in the dashboard, which is what keeps the loader on the
+            // errors-only bundle; these zeros are what stops a dashboard change from
+            // quietly turning them back on, since the loader merges our options over its
+            // own defaults and adds each integration whenever the matching rate is truthy.
+            tracesSampleRate: 0,
+            replaysSessionSampleRate: 0,
+            replaysOnErrorSampleRate: 0,
+          });
+        };
+        const sentryLoader = document.createElement('script');
+        sentryLoader.src = 'https://js.sentry-cdn.com/22aeb0b766a9bdd85f61d2bb69646da1.min.js';
+        sentryLoader.crossOrigin = 'anonymous';
+        sentryLoader.async = true;
+        document.head.appendChild(sentryLoader);
+      }
+    </script>
+    <!-- PostHog analytics: pageviews and interactions; anonymous visitors get no person profile -->
+    <script>
+      if (location.hostname === 'dynamical.org') {
+        !function(t,e){var o,n,p,r;e.__SV||(window.posthog && window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="Ji Yi init fn mn Hr pn bn cn capture calculateEventProperties Sn register register_once register_for_session unregister unregister_for_session Tn getFeatureFlag getFeatureFlagPayload getFeatureFlagResult getAllFeatureFlags isFeatureEnabled reloadFeatureFlags updateFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSurveysLoaded onSessionId getSurveys getActiveMatchingSurveys renderSurvey displaySurvey cancelPendingSurvey canRenderSurvey canRenderSurveyAsync Mn identify setPersonProperties unsetPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset shutdown setIdentity clearIdentity get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException addExceptionStep captureLog startExceptionAutocapture stopExceptionAutocapture loadToolbar get_property getSessionProperty Cn xn createPersonProfile setInternalOrTestUser In hn Pn opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing get_explicit_consent_status is_capturing clear_opt_in_out_capturing debug Ur Rt getPageViewId captureTraceFeedback captureTraceMetric an".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+        posthog.init('phc_xbHxt83tRzdNzE5kDuz6smaEwkCjN9QSz9SsTfquqDxP', {
+          api_host: 'https://us.i.posthog.com',
+          defaults: '2026-05-30',
+          person_profiles: 'identified_only',
+        });
+      }
+    </script>
+    <script>
+      // Custom events go through this rather than calling posthog directly. Defined
+      // unconditionally — outside the posthog block above and independent of whether a key
+      // is configured — so page scripts can instrument freely without every call site
+      // repeating a guard, and so nothing breaks off production where posthog is undefined.
+      // Analytics must never take down a page.
+      window.track = function (event, properties) {
+        try {
+          if (typeof posthog !== 'undefined') posthog.capture(event, properties);
+        } catch (e) {
+          /* swallow: instrumentation is never worth an exception */
+        }
+      };
+    </script>
+  </head>
+  <body>
+    <nav class="primary-nav" aria-label="Primary">
+      <ul>
+        <li><a href="/" class="nav-lockup"><picture><source srcset="https://assets.dynamical.org/identity/logo/lockup/lockup-white.svg" media="(prefers-color-scheme: dark)"><img src="https://assets.dynamical.org/identity/logo/lockup/lockup-black.svg" alt="dynamical.org" height="30"></picture></a></li>
+        <li><a href="/catalog" aria-current="page">catalog</a></li>
+        <li><a href="/#research">research</a></li>
+        <li><a href="/updates">updates</a></li>
+        <li><a href="/about">about</a></li>
+        <li><a href="/podcast">podcast</a></li>
+        <li><a href="/status/">status</a></li>
+      </ul>
+    </nav>
+    
+<style>
+  .model-datasets {
+    --index-row-padding: 0.85rem;
+  }
+  .model-datasets p strong {
+    text-decoration: underline;
+    color: var(--link-color);
+  }
+  .model-datasets p span {
+    overflow-wrap: anywhere;
+    color: var(--muted-text);
+  }
+  .model-datasets p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 1rem;
+    margin: 0;
+  }
+  .model-datasets dl {
+    margin: 0;
+    font-size: 0.875em;
+    overflow-wrap: anywhere;
+  }
+  .model-datasets p + dl {
+    margin-top: 0.35rem;
+  }
+  .model-datasets dl > div,
+  .model-datasets dd {
+    display: inline;
+  }
+  .model-datasets dl > div:not(:last-of-type)::after {
+    content: " • ";
+  }
+  .model-datasets dd {
+    margin: 0;
+  }
+  .model-datasets svg {
+    margin-inline-end: 0.4em;
+  }
+</style><script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://dynamical.org/" },
+    { "@type": "ListItem", "position": 2, "name": "Catalog", "item": "https://dynamical.org/catalog/" },
+    { "@type": "ListItem", "position": 3, "name": "NOAA GFS", "item": "https://dynamical.org/catalog/models/noaa-gfs/" }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "CollectionPage",
+  "name": "NOAA GFS datasets",
+  "url": "https://dynamical.org/catalog/models/noaa-gfs/",
+  "description": "Cloud-optimized NOAA GFS weather data from dynamical.org — free, analysis-ready Icechunk Zarr archives you can open directly with Xarray, no GRIB wrangling or bulk downloads.",
+  "isPartOf": { "@id": "https://dynamical.org/#website" },
+  "publisher": { "@id": "https://dynamical.org/#organization" },
+  "hasPart": [
+    { "@type": "Dataset", "name": "NOAA GFS forecast", "url": "https://dynamical.org/catalog/noaa-gfs-forecast/" },
+    { "@type": "Dataset", "name": "NOAA GFS analysis, virtual", "url": "https://dynamical.org/catalog/noaa-gfs-analysis-virtual/" }
+  ]
+}
+</script>
+
+<div class="content">
+  <div>
+    <a href="/catalog/">Catalog</a>
+    &gt; NOAA GFS
+  </div>
+
+  <h1 style="margin: 3rem 0 1rem;">NOAA GFS</h1>
+
+  <p>This review example uses one GFS forecast and one GFS analysis. <a href="/catalog/models/noaa-gfs/">View the full NOAA GFS model page</a>.</p>
+
+  <p>The Global Forecast System (GFS) is a National Oceanic and Atmospheric Administration (NOAA) National Centers for Environmental Prediction (NCEP) weather forecast model that generates data for dozens of atmospheric and land-soil variables, including temperatures, winds, precipitation, soil moisture, and atmospheric ozone concentration. The system couples four separate models (atmosphere, ocean model, land/soil model, and sea ice) that work together to depict weather conditions.</p>
+
+
+  <p>
+    dynamical.org publishes NOAA GFS as analysis-ready Icechunk Zarr.
+    Browse the full <a href="/catalog/">catalog</a> or the
+    machine-readable <a href="https://stac.dynamical.org/catalog.json">STAC</a>.
+  </p>
+
+  
+
+  
+
+  
+
+  
+
+  
+    
+      <h2 style="margin-top: 3rem;">Forecasts</h2>
+      <ul class="index-list model-datasets">
+    
+    
+    
+    
+    <li>
+      
+        <a href="/catalog/noaa-gfs-forecast/" aria-labelledby="dataset-noaa-gfs-forecast">
+      <p>
+        <strong id="dataset-noaa-gfs-forecast">NOAA GFS forecast</strong>
+        <span>noaa-gfs-forecast</span>
+      </p>
+      
+        <dl><div><dt class="visually-hidden">Region</dt><dd>Global</dd></div><div><dt class="visually-hidden">Grid spacing</dt><dd>0.25°</dd></div></dl>
+      
+        <dl><div><dt class="visually-hidden">Run cadence</dt><dd>every 6h</dd></div><div><dt class="visually-hidden">Forecast reach</dt><dd>+16d</dd></div><div><dt class="visually-hidden">Forecast steps</dt><dd>1h (0–120h) / 3h (123–384h)</dd></div></dl>
+      
+        <dl><div><dt class="visually-hidden">Archive dates</dt><dd>2021-05-01 – Present</dd></div></dl>
+      
+        <dl><div><dt class="visually-hidden">Variables</dt><dd>25 variables</dd></div></dl>
+      
+        <dl><div><dt class="visually-hidden">Store trait</dt><dd><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.18em" aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/></svg>time-optimized</dd></div></dl>
+      
+    </a>
+      
+    </li>
+  </ul>
+    
+  
+  
+    
+      <h2 style="margin-top: 3rem;">Analyses</h2>
+      <ul class="index-list model-datasets">
+    
+    
+    
+    
+    <li>
+      
+        <a href="/catalog/noaa-gfs-analysis-virtual/" aria-labelledby="dataset-noaa-gfs-analysis-virtual">
+      <p>
+        <strong id="dataset-noaa-gfs-analysis-virtual">NOAA GFS analysis, virtual</strong>
+        <span>noaa-gfs-analysis-virtual</span>
+      </p>
+      
+        <dl><div><dt class="visually-hidden">Region</dt><dd>Global</dd></div><div><dt class="visually-hidden">Grid spacing</dt><dd>0.25°</dd></div></dl>
+      
+        <dl><div><dt class="visually-hidden">Product type</dt><dd>analysis</dd></div><div><dt class="visually-hidden">Analysis cadence</dt><dd>1h</dd></div></dl>
+      
+        <dl><div><dt class="visually-hidden">Archive dates</dt><dd>2021-05-01 – Present</dd></div></dl>
+      
+        <dl><div><dt class="visually-hidden">Variables</dt><dd>272 variables</dd></div></dl>
+      
+        <dl><div><dt class="visually-hidden">Store trait</dt><dd><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.18em" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg>map-optimized</dd></div><div><dt class="visually-hidden">Store trait</dt><dd><svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-0.18em" aria-hidden="true"><path d="M13 16a3 3 0 0 1 2.24 5"/><path d="M18 12h.01"/><path d="M18 21h-8a4 4 0 0 1-4-4 7 7 0 0 1 7-7h.2L9.6 6.4a1 1 0 1 1 2.8-2.8L15.8 7h.2c3.3 0 6 2.7 6 6v1a2 2 0 0 1-2 2h-1a3 3 0 0 0-3 3"/><path d="M20 8.54V4a2 2 0 1 0-4 0v3"/><path d="M7.612 12.524a3 3 0 1 0-1.6 4.3"/></svg>low-latency</dd></div></dl>
+      
+    </a>
+      
+    </li>
+  </ul>
+    
+  
+  
+    
+  
+</div>
+
+
+    <footer role="contentinfo">
+      <div class="footer-grid">
+        <div class="footer-col">
+          <h2>Explore</h2>
+          <ul>
+            <li><a href="/#research">Research</a></li>
+            <li><a href="/updates">Updates</a></li>
+            <li><a href="/catalog">Catalog</a></li>            <li><a href="/podcast">Podcast</a></li>
+            <li><a href="/status/">Status</a></li>
+            <li><a href="/about">About</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h2>Connect</h2>
+          <ul>
+            <li><a href="https://github.com/dynamical-org">GitHub</a></li>
+            <li><a href="https://www.linkedin.com/company/dynamical-org">LinkedIn</a></li>
+            <li><a href="https://youtube.com/@dynamical-org">YouTube</a></li>
+            <li><a href="/feed/feed.xml">Atom</a> · <a href="/feed/feed.json">JSON</a></li>
+            <li><a href="mailto:feedback@dynamical.org">feedback@dynamical.org</a></li>
+          </ul>
+        </div>
+        <div class="footer-col footer-dispatch">
+          <h2>Dispatch</h2>
+          <p>New datasets, validation findings, and lab notes — a few times a month.
+          <form
+            action="https://buttondown.email/api/emails/embed-subscribe/dynamical"
+            method="post"
+            target="popupwindow"
+            onsubmit="window.open('https://buttondown.email/dynamical', 'popupwindow'); window.track('newsletter_subscribed', { placement: 'footer' })"
+            class="footer-subscribe"
+          >
+            <label class="visually-hidden" for="footer-email">Email</label>
+            <input type="email" id="footer-email" name="email" placeholder="marshall@dynamical.org"/>
+            <input type="hidden" value="1" name="embed"/>
+            <input type="submit" value="Subscribe"/>
+          </form>
+          <p class="footer-archive"><a href="/updates">Browse the archive →</a></p>
+        </div>
+      </div>
+      <div class="footer-base">
+        <span><a href="/license/">License</a> · <a href="/privacy/">Privacy</a></span>
+        <span>Built 2026-12-12T17:23:40.778Z</span>
+      </div>
+    </footer>
+
+    <!-- Latest content popup -->
+    
+    
+
+    
+    
+    
+    
+    
+    
+      
+      
+      
+      
+    
+    
+    
+      <div id="latest-popup">
+        <div class="popup-header">
+          <span class="popup-type">📰 Latest update</span>
+          <button id="latest-close" class="popup-close">
+            &times;
+          </button>
+        </div>
+        <a href="/updates/2026-11-24/" class="popup-title">ICON-EU on its native grid, plus RTMA and URMA</a>
+        <div class="popup-date">2026-11-24</div>
+        <script>
+          (function () {
+            const popup = document.getElementById('latest-popup');
+            const latestDate = "2026-11-24T00:00:00.000Z";
+            const seenDate = localStorage.getItem('latestPopupDate');
+            // if we've already seen this or something newer, hide the popup immediately
+            if (seenDate && seenDate >= latestDate) {
+              popup.style.display = 'none';
+              return;
+            }
+            // record that we've seen this date, then hide the popup
+            const dismiss = () => {
+              localStorage.setItem('latestPopupDate', latestDate);
+              popup.style.display = 'none';
+            };
+            document.getElementById('latest-close').addEventListener('click', dismiss);
+            // clicking through to the post also dismisses it (navigation follows)
+            popup.querySelector('.popup-title').addEventListener('click', dismiss);
+          })();
+        </script>
+      </div>
+    
+  </body>
+</html>
