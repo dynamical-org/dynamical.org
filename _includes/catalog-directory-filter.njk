@@ -41,8 +41,11 @@
   .catalog-filter [data-inspection] {
     margin: 0;
   }
-  .catalog-filter [data-inspection] > span:first-of-type {
+  .catalog-filter [data-inspection] > span {
     display: block;
+  }
+  .catalog-filter [data-inspection] > span:last-of-type {
+    color: var(--muted-text);
   }
   .catalog-filter p,
   .catalog-filter small {
@@ -71,12 +74,12 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.4rem;
   }
-  .catalog-filter fieldset:not(:first-of-type) > div {
+  .catalog-filter fieldset:has([data-bounds]) > div {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .catalog-filter button[data-dimension] {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) 1.4rem;
+    grid-template-columns: minmax(0, 1fr) 1.4rem;
     align-items: center;
     gap: 0.4rem;
     min-height: 3.15rem;
@@ -88,8 +91,12 @@
     font-size: 1.2rem;
     line-height: 1.25;
   }
-  .catalog-filter button[data-dimension] > span:not([aria-hidden]) {
-    grid-column: 2;
+  .catalog-filter button[data-dimension="coverage"] {
+    grid-template-columns: auto minmax(0, 1fr) 1.4rem;
+  }
+  .catalog-filter button:disabled {
+    color: var(--muted-text);
+    cursor: default;
   }
   .catalog-filter button[data-dimension][aria-pressed="true"] {
     border-color: currentColor;
@@ -100,7 +107,7 @@
     background: var(--surface-muted);
   }
   .catalog-filter [data-state] {
-    grid-area: 1 / 3;
+    grid-area: 1 / -2;
     position: relative;
     width: 1.4rem;
     height: 1rem;
@@ -142,17 +149,25 @@
     stroke: var(--popup-border);
     stroke-width: 2;
   }
-  .catalog-filter button[data-dimension="reach"] {
+  .catalog-filter button:has([data-bounds]) {
     row-gap: 0.25rem;
   }
-  .catalog-filter button[data-dimension="reach"] > span:not([aria-hidden]) {
-    grid-area: 1 / 1 / 2 / 3;
+  .catalog-filter button:has([data-bounds]) > span:not([aria-hidden]) {
+    grid-area: 1 / 1 / 2 / -1;
+    align-self: start;
+    overflow-wrap: anywhere;
   }
-  .catalog-filter button[value="analysis"] {
-    grid-column: 1 / -1;
+  .catalog-filter button:has([data-bounds]) > [data-state] {
+    grid-row: 2;
+  }
+  .catalog-filter [data-bounds] {
+    grid-area: 3 / 1 / 4 / -1;
+    color: var(--muted-text);
+    font-size: 1.1rem;
+    align-self: start;
   }
   .catalog-filter button[data-dimension="reach"] > span[style] {
-    grid-area: 2 / 1 / 3 / 4;
+    grid-area: 2 / 1;
     height: 0.45rem;
     background: var(--surface-muted);
   }
@@ -165,10 +180,14 @@
     background: currentColor;
   }
   .catalog-filter button[data-dimension="grid"] > span[style] {
+    grid-area: 2 / 1;
     width: var(--spacing);
     height: 0.95rem;
     border-inline: 1px solid currentColor;
     background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat;
+  }
+  .catalog-filter [data-exact-filters] button {
+    margin: 0.2rem;
   }
   @media (max-width: 680px) {
     .catalog-filter {
@@ -186,9 +205,12 @@
 </style>
 
 {% macro option(dimension, item) %}
-  <button type="button" data-dimension="{{ dimension }}" value="{{ item.value | escape }}" aria-pressed="false">
-    {{ caller() }}
+  {% set boundsId = 'catalog-' + dimension + '-' + item.value + '-bounds' %}
+  <button type="button" data-dimension="{{ dimension }}" value="{{ item.value | escape }}" aria-pressed="false"
+    {% if item.bounds %}aria-label="{{ item.label }}" aria-describedby="{{ boundsId }}"{% endif %}>
+    {% if caller %}{{ caller() }}{% endif %}
     <span>{{ item.label | escape }}</span>
+    {% if item.bounds %}<small id="{{ boundsId }}" data-bounds>{{ item.bounds | escape }}</small>{% endif %}
     <span aria-hidden="true" data-state></span>
   </button>
 {% endmacro %}
@@ -202,18 +224,36 @@
     <p role="status" data-inspection>
       <strong>Model options</strong>
       <span>Hover, focus or inspect a model.</span>
-      <span class="visually-hidden"></span>
+      <span></span>
     </p>
     <button type="button" data-unpin hidden>Unpin</button>
   </div>
   <div data-filter-options>
+    {% set index = catalog.directory.index %}
     <p>Pick any options within a group. One dataset must match across groups.</p>
+
+    <fieldset>
+      <legend>Data kind</legend>
+      <div>
+        {{ option("kind", { value: "forecast", label: "Forecasts" }) }}
+        {{ option("kind", { value: "analysis", label: "Analyses" }) }}
+      </div>
+    </fieldset>
+    <p data-analysis-only hidden>Reach and forecast type apply to forecasts.</p>
+    <fieldset data-forecast-only>
+      <legend>Forecast type</legend>
+      <small>Ensemble includes member forecasts and ensemble statistics.</small>
+      <div>
+        {{ option("forecast-type", { value: "ensemble", label: "Ensemble" }) }}
+        {{ option("forecast-type", { value: "single", label: "Single" }) }}
+      </div>
+    </fieldset>
 
     <fieldset>
       <legend>Spatial domain</legend>
       <small>Approximate bounds</small>
       <div>
-        {% for item in catalog.directory.coverage %}
+        {% for item in index.coverage %}
           {% call option("coverage", item) %}
             {% if item.boxes.length %}
               <svg viewBox="-1 -1 182 92" aria-hidden="true">
@@ -229,15 +269,13 @@
       </div>
     </fieldset>
 
-    <fieldset>
+    <fieldset data-forecast-only>
       <legend>Forecast reach</legend>
-      <small>Exact maximum lead{% if catalog.directory.hasConditionalGrid %} · spacing at that lead{% endif %}</small>
+      <small>Maximum lead{% if index.hasConditionalGrid %} · spacing at that lead{% endif %}</small>
       <div>
-        {% for item in catalog.directory.reach %}
+        {% for item in index.reach %}
           {% call option("reach", item) %}
-            {% if item.percent != null %}
-              <span aria-hidden="true" style="--reach: {{ item.percent }}%;"></span>
-            {% endif %}
+            <span aria-hidden="true" style="--reach: {{ item.percent }}%;"></span>
           {% endcall %}
         {% endfor %}
       </div>
@@ -245,9 +283,9 @@
 
     <fieldset>
       <legend>Native grid spacing</legend>
-      <small>Compare marks within each unit</small>
+      <small>Use the dataset’s native unit. Degree and km bands are approximate equivalents.</small>
       <div>
-        {% for item in catalog.directory.grid %}
+        {% for item in index.grid %}
           {% call option("grid", item) %}
             <span aria-hidden="true" style="--spacing: {{ item.gap }}px;"></span>
           {% endcall %}
@@ -255,8 +293,13 @@
       </div>
     </fieldset>
 
-    {% if catalog.directory.notes.length %}
-      <p><small>Other metadata · {{ catalog.directory.notes | join(" · ") | escape }}</small></p>
+    <fieldset data-exact-filters hidden>
+      <legend>Exact filters from this link</legend>
+      <div></div>
+    </fieldset>
+
+    {% if index.notes.length %}
+      <p><small>Other metadata · {{ index.notes | join(" · ") | escape }}</small></p>
     {% endif %}
 
     <svg aria-hidden="true" style="position: absolute; width: 0; height: 0;">

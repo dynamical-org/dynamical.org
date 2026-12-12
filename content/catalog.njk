@@ -87,7 +87,7 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
       {% for model in catalog.models %}
         {% set live = model.datasets | rejectWhere("status", "deprecated") %}
         {% if live.length %}
-          <li data-datasets="{{ catalog.directory.byModel[model.id] | dump | escape }}" id="{{ model.id | slugify }}">
+          <li data-datasets="{{ catalog.directory.index.byModel[model.id] | dump | escape }}" id="{{ model.id | slugify }}">
             <a href="/catalog/models/{{ model.id | slugify }}/">
               <strong>{{ model.name }}</strong>
               {% if model.datasetGroups.forecast.length and model.datasetGroups.analysis.length %}
