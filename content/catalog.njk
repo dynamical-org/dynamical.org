@@ -23,6 +23,54 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
     max-width: 80ch;
     color: var(--muted-text);
   }
+  .catalog-browser[data-ready] {
+    display: grid;
+    grid-template-columns: minmax(30rem, 34rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 2rem;
+  }
+  .catalog-browser[data-ready] > .index-list > li:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0.8rem;
+  }
+  .catalog-browser[data-ready] > .index-list > li:nth-last-child(1 of :not([hidden])) {
+    border-bottom: 0;
+  }
+  .catalog-browser > .index-list:not(:has(> :not([hidden]))) {
+    display: none;
+  }
+  .catalog-browser button {
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .catalog-browser button:focus-visible,
+  .catalog-filter summary:focus-visible {
+    outline: 2px solid var(--link-color);
+    outline-offset: 2px;
+  }
+  .catalog-browser button:not([data-dimension]) {
+    padding: 0.25rem 0.55rem;
+    font-size: 0.9em;
+    border: 1px solid var(--border-muted-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-color);
+  }
+  .catalog-browser button[data-inspect][aria-pressed="true"] {
+    background: var(--text-color);
+    color: var(--bg-color);
+  }
+  @media (max-width: 680px) {
+    .catalog-browser[data-ready] {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.8rem;
+    }
+    .catalog-browser[data-ready] > .index-list > li {
+      scroll-margin-top: 5rem;
+    }
+  }
 </style>
 
 <div class="content catalog-directory">
@@ -33,22 +81,28 @@ keywords: "cloud-optimized weather data, weather data catalog, analysis-ready we
     </div>
   </div>
 
-  <ul class="index-list">
-    {% for model in catalog.models %}
-      {% set live = model.datasets | rejectWhere("status", "deprecated") %}
-      {% if live.length %}
-        <li id="{{ model.id | slugify }}">
-          <a href="/catalog/models/{{ model.id | slugify }}/">
-            <strong>{{ model.name }}</strong>
-            {% if model.datasetGroups.forecast.length and model.datasetGroups.analysis.length %}
-              <small>{{ model.facts | join(" · ") }}</small>
-            {% endif %}
-            {% if model.directorySummary %}<p>{{ model.directorySummary }}</p>{% endif %}
-          </a>
-        </li>
-      {% endif %}
-    {% endfor %}
-  </ul>
+  <div class="catalog-browser">
+    {% include "catalog-directory-filter.njk" %}
+    <ul class="index-list">
+      {% for model in catalog.models %}
+        {% set live = model.datasets | rejectWhere("status", "deprecated") %}
+        {% if live.length %}
+          <li data-datasets="{{ catalog.directory.index.byModel[model.id] | dump | escape }}" id="{{ model.id | slugify }}">
+            <a href="/catalog/models/{{ model.id | slugify }}/">
+              <strong>{{ model.name }}</strong>
+              {% if model.datasetGroups.forecast.length and model.datasetGroups.analysis.length %}
+                <small>{{ model.facts | join(" · ") }}</small>
+              {% endif %}
+              {% if model.directorySummary %}<p>{{ model.directorySummary }}</p>{% endif %}
+            </a>
+            <button type="button" data-inspect hidden aria-label="Inspect {{ model.name | escape }}" aria-pressed="false">Inspect</button>
+          </li>
+        {% endif %}
+      {% endfor %}
+    </ul>
+    <p data-no-matches hidden>No models match these filters.</p>
+  </div>
+  <script type="module" src="/catalog-directory.js?v={{ "public/catalog-directory.js" | fileHash }}"></script>
 
   <section aria-labelledby="experimental">
     <h2 id="experimental">Experimental</h2>

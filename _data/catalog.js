@@ -3,6 +3,8 @@ const fs = require("fs");
 const path = require("path");
 
 const { datasetFacts, modelDatasetGroups, modelFacts } = require("../lib/catalog-format.js");
+const { catalogDirectory } = require("../lib/catalog-directory.js");
+const { modelOptions } = require("../lib/model-options.js");
 const { modelPictograms } = require("../lib/model-pictograms.js");
 
 // On Cloudflare Pages, preview deployments (every branch except the production
@@ -38,6 +40,7 @@ const IFS_ENS_SUBS_CADENCES = new Map([
   ["ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree", "daily"],
   ["ecmwf-ifs-ens-forecast-46-day-6-hourly-1-5-degree", "6-hourly"],
 ]);
+const MODEL_OPTION_TRIAL = new Set(["noaa-gfs", "noaa-gefs", "noaa-hrrr", "nasa-imerg"]);
 
 // Directory excerpts when the STAC model description needs condensing or
 // context from the collections. Model and dataset pages render the full prose.
@@ -134,10 +137,17 @@ module.exports = async function () {
   const forecasts = liveEntries.filter((e) => e.forecast_domain);
   const analyses = liveEntries.filter((e) => !e.forecast_domain);
 
+  const models = Object.values(modelGroups);
+  const directory = catalogDirectory(models);
+  for (const model of models) {
+    if (MODEL_OPTION_TRIAL.has(model.id)) model.optionComparison = modelOptions(model, directory);
+  }
+
   return {
     entries,
-    models: Object.values(modelGroups),
-    awsRegistryModels: Object.values(modelGroups).filter((model) => model.onS3),
+    models,
+    directory,
+    awsRegistryModels: models.filter((model) => model.onS3),
     forecasts,
     analyses,
   };

@@ -1,0 +1,313 @@
+<style>
+  .catalog-filter {
+    position: sticky;
+    top: 1rem;
+    z-index: 1;
+    border: 1px solid var(--popup-border);
+    border-radius: var(--radius-md);
+    background: var(--bg-color);
+  }
+  .catalog-filter summary {
+    padding: 0.8rem 1rem;
+    cursor: pointer;
+  }
+  .catalog-filter summary span {
+    float: right;
+    color: var(--muted-text);
+  }
+  .catalog-filter [data-filter-options] {
+    max-height: calc(100dvh - 16rem);
+    padding: 0 1rem;
+    overflow-y: auto;
+    scroll-padding-block: 0.5rem;
+  }
+  .catalog-filter > div:first-of-type,
+  .catalog-filter > div:last-of-type {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.65rem 1rem;
+  }
+  .catalog-filter > div:first-of-type {
+    border-block: 1px solid var(--popup-border);
+  }
+  .catalog-filter > div:last-of-type {
+    border-top: 1px solid var(--popup-border);
+  }
+  .catalog-filter [data-clear] {
+    white-space: nowrap;
+  }
+  .catalog-filter [data-inspection] {
+    margin: 0;
+  }
+  .catalog-filter [data-inspection] > span {
+    display: block;
+  }
+  .catalog-filter [data-inspection] > span:last-of-type {
+    color: var(--muted-text);
+  }
+  .catalog-filter p,
+  .catalog-filter small {
+    font-size: 1.2rem;
+  }
+  .catalog-filter p {
+    margin: 0.8rem 0;
+  }
+  .catalog-filter fieldset {
+    min-width: 0;
+    margin: 0 0 1rem;
+    padding: 0;
+    border: 0;
+  }
+  .catalog-filter legend {
+    padding: 0;
+    font-weight: 700;
+  }
+  .catalog-filter fieldset > small {
+    display: block;
+    margin-bottom: 0.35rem;
+    color: var(--muted-text);
+  }
+  .catalog-filter fieldset > div {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+  .catalog-filter fieldset:has([data-bounds]) > div {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .catalog-filter button[data-dimension] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 1.4rem;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 3.15rem;
+    border: 1px solid var(--popup-border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-color);
+    padding: 0.3rem 0.4rem;
+    text-align: start;
+    font-size: 1.2rem;
+    line-height: 1.25;
+  }
+  .catalog-filter button[data-dimension="coverage"] {
+    grid-template-columns: auto minmax(0, 1fr) 1.4rem;
+  }
+  .catalog-filter button:disabled {
+    color: var(--muted-text);
+    cursor: default;
+  }
+  .catalog-filter button[data-dimension][aria-pressed="true"] {
+    border-color: currentColor;
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+  .catalog-filter button[data-offered] {
+    font-weight: 700;
+    background: var(--surface-muted);
+  }
+  .catalog-filter [data-state] {
+    grid-area: 1 / -2;
+    position: relative;
+    width: 1.4rem;
+    height: 1rem;
+  }
+  .catalog-filter [data-offered] > [data-state]::before {
+    content: "";
+    position: absolute;
+    inset: 0.2rem 0.4rem;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .catalog-filter [aria-pressed="true"] > [data-state]::after {
+    content: "";
+    position: absolute;
+    inset: 0 0.2rem 0.2rem 0.75rem;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+  }
+  .catalog-filter [data-offered][aria-pressed="true"] > [data-state]::before {
+    inset: 0.2rem 0.85rem 0.2rem 0;
+  }
+  .catalog-filter svg {
+    width: 4.4rem;
+    height: 2.2rem;
+  }
+  .catalog-filter svg use {
+    fill: currentColor;
+    fill-opacity: 0.2;
+  }
+  .catalog-filter svg rect {
+    fill: none;
+    stroke: currentColor;
+  }
+  .catalog-filter svg rect:not(:first-child) {
+    stroke-width: 4;
+  }
+  .catalog-filter svg rect:first-child {
+    stroke: var(--popup-border);
+    stroke-width: 2;
+  }
+  .catalog-filter button:has([data-bounds]) {
+    row-gap: 0.25rem;
+  }
+  .catalog-filter button:has([data-bounds]) > span:not([aria-hidden]) {
+    grid-area: 1 / 1 / 2 / -1;
+    align-self: start;
+    overflow-wrap: anywhere;
+  }
+  .catalog-filter button:has([data-bounds]) > [data-state] {
+    grid-row: 2;
+  }
+  .catalog-filter [data-bounds] {
+    grid-area: 3 / 1 / 4 / -1;
+    color: var(--muted-text);
+    font-size: 1.1rem;
+    align-self: start;
+  }
+  .catalog-filter button[data-dimension="reach"] > span[style] {
+    grid-area: 2 / 1;
+    height: 0.45rem;
+    background: var(--surface-muted);
+  }
+  .catalog-filter button[data-dimension="reach"] > span[style]::before {
+    content: "";
+    display: block;
+    width: var(--reach);
+    min-width: 1px;
+    height: 100%;
+    background: currentColor;
+  }
+  .catalog-filter button[data-dimension="grid"] > span[style] {
+    grid-area: 2 / 1;
+    width: var(--spacing);
+    height: 0.95rem;
+    border-inline: 1px solid currentColor;
+    background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat;
+  }
+  .catalog-filter [data-exact-filters] button {
+    margin: 0.2rem;
+  }
+  @media (max-width: 680px) {
+    .catalog-filter {
+      top: 0;
+    }
+    .catalog-filter [data-filter-options] {
+      max-height: max(12rem, calc(53dvh - 13rem));
+    }
+  }
+  @media (max-width: 680px) and (max-height: 720px) {
+    .catalog-filter:has([data-unpin]:not([hidden])) [data-filter-options] {
+      max-height: 8rem;
+    }
+  }
+</style>
+
+{% macro option(dimension, item) %}
+  {% set boundsId = 'catalog-' + dimension + '-' + item.value + '-bounds' %}
+  <button type="button" data-dimension="{{ dimension }}" value="{{ item.value | escape }}" aria-pressed="false"
+    {% if item.bounds %}aria-label="{{ item.label }}" aria-describedby="{{ boundsId }}"{% endif %}>
+    {% if caller %}{{ caller() }}{% endif %}
+    <span>{{ item.label | escape }}</span>
+    {% if item.bounds %}<small id="{{ boundsId }}" data-bounds>{{ item.bounds | escape }}</small>{% endif %}
+    <span aria-hidden="true" data-state></span>
+  </button>
+{% endmacro %}
+
+<details class="catalog-filter" hidden open>
+  <summary>
+    <strong>Filter models</strong>
+    <span role="status" data-model-count></span>
+  </summary>
+  <div>
+    <p role="status" data-inspection>
+      <strong>Model options</strong>
+      <span>Hover, focus or inspect a model.</span>
+      <span></span>
+    </p>
+    <button type="button" data-unpin hidden>Unpin</button>
+  </div>
+  <div data-filter-options>
+    {% set index = catalog.directory.index %}
+    <p>Pick any options within a group. One dataset must match across groups.</p>
+
+    <fieldset>
+      <legend>Data kind</legend>
+      <div>
+        {{ option("kind", { value: "forecast", label: "Forecasts" }) }}
+        {{ option("kind", { value: "analysis", label: "Analyses" }) }}
+      </div>
+    </fieldset>
+    <p data-analysis-only hidden>Reach and forecast type apply to forecasts.</p>
+    <fieldset data-forecast-only>
+      <legend>Forecast type</legend>
+      <small>Ensemble includes member forecasts and ensemble statistics.</small>
+      <div>
+        {{ option("forecast-type", { value: "ensemble", label: "Ensemble" }) }}
+        {{ option("forecast-type", { value: "single", label: "Single" }) }}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Spatial domain</legend>
+      <small>Approximate bounds</small>
+      <div>
+        {% for item in index.coverage %}
+          {% call option("coverage", item) %}
+            {% if item.boxes.length %}
+              <svg viewBox="-1 -1 182 92" aria-hidden="true">
+                <rect width="180" height="90"/>
+                <use href="#catalog-filter-land"/>
+                {% for box in item.boxes %}
+                  <rect x="{{ box.x }}" y="{{ box.y }}" width="{{ box.width }}" height="{{ box.height }}"/>
+                {% endfor %}
+              </svg>
+            {% endif %}
+          {% endcall %}
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset data-forecast-only>
+      <legend>Forecast reach</legend>
+      <small>Maximum lead{% if index.hasConditionalGrid %} · spacing at that lead{% endif %}</small>
+      <div>
+        {% for item in index.reach %}
+          {% call option("reach", item) %}
+            <span aria-hidden="true" style="--reach: {{ item.percent }}%;"></span>
+          {% endcall %}
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Resolution</legend>
+      <small>Use the dataset’s native unit. Degree and km bands are approximate equivalents.</small>
+      <div>
+        {% for item in index.grid %}
+          {% call option("grid", item) %}
+            <span aria-hidden="true" style="--spacing: {{ item.gap }}px;"></span>
+          {% endcall %}
+        {% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset data-exact-filters hidden>
+      <legend>Exact filters from this link</legend>
+      <div></div>
+    </fieldset>
+
+    {% if index.notes.length %}
+      <p><small>Other metadata · {{ index.notes | join(" · ") | escape }}</small></p>
+    {% endif %}
+
+    <svg aria-hidden="true" style="position: absolute; width: 0; height: 0;">
+      <defs><g id="catalog-filter-land">{% include "model-world-land.njk" %}</g></defs>
+    </svg>
+  </div>
+  <div>
+    <small><span aria-hidden="true">●</span> Model option <span aria-hidden="true">✓</span> Filter</small>
+    <button type="button" data-clear>Clear filters</button>
+  </div>
+</details>

@@ -1,0 +1,69 @@
+{% macro mark(axis, option) %}
+  {% if axis == "coverage" and option.boxes.length %}
+    <svg viewBox="-1 -1 182 92" aria-hidden="true">
+      <rect width="180" height="90"/>
+      <use href="#model-option-land"/>
+      {% for box in option.boxes %}
+        <rect x="{{ box.x }}" y="{{ box.y }}" width="{{ box.width }}" height="{{ box.height }}"/>
+      {% endfor %}
+    </svg>
+  {% elif axis == "reach" and option.percent != null %}
+    <span data-lead-bar aria-hidden="true"><span style="width: {{ option.percent }}%;"></span></span>
+  {% elif axis == "grid" %}
+    <span data-grid-mark aria-hidden="true" style="width: {{ option.gap }}px;"></span>
+  {% endif %}
+  <span data-option-label>{{ option.label | escape }}</span>
+{% endmacro %}
+
+{% macro rowPictograms(comparison, dataset) %}
+  <dl data-row-marks hidden>
+    {% for axis in comparison.axes %}
+      {% if dataset[axis.key].length %}
+        <div>
+          <dt>{{ axis.label }}</dt>
+          <dd>
+            {% for option in dataset[axis.key] %}
+              <span data-mark="{{ axis.key }}" data-value="{{ option.value | escape }}"{% if option.range %} data-range="{{ option.range }}"{% endif %}>
+                {{ mark(axis.key, option) }}
+                {% if option.range %}<small>{{ option.range }}</small>{% endif %}
+              </span>
+            {% endfor %}
+          </dd>
+        </div>
+      {% endif %}
+    {% endfor %}
+  </dl>
+{% endmacro %}
+
+{% macro minimap(comparison) %}
+  <aside data-minimap aria-labelledby="dataset-options-title" hidden>
+    <div>
+      <h2 id="dataset-options-title" tabindex="-1">Dataset options</h2>
+      <button type="button" data-clear-pin hidden>Clear pin</button>
+    </div>
+    {% for axis in comparison.axes %}
+      {% if axis.options.length %}
+        <div role="group" aria-label="{{ axis.label }}">
+          <span aria-hidden="true">{{ axis.shortLabel }}</span>
+          <div>
+            {% for option in axis.options %}
+              <button type="button" data-mark="{{ axis.key }}" value="{{ option.value | escape }}" aria-pressed="false">
+                {{ mark(axis.key, option) }}
+                <span data-option-state aria-hidden="true"></span>
+              </button>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
+    {% endfor %}
+    <p role="status">
+      <span>Inspect a dataset or choose an option.</span>
+      <span class="visually-hidden"></span>
+    </p>
+    <p data-inspection-detail hidden></p>
+    <details data-matching-datasets hidden>
+      <summary>Matching datasets</summary>
+      <ul></ul>
+    </details>
+  </aside>
+{% endmacro %}
