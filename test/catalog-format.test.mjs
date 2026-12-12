@@ -180,7 +180,27 @@ test("directory distinguishes missing metadata from a complete forecast or analy
 const fact = (row, label) => row.facts.flat().find((item) => item.label === label);
 const lineLabels = (row) => row.facts.map((line) => line.map(({ label }) => label));
 
-test("model comparisons flag cross-section differences and ignore region casing, whitespace and equivalent units", () => {
+test("singleton forecasts and analyses stay plain when their dates, grids and traits differ", () => {
+  const groups = modelDatasetGroups([
+    {
+      forecast_domain: "0–2 days",
+      spatial_resolution: "3 km",
+      temporal_interval: ["2018-01-01", null],
+      access_tags: [{ label: "map-optimized" }],
+    },
+    {
+      dimensions: [{ name: "time" }],
+      spatial_resolution: "0.03 degrees",
+      temporal_interval: ["2019-01-01", null],
+      access_tags: [{ label: "low-latency" }],
+    },
+  ]);
+
+  assert.deepEqual(Object.values(groups).flat().flatMap(({ facts }) =>
+    facts.flat().filter(({ differs }) => differs).map(({ label }) => label)), []);
+});
+
+test("within-group comparisons ignore equivalent units, aliases, missing values and deprecated products", () => {
   const common = {
     spatial_domain: "Continental United States",
     spatial_resolution: "3.0 km",
@@ -188,7 +208,7 @@ test("model comparisons flag cross-section differences and ignore region casing,
     "cube:variables": { "surface/rain": { type: "data" } },
     access_tags: [{ label: "map-optimized" }],
   };
-  const { forecast: [archive, equivalent, sparse], analysis: [historical] } = modelDatasetGroups([
+  const { forecast: [archive, equivalent, sparse], analysis: [historical, current] } = modelDatasetGroups([
     { ...common, forecast_domain: "0–2 days", forecast_resolution: "Hourly", time_resolution: "Forecasts initialized every hour" },
     { ...common, spatial_domain: "  conus  ", spatial_resolution: "3 km", forecast_domain: "0–48 hours", forecast_resolution: "60 minutes", time_resolution: "Forecasts initialized every 60 minutes" },
     { dimensions: [{ name: "lead_time" }], spatial_domain: "CONUS", "cube:variables": common["cube:variables"] },
@@ -200,17 +220,24 @@ test("model comparisons flag cross-section differences and ignore region casing,
       access_tags: [{ label: "map-optimized" }, { label: "low-latency" }],
       time_resolution: "15 minutes",
     },
-    { ...common, status: "deprecated", spatial_domain: "Europe" },
+    { ...common, dimensions: [{ name: "time" }], spatial_resolution: "0.03 degrees", time_resolution: "Hourly" },
+    { ...common, status: "deprecated", forecast_domain: "0–4 days", spatial_domain: "Europe" },
   ]);
 
-  for (const row of [archive, equivalent, historical]) {
+  for (const row of [archive, equivalent, historical, current]) {
     assert.equal(fact(row, "Region").differs, false);
-    assert.equal(fact(row, "Grid spacing").differs, true);
-    assert.equal(fact(row, "Archive dates").differs, true);
+    assert.equal(fact(row, "Grid spacing").differs, false);
     assert.equal(fact(row, "Variables").differs, false);
     assert.equal(row.facts.flat().find(({ value }) => value === "map-optimized").differs, false);
   }
-  assert.equal(fact(historical, "Product type").differs, true);
+  for (const row of [archive, equivalent]) {
+    assert.equal(fact(row, "Archive dates").differs, false);
+  }
+  for (const row of [historical, current]) {
+    assert.equal(fact(row, "Archive dates").differs, true);
+    assert.equal(fact(row, "Analysis cadence").differs, true);
+    assert.equal(fact(row, "Product type").differs, false);
+  }
   assert.equal(historical.facts.flat().find(({ value }) => value === "low-latency").differs, true);
   assert.equal(fact(archive, "Forecast steps").differs, false);
   assert.equal(fact(archive, "Run cadence").differs, false);
@@ -231,6 +258,20 @@ test("model comparisons flag cross-section differences and ignore region casing,
     ["Store trait", "Store trait"],
   ]);
   assert.deepEqual(lineLabels(sparse), [["Region"], ["Variables"]]);
+});
+
+test("fallback datasets mark their own differing facts without borrowing values from forecasts", () => {
+  const { forecast: [forecast], other: [global, regional] } = modelDatasetGroups([
+    { forecast_domain: "0–2 days", spatial_domain: "Global", spatial_resolution: "1 degree" },
+    { spatial_domain: "Global", spatial_resolution: "3 km" },
+    { spatial_domain: "Europe", spatial_resolution: "3 km" },
+  ]);
+
+  assert.equal(fact(forecast, "Region").differs, false);
+  for (const row of [global, regional]) {
+    assert.equal(fact(row, "Region").differs, true);
+    assert.equal(fact(row, "Grid spacing").differs, false);
+  }
 });
 
 test("model rows use the numeric maximum and retain lead-dependent and run qualifiers", () => {

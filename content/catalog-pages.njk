@@ -109,12 +109,6 @@ eleventyComputed:
 
   /* Variables — dense table. Dimensions are stated once above (they're
      identical across a group's variables) rather than repeated per row. */
-  .var-note,
-  .var-dims-note {
-    margin: 0 0 0.75rem;
-    color: var(--muted-text);
-    font-size: 1.25rem;
-  }
   table.var-table {
     border-collapse: collapse;
     width: 100%;
@@ -340,9 +334,9 @@ eleventyComputed:
 {% macro variableTable(variables, groupName) %}
   {%- set commonDims = variables[0].dimension_names | join(' × ') -%}
   {% if groupName %}
-    <p class="var-note">These variables live in the <code>{{ groupName }}</code> Zarr group (e.g. pass <code>group="{{ groupName }}"</code> to <code>dynamical_catalog.open()</code> or <code>xr.open_zarr()</code>).</p>
+    <p class="detail-note">These variables live in the <code>{{ groupName }}</code> Zarr group (e.g. pass <code>group="{{ groupName }}"</code> to <code>dynamical_catalog.open()</code> or <code>xr.open_zarr()</code>).</p>
   {% endif %}
-  <p class="var-dims-note">Dimensions: <code>{{ commonDims }}</code></p>
+  <p class="detail-note">Dimensions: <code>{{ commonDims }}</code></p>
   <div class="table-container">
     <table class="var-table">
       <tr>
@@ -563,7 +557,7 @@ eleventyComputed:
     </table>
   </div>
   <h2>Variables</h2>
-  <p class="var-note">Access a variable by its name (the bold identifier, e.g. <code>ds["{{ entry.variables[0].name }}"]</code>).</p>
+  <p class="detail-note">Access a variable by its name (the bold identifier, e.g. <code>ds["{{ entry.variables[0].name }}"]</code>).</p>
   {{ variableTable(entry.variables) }}
   {% for group in entry.variableGroups %}
     <details class="variable-group">

@@ -80,7 +80,8 @@ const ANALYSIS_LINES = [
   ["Variables"],
   ["Store trait"],
 ];
-const DIFFERENCE = "(varies across datasets)";
+const DIFFERENCE = "(varies within this group)";
+const LEGEND = "Bold values differ between datasets.";
 const CADENCE = /^(?:every )?\d+(?:\.\d+)?[dhms]\b/;
 const GRID_SPACING = /^(?:\d+(?:\.\d+)?\s*(?:°|km)|\d+\s*[×x]\s*\d+\s*cells)/;
 const REACH = /^\+\d+(?:\.\d+)?[dhms]\b/;
@@ -103,7 +104,7 @@ function definition(scope, label) {
 }
 
 function visibleValue(text) {
-  return text.replace(DIFFERENCE, "").trim();
+  return text.replace(/\s+\(varies [^)]+\)\s*$/, "").trim();
 }
 
 async function expectArchiveAssociation(row, request) {
@@ -127,9 +128,10 @@ async function expectArchiveAssociation(row, request) {
   return dataset.variableMeasured;
 }
 
-async function expectComparisonEmphasis(row, label) {
+async function expectGroupEmphasis(row, label) {
   const cell = definition(row, label);
-  const values = (await definition(row.page().locator("body"), label).allTextContents())
+  const group = row.locator("xpath=ancestor::ul[1]");
+  const values = (await definition(group, label).allTextContents())
     .map((text) => visibleValue(text).toLowerCase().replace(/\s+/g, " "))
     .filter((text) => !text.includes("unknown"));
   const differs = new Set(values).size > 1;
@@ -153,7 +155,7 @@ async function expectRowFits(row) {
   }), "dataset row and page fit the viewport").toBe(true);
 }
 
-test("GEFS rows stack comparable facts and announce archive differences across sections", async ({ page, request }) => {
+test("GEFS announces archive differences within each section and keeps the analysis label plain", async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(MODEL);
   const row = page.locator(`a[href="${DATASET}"]`);
@@ -163,20 +165,55 @@ test("GEFS rows stack comparable facts and announce archive differences across s
   await expect(definition(row, "Forecast reach")).toHaveText(REACH);
   await expect(definition(row, "Forecast steps")).toHaveText(CADENCE);
   await expectArchiveAssociation(row, request);
-  await expectComparisonEmphasis(row, "Archive dates");
-  await expectComparisonEmphasis(row, "Region");
+  await expectGroupEmphasis(row, "Archive dates");
+  await expectGroupEmphasis(row, "Forecast reach");
+  await expectGroupEmphasis(row, "Region");
   expect(await row.ariaSnapshot()).toContain("term: Grid spacing");
 
   const analysis = page.locator('a[href="/catalog/noaa-gefs-analysis/"]');
   await expectStackedLines(analysis, ANALYSIS_LINES);
-  await expect(definition(analysis, "Product type").locator("strong")).toHaveText("analysis");
+  await expect(definition(analysis, "Product type")).toHaveText("analysis");
+  await expectGroupEmphasis(analysis, "Product type");
   await expect(definition(analysis, "Analysis cadence")).toHaveText(CADENCE);
   await expectArchiveAssociation(analysis, request);
-  await expectComparisonEmphasis(analysis, "Archive dates");
+  await expectGroupEmphasis(analysis, "Archive dates");
+
+  const values = page.getByRole("definition");
+  await expect(values.locator("strong").first()).toBeVisible();
+  for (const value of await values.all()) {
+    const announced = (await value.ariaSnapshot()).includes(DIFFERENCE);
+    expect(announced).toBe(await value.locator("strong").count() === 1);
+  }
 
   for (const width of [1280, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expectRowFits(row);
+  }
+});
+
+test("the comparison legend appears only with differing facts and matches the dataset detail note", async ({ page }) => {
+  await page.goto("/catalog/models/noaa-mrms/");
+  await expect(page.getByRole("heading", { name: "Analyses", exact: true })).toBeVisible();
+  await expect(page.getByText(/^Bold values\b/)).toHaveCount(0);
+  await expect(page.getByRole("definition").locator("strong")).toHaveCount(0);
+
+  const noteStyle = (element) => {
+    const { color, fontSize, fontWeight, lineHeight, marginTop, marginBottom } = getComputedStyle(element);
+    return { color, fontSize, fontWeight, lineHeight, marginTop, marginBottom };
+  };
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto(DATASET);
+    const note = page.getByText(/^Access a variable by its name/);
+    await expect(note).toBeVisible();
+    const expectedStyle = await note.evaluate(noteStyle);
+
+    await page.goto(MODEL);
+    const legend = page.getByText(LEGEND, { exact: true });
+    await expect(legend).toBeVisible();
+    await expect(legend.locator("b, strong")).toHaveCount(0);
+    await expect(legend).toHaveCSS("font-weight", "400");
+    expect(await legend.evaluate(noteStyle)).toEqual(expectedStyle);
   }
 });
 

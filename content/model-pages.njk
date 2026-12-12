@@ -102,7 +102,7 @@ eleventyComputed:
   </p>
 
   {% if model.hasDatasetDifferences %}
-    <p><strong>Bold values</strong> differ across this model’s datasets.</p>
+    <p class="detail-note">Bold values differ between datasets.</p>
   {% endif %}
 
   {% macro factValue(fact) %}
@@ -124,7 +124,7 @@ eleventyComputed:
           {%- for fact in line -%}
             <div><dt class="visually-hidden">{{ fact.label }}</dt><dd>
                 {%- if fact.differs -%}
-                  <strong>{{ factValue(fact) }}</strong><span class="visually-hidden"> (varies across datasets)</span>
+                  <strong>{{ factValue(fact) }}</strong><span class="visually-hidden"> (varies within this group)</span>
                 {%- else -%}
                   {{ factValue(fact) }}
                 {%- endif -%}
