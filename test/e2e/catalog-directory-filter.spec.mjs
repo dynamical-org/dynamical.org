@@ -15,13 +15,16 @@ function optionDot(page, name) {
 
 test("grouped reach and resolution intersect at the endpoint of one collection", async ({ page }) => {
   await page.goto(DIRECTORY + "#noaa-gefs");
+  const resolution = page.getByRole("group", { name: "Resolution", exact: true });
+  const intermediate = option(resolution, "Intermediate");
+  await expect(resolution).toBeVisible();
   await option(page, "Global").focus();
   await page.keyboard.press("Space");
   await expect(option(page, "Global")).toHaveAttribute("aria-pressed", "true");
   await expect(model(page, "noaa-hrrr")).toBeHidden();
 
   await option(page, "Medium-range").click();
-  await option(page, "Intermediate").click();
+  await intermediate.click();
   await expect(model(page, "noaa-gfs")).toBeVisible();
   await expect(model(page, "noaa-gefs")).toBeVisible();
 
@@ -32,22 +35,22 @@ test("grouped reach and resolution intersect at the endpoint of one collection",
   await expect(page.getByRole("heading", { name: "Experimental" })).toBeVisible();
   await page.reload();
   await expect(option(page, "Extended-range")).toHaveAttribute("aria-pressed", "true");
-  await expect(option(page, "Intermediate")).toHaveAttribute("aria-pressed", "true");
+  await expect(intermediate).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("No models match these filters.")).toBeVisible();
   expect(new URL(page.url()).hash).toBe("#noaa-gefs");
 
-  await option(page, "Coarse").click();
+  await option(resolution, "Coarse").click();
   await expect(model(page, "noaa-gefs")).toBeVisible();
   await page.goBack();
   await expect(model(page, "noaa-gefs")).toBeHidden();
 
   await option(page, "Clear filters").click();
   await expect(page).toHaveURL(/\/catalog\/#noaa-gefs$/);
-  await option(page, "Intermediate").click();
+  await intermediate.click();
   await expect(model(page, "noaa-gefs")).toBeVisible();
   await expect(model(page, "google-weathernext3")).toBeVisible();
-  await option(page, "Intermediate").click();
-  await option(page, "Fine").click();
+  await intermediate.click();
+  await option(resolution, "Fine").click();
   await expect(model(page, "google-weathernext3")).toBeVisible();
   await expect(model(page, "noaa-gefs")).toBeHidden();
 
