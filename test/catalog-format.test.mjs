@@ -200,6 +200,22 @@ test("singleton forecasts and analyses stay plain when their dates, grids and tr
     facts.flat().filter(({ differs }) => differs).map(({ label }) => label)), []);
 });
 
+test("different forecast run cadences are both marked while singleton analysis facts stay plain", () => {
+  const { forecast, analysis: [analysis] } = modelDatasetGroups([
+    { dimensions: [{ name: "lead_time" }], time_resolution: "Forecasts initialized every 6 hours" },
+    { dimensions: [{ name: "lead_time" }], time_resolution: "Forecasts initialized every 24 hours" },
+    { dimensions: [{ name: "time" }], time_resolution: "Hourly" },
+  ]);
+
+  const [sixHourly, daily] = forecast.map((row) => fact(row, "Run cadence"));
+  assert.notEqual(sixHourly.value, daily.value);
+  assert.equal(sixHourly.differs, true);
+  assert.equal(daily.differs, true);
+  assert.equal(fact(analysis, "Analysis cadence").differs, false);
+  assert.equal(fact(analysis, "Product type").value, "analysis");
+  assert.equal(fact(analysis, "Product type").differs, false);
+});
+
 test("within-group comparisons ignore equivalent units, aliases, missing values and deprecated products", () => {
   const common = {
     spatial_domain: "Continental United States",

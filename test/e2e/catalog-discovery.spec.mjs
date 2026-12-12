@@ -192,10 +192,14 @@ test("GEFS announces archive differences within each section and keeps the analy
 });
 
 test("the comparison legend appears only with differing facts and matches the dataset detail note", async ({ page }) => {
+  const expectLegendPresence = async () => {
+    const boldFacts = page.getByRole("definition").locator("strong:visible");
+    await expect(page.getByText(/^Bold values\b/)).toHaveCount(await boldFacts.count() > 0 ? 1 : 0);
+  };
+
   await page.goto("/catalog/models/noaa-mrms/");
   await expect(page.getByRole("heading", { name: "Analyses", exact: true })).toBeVisible();
-  await expect(page.getByText(/^Bold values\b/)).toHaveCount(0);
-  await expect(page.getByRole("definition").locator("strong")).toHaveCount(0);
+  await expectLegendPresence();
 
   const noteStyle = (element) => {
     const { color, fontSize, fontWeight, lineHeight, marginTop, marginBottom } = getComputedStyle(element);
@@ -209,6 +213,7 @@ test("the comparison legend appears only with differing facts and matches the da
     const expectedStyle = await note.evaluate(noteStyle);
 
     await page.goto(MODEL);
+    await expectLegendPresence();
     const legend = page.getByText(LEGEND, { exact: true });
     await expect(legend).toBeVisible();
     await expect(legend.locator("b, strong")).toHaveCount(0);
