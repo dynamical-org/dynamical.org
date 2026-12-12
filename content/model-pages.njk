@@ -13,7 +13,12 @@ eleventyComputed:
   socialDescription: '{{ model.facts | join(" · ") }}'
 ---
 {% from "tag-icon.njk" import tagIcon %}
+{% from "model-option-marks.njk" import rowPictograms, minimap %}
+{% set comparison = model.optionComparison %}
 <style>
+  h2:has(+ .model-datasets) {
+    margin-top: 3rem;
+  }
   .model-datasets p strong {
     text-decoration: underline;
     color: var(--link-color);
@@ -103,11 +108,17 @@ eleventyComputed:
     machine-readable <a href="https://stac.dynamical.org/catalog.json">STAC</a>.
   </p>
 
-  {% include "model-pictograms.njk" %}
-
-  {% if model.hasDatasetDifferences %}
-    <p><strong>Bold values</strong> differ among datasets in the same section.</p>
+  {% if comparison %}
+    {% include "model-option-layout.njk" %}
+    <nav data-comparison-views aria-label="Dataset comparison" hidden>
+      <a href="?view=rows">Dataset rows</a>
+      <a href="?view=minimap">Minimap</a>
+    </nav>
+    <svg aria-hidden="true" style="position: absolute; width: 0; height: 0;">
+      <defs><g id="model-option-land">{% include "model-world-land.njk" %}</g></defs>
+    </svg>
   {% endif %}
+  <div data-model-overview>{% include "model-pictograms.njk" %}</div>
 
   {% macro factValue(ds, fact) %}
     {%- if fact.key == "access" -%}
@@ -121,6 +132,7 @@ eleventyComputed:
 
   {% macro variantRow(row) %}
     {% set ds = row.dataset %}
+    {% set pictures = comparison.byId[ds.id] %}
     {% set linked = ds.status == 'live' or ds.status == 'available' %}
     {% set titleId = "dataset-" + (ds.id | slugify) %}
     {% set details %}
@@ -128,10 +140,11 @@ eleventyComputed:
         <strong id="{{ titleId }}">{{ ds.title }}{% if not linked %} ({{ ds.status }}){% endif %}</strong>
         <span>{{ ds.id }}</span>
       </p>
+      {% if pictures %}{{ rowPictograms(comparison, pictures) }}{% endif %}
       {% if row.facts.length %}
         <dl>
           {% for fact in row.facts %}
-            <div>
+            <div{% if pictures[fact.key].length %} data-marked-fact{% endif %}>
               <dt>{{ fact.label }}</dt>
               <dd>
                 {%- if fact.differs -%}
@@ -145,23 +158,40 @@ eleventyComputed:
         </dl>
       {% endif %}
     {% endset %}
-    <li>
+    <li{% if pictures %} data-model-dataset data-notes="{{ pictures.notes | join(" · ") | escape }}"{% endif %}>
       {% if linked %}
         <a href="/catalog/{{ ds.id | slugify }}/" aria-labelledby="{{ titleId }}">{{ details | safe }}</a>
       {% else %}
         {{ details | safe }}
+      {% endif %}
+      {% if pictures %}
+        <div data-row-controls hidden>
+          <span data-match-label hidden>Match</span>
+          <button type="button" data-inspect-dataset aria-label="Inspect {{ ds.title | escape }}" aria-pressed="false">Inspect</button>
+        </div>
       {% endif %}
     </li>
   {% endmacro %}
 
   {% macro variants(label, rows) %}
     {% if rows.length %}
-      <h2 style="margin-top: 3rem;">{{ label }}</h2>
+      <h2>{{ label }}</h2>
       <ul class="index-list model-datasets">{% for row in rows %}{{ variantRow(row) }}{% endfor %}</ul>
     {% endif %}
   {% endmacro %}
 
-  {{ variants("Forecasts", model.datasetGroups.forecast) }}
-  {{ variants("Analyses", model.datasetGroups.analysis) }}
-  {{ variants("Datasets", model.datasetGroups.other) }}
+  <div{% if comparison %} class="model-options"{% endif %}>
+    {% if comparison %}{{ minimap(comparison) }}{% endif %}
+    <div>
+      {% if model.hasDatasetDifferences %}
+        <p><strong>Bold values</strong> differ among datasets in the same section.</p>
+      {% endif %}
+      {{ variants("Forecasts", model.datasetGroups.forecast) }}
+      {{ variants("Analyses", model.datasetGroups.analysis) }}
+      {{ variants("Datasets", model.datasetGroups.other) }}
+    </div>
+  </div>
 </div>
+{% if comparison %}
+  <script type="module" src="/model-options.js?v={{ "public/model-options.js" | fileHash }}"></script>
+{% endif %}
