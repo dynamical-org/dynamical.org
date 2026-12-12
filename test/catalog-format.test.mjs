@@ -178,8 +178,9 @@ test("directory distinguishes missing metadata from a complete forecast or analy
 });
 
 const fact = (row, label) => row.facts.flat().find((item) => item.label === label);
+const lineLabels = (row) => row.facts.map((line) => line.map(({ label }) => label));
 
-test("model comparisons flag cross-section differences and ignore equivalent or unknown values", () => {
+test("model comparisons flag cross-section differences and ignore region casing, whitespace and equivalent units", () => {
   const common = {
     spatial_domain: "Continental United States",
     spatial_resolution: "3.0 km",
@@ -189,8 +190,8 @@ test("model comparisons flag cross-section differences and ignore equivalent or 
   };
   const { forecast: [archive, equivalent, sparse], analysis: [historical] } = modelDatasetGroups([
     { ...common, forecast_domain: "0–2 days", forecast_resolution: "Hourly", time_resolution: "Forecasts initialized every hour" },
-    { ...common, spatial_domain: "CONUS", spatial_resolution: "3 km", forecast_domain: "0–48 hours", forecast_resolution: "60 minutes", time_resolution: "Forecasts initialized every 60 minutes" },
-    { dimensions: [{ name: "lead_time" }] },
+    { ...common, spatial_domain: "  conus  ", spatial_resolution: "3 km", forecast_domain: "0–48 hours", forecast_resolution: "60 minutes", time_resolution: "Forecasts initialized every 60 minutes" },
+    { dimensions: [{ name: "lead_time" }], spatial_domain: "CONUS", "cube:variables": common["cube:variables"] },
     {
       ...common,
       dimensions: [{ name: "time" }],
@@ -215,10 +216,21 @@ test("model comparisons flag cross-section differences and ignore equivalent or 
   assert.equal(fact(archive, "Run cadence").differs, false);
   assert.equal(fact(archive, "Forecast reach").value, "+48h");
   assert.equal(fact(equivalent, "Forecast reach").differs, false);
-  assert.equal(fact(sparse, "Forecast reach"), undefined);
-  assert.equal(fact(sparse, "Archive dates").value, "Archive dates unavailable");
-  assert.equal(fact(sparse, "Archive dates").differs, false);
-  assert.equal(fact(sparse, "Store trait"), undefined);
+  assert.deepEqual(lineLabels(archive), [
+    ["Region", "Grid spacing"],
+    ["Run cadence", "Forecast reach", "Forecast steps"],
+    ["Archive dates"],
+    ["Variables"],
+    ["Store trait"],
+  ]);
+  assert.deepEqual(lineLabels(historical), [
+    ["Region", "Grid spacing"],
+    ["Product type", "Analysis cadence"],
+    ["Archive dates"],
+    ["Variables"],
+    ["Store trait", "Store trait"],
+  ]);
+  assert.deepEqual(lineLabels(sparse), [["Region"], ["Variables"]]);
 });
 
 test("model rows use the numeric maximum and retain lead-dependent and run qualifiers", () => {
@@ -239,11 +251,16 @@ test("model rows use the numeric maximum and retain lead-dependent and run quali
   assert.equal(fact(row, "Variables").value, "2 variables");
 });
 
-test("an unknown interval end stays unknown and grouped single fields keep their readable name", () => {
-  const { analysis: [open, closed, unknown] } = modelDatasetGroups([
-    [ "1999-01-01", null ],
-    [ "1999-01-01", "2023-12-31T23:45:00Z" ],
-    [ "1999-01-01" ],
+test("archive dates omit unknown intervals and preserve known open, closed and partial bounds", () => {
+  const { analysis: [open, closed, noEnd, noStart, ...undated] } = modelDatasetGroups([
+    ["1999-01-01", null],
+    ["1999-01-01", "2023-12-31T23:45:00Z"],
+    ["1999-01-01"],
+    [null, "2023-12-31T23:45:00Z"],
+    undefined,
+    [],
+    [null, null],
+    ["unknown", null],
   ].map((temporal_interval) => ({
     dimensions: [{ name: "time" }],
     temporal_interval,
@@ -252,8 +269,13 @@ test("an unknown interval end stays unknown and grouped single fields keep their
 
   assert.equal(fact(open, "Archive dates").value, "1999-01-01 – Present");
   assert.equal(fact(closed, "Archive dates").value, "1999-01-01 – 2023-12-31");
-  assert.equal(fact(unknown, "Archive dates").value, "1999-01-01 – Unknown end");
-  assert.equal(fact(unknown, "Archive dates").differs, false);
+  assert.equal(fact(noEnd, "Archive dates").value, "1999-01-01 – Unknown end");
+  assert.equal(fact(noStart, "Archive dates").value, "Unknown start – 2023-12-31");
+  assert.equal(fact(noEnd, "Archive dates").differs, false);
+  assert.equal(fact(noStart, "Archive dates").differs, false);
+  for (const row of undated) {
+    assert.deepEqual(lineLabels(row), [["Product type"], ["Variables"]], "undated products have no date line");
+  }
   assert.equal(fact(closed, "Variables").value, "Precipitation rate");
   assert.equal(fact(closed, "Product type").differs, false);
 });
