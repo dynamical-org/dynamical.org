@@ -6,8 +6,9 @@ import test from "node:test";
 
 const require = createRequire(import.meta.url);
 const nunjucks = require("nunjucks");
+const { modelDatasetGroups, modelFacts } = require("../lib/catalog-format.js");
 
-test("the catalog index hides deprecated forecasts and links to live forecasts", async () => {
+async function renderIndex(models) {
   const source = readFileSync(new URL("../content/catalog.njk", import.meta.url), "utf8");
   const template = source.replace(/^---\n[\s\S]*?\n---\n/, "");
   const env = new nunjucks.Environment(
@@ -20,19 +21,49 @@ test("the catalog index hides deprecated forecasts and links to live forecasts",
   env.addFilter("slugify", slugify);
   env.addFilter("rejectWhere", rejectWhere);
 
-  const html = env.renderString(template, {
-    catalog: {
-      models: [{
-        id: "example-model",
-        name: "Example model",
-        datasets: [
-          { id: "example-live", title: "Example live forecast", status: "live" },
-          { id: "example-archived", title: "Example archived forecast", status: "deprecated" },
-        ],
-      }],
-    },
-  });
+  return env.renderString(template, { catalog: { models } });
+}
 
-  assert.ok(html.includes('href="/catalog/example-live"'), "the live forecast is linked");
-  assert.ok(!html.includes("Example archived forecast"), "the deprecated forecast is absent even as plain text");
+test("the catalog offers one link per model, preserving fragments and experimental access", async () => {
+  const html = await renderIndex([
+    {
+      id: "example-model",
+      name: "Example model",
+      datasets: [
+        { id: "example-live", status: "live" },
+        { id: "example-available", status: "available" },
+        { id: "example-archived", status: "deprecated" },
+      ],
+    },
+    {
+      id: "archived-model",
+      name: "Archived model",
+      datasets: [{ id: "archived-only", status: "deprecated" }],
+    },
+  ]);
+
+  const links = [...html.matchAll(/href="(\/catalog\/[^"]+)"/g)].map(([, href]) => href);
+  assert.deepEqual(links, ["/catalog/models/example-model/", "/catalog/asos-parquet"]);
+  assert.match(html, /id="example-model"/);
+  assert.match(html, /id="experimental"/);
+  assert.doesNotMatch(html, /id="archived-model"/);
+  assert.match(html, /href="https:\/\/stac\.dynamical\.org\/catalog\.json"/);
+});
+
+test("only models offering both forecasts and analyses list both on the directory", async () => {
+  const forecast = { id: "example-forecast", status: "live", forecast_domain: "0-18 hours" };
+  const analysis = { id: "example-analysis", status: "live", dimensions: [{ name: "time" }] };
+  const models = [
+    { id: "mixed-model", name: "Mixed model", datasets: [forecast, analysis] },
+    { id: "forecast-model", name: "Forecast model", datasets: [forecast] },
+  ];
+  for (const model of models) {
+    model.datasetGroups = modelDatasetGroups(model.datasets);
+    model.facts = modelFacts(model.datasets);
+  }
+  const html = await renderIndex(models);
+  const [, mixedRow] = html.match(/id="mixed-model">([\s\S]*?)<\/li>/);
+  const [, forecastRow] = html.match(/id="forecast-model">([\s\S]*?)<\/li>/);
+  assert.match(mixedRow, /1 forecast · 1 analysis/);
+  assert.doesNotMatch(forecastRow, /1 forecast/);
 });
