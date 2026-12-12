@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 
 const { datasetFacts, modelDatasetGroups, modelFacts } = require("../lib/catalog-format.js");
+const { catalogDirectory } = require("../lib/catalog-directory.js");
 const { modelPictograms } = require("../lib/model-pictograms.js");
 
 // On Cloudflare Pages, preview deployments (every branch except the production
@@ -137,6 +138,7 @@ module.exports = async function () {
   return {
     entries,
     models: Object.values(modelGroups),
+    directory: catalogDirectory(Object.values(modelGroups)),
     awsRegistryModels: Object.values(modelGroups).filter((model) => model.onS3),
     forecasts,
     analyses,

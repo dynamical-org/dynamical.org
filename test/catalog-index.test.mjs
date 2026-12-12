@@ -6,6 +6,7 @@ import test from "node:test";
 
 const require = createRequire(import.meta.url);
 const nunjucks = require("nunjucks");
+const { catalogDirectory } = require("../lib/catalog-directory.js");
 const { modelDatasetGroups, modelFacts } = require("../lib/catalog-format.js");
 
 async function renderIndex(models) {
@@ -17,11 +18,13 @@ async function renderIndex(models) {
   );
   const eleventy = new Eleventy();
   await eleventy.initializeConfig();
-  const { slugify, rejectWhere } = eleventy.config.nunjucksFilters;
+  const { slugify, rejectWhere, fileHash } = eleventy.config.nunjucksFilters;
   env.addFilter("slugify", slugify);
   env.addFilter("rejectWhere", rejectWhere);
+  env.addFilter("fileHash", fileHash);
 
-  return env.renderString(template, { catalog: { models } });
+  for (const model of models) model.datasetGroups ??= modelDatasetGroups(model.datasets);
+  return env.renderString(template, { catalog: { models, directory: catalogDirectory(models) } });
 }
 
 test("the catalog offers one link per model, preserving fragments and experimental access", async () => {
