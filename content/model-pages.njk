@@ -124,7 +124,7 @@ eleventyComputed:
           {%- for fact in line -%}
             <div><dt class="visually-hidden">{{ fact.label }}</dt><dd>
                 {%- if fact.differs -%}
-                  <strong>{{ factValue(fact) }}</strong><span class="visually-hidden"> (varies within this group)</span>
+                  <strong>{{ factValue(fact) }}</strong><span class="visually-hidden"> (varies between datasets)</span>
                 {%- else -%}
                   {{ factValue(fact) }}
                 {%- endif -%}

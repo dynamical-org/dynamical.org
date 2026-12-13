@@ -180,43 +180,86 @@ test("directory distinguishes missing metadata from a complete forecast or analy
 const fact = (row, label) => row.facts.flat().find((item) => item.label === label);
 const lineLabels = (row) => row.facts.map((line) => line.map(({ label }) => label));
 
-test("singleton forecasts and analyses stay plain when their dates, grids and traits differ", () => {
-  const groups = modelDatasetGroups([
+test("singleton forecasts and analyses emphasize differing shared facts", () => {
+  const { forecast: [forecast], analysis: [analysis] } = modelDatasetGroups([
     {
       forecast_domain: "0–2 days",
+      spatial_domain: "CONUS",
       spatial_resolution: "3 km",
       temporal_interval: ["2018-01-01", null],
+      "cube:variables": { rain: {}, wind: {} },
       access_tags: [{ label: "map-optimized" }],
     },
     {
       dimensions: [{ name: "time" }],
+      spatial_domain: "Global",
       spatial_resolution: "0.03 degrees",
       temporal_interval: ["2019-01-01", null],
+      "cube:variables": { rain: {} },
       access_tags: [{ label: "low-latency" }],
     },
   ]);
 
-  assert.deepEqual(Object.values(groups).flat().flatMap(({ facts }) =>
-    facts.flat().filter(({ differs }) => differs).map(({ label }) => label)), []);
+  for (const label of ["Region", "Grid spacing", "Archive dates", "Variables", "Store trait"]) {
+    assert.equal(fact(forecast, label).differs, true, `forecast: ${label}`);
+    assert.equal(fact(analysis, label).differs, true, `analysis: ${label}`);
+  }
 });
 
-test("different forecast run cadences are both marked while singleton analysis facts stay plain", () => {
+test("opposing timing lines stay plain across singleton kinds when earlier facts are omitted", () => {
+  const { forecast: [forecast], analysis: [analysis], other: [fallback] } = modelDatasetGroups([
+    {
+      forecast_domain: "0–2 days",
+      forecast_resolution: "Hourly",
+      time_resolution: "Forecasts initialized every 6 hours",
+      temporal_interval: ["2018-01-01", null],
+    },
+    {
+      dimensions: [{ name: "time" }],
+      time_resolution: "15 minutes",
+      temporal_interval: ["2018-01-01", null],
+    },
+    { temporal_interval: ["2018-01-01", null] },
+  ]);
+
+  for (const label of ["Run cadence", "Forecast reach", "Forecast steps"]) {
+    assert.equal(fact(forecast, label).differs, false, label);
+  }
+  for (const label of ["Product type", "Analysis cadence"]) {
+    assert.equal(fact(analysis, label).differs, false, label);
+  }
+  for (const row of [forecast, analysis, fallback]) {
+    assert.equal(fact(row, "Archive dates").differs, false);
+  }
+});
+
+test("differing forecast cadences, reach and steps are marked while singleton analysis timing stays plain", () => {
   const { forecast, analysis: [analysis] } = modelDatasetGroups([
-    { dimensions: [{ name: "lead_time" }], time_resolution: "Forecasts initialized every 6 hours" },
-    { dimensions: [{ name: "lead_time" }], time_resolution: "Forecasts initialized every 24 hours" },
+    {
+      forecast_domain: "0–2 days",
+      forecast_resolution: "Hourly",
+      time_resolution: "Forecasts initialized every 6 hours",
+    },
+    {
+      forecast_domain: "0–5 days",
+      forecast_resolution: "3 hours",
+      time_resolution: "Forecasts initialized every 24 hours",
+    },
     { dimensions: [{ name: "time" }], time_resolution: "Hourly" },
   ]);
 
-  const [sixHourly, daily] = forecast.map((row) => fact(row, "Run cadence"));
-  assert.notEqual(sixHourly.value, daily.value);
-  assert.equal(sixHourly.differs, true);
-  assert.equal(daily.differs, true);
+  for (const label of ["Run cadence", "Forecast reach", "Forecast steps"]) {
+    const [first, second] = forecast.map((row) => fact(row, label));
+    assert.notEqual(first.value, second.value, label);
+    assert.equal(first.differs, true, `first forecast: ${label}`);
+    assert.equal(second.differs, true, `second forecast: ${label}`);
+  }
   assert.equal(fact(analysis, "Analysis cadence").differs, false);
   assert.equal(fact(analysis, "Product type").value, "analysis");
   assert.equal(fact(analysis, "Product type").differs, false);
 });
 
-test("within-group comparisons ignore equivalent units, aliases, missing values and deprecated products", () => {
+test("model comparisons ignore equivalent units, aliases, missing values and deprecated products", () => {
   const common = {
     spatial_domain: "Continental United States",
     spatial_resolution: "3.0 km",
@@ -227,30 +270,29 @@ test("within-group comparisons ignore equivalent units, aliases, missing values 
   const { forecast: [archive, equivalent, sparse], analysis: [historical, current] } = modelDatasetGroups([
     { ...common, forecast_domain: "0–2 days", forecast_resolution: "Hourly", time_resolution: "Forecasts initialized every hour" },
     { ...common, spatial_domain: "  conus  ", spatial_resolution: "3 km", forecast_domain: "0–48 hours", forecast_resolution: "60 minutes", time_resolution: "Forecasts initialized every 60 minutes" },
-    { dimensions: [{ name: "lead_time" }], spatial_domain: "CONUS", "cube:variables": common["cube:variables"] },
+    { dimensions: [{ name: "lead_time" }], spatial_domain: "CONUS", temporal_interval: ["2019-01-01"], "cube:variables": common["cube:variables"] },
     {
       ...common,
       dimensions: [{ name: "time" }],
-      spatial_resolution: "0.03 degrees (~3 km)",
       temporal_interval: ["2018-01-01T00:00:00Z", "2023-12-31T23:45:00Z"],
       access_tags: [{ label: "map-optimized" }, { label: "low-latency" }],
       time_resolution: "15 minutes",
     },
-    { ...common, dimensions: [{ name: "time" }], spatial_resolution: "0.03 degrees", time_resolution: "Hourly" },
+    { ...common, dimensions: [{ name: "time" }], spatial_resolution: "3 km", time_resolution: "Hourly" },
     { ...common, status: "deprecated", forecast_domain: "0–4 days", spatial_domain: "Europe" },
   ]);
 
-  for (const row of [archive, equivalent, historical, current]) {
+  for (const row of [archive, equivalent, sparse, historical, current]) {
     assert.equal(fact(row, "Region").differs, false);
-    assert.equal(fact(row, "Grid spacing").differs, false);
     assert.equal(fact(row, "Variables").differs, false);
+  }
+  for (const row of [archive, equivalent, historical, current]) {
+    assert.equal(fact(row, "Grid spacing").differs, false);
+    assert.equal(fact(row, "Archive dates").differs, true);
     assert.equal(row.facts.flat().find(({ value }) => value === "map-optimized").differs, false);
   }
-  for (const row of [archive, equivalent]) {
-    assert.equal(fact(row, "Archive dates").differs, false);
-  }
+  assert.equal(fact(sparse, "Archive dates").differs, false);
   for (const row of [historical, current]) {
-    assert.equal(fact(row, "Archive dates").differs, true);
     assert.equal(fact(row, "Analysis cadence").differs, true);
     assert.equal(fact(row, "Product type").differs, false);
   }
@@ -265,29 +307,29 @@ test("within-group comparisons ignore equivalent units, aliases, missing values 
     ["Archive dates"],
     ["Variables"],
     ["Store trait"],
-  ]);
+  ], "full forecast line order");
   assert.deepEqual(lineLabels(historical), [
     ["Region", "Grid spacing"],
     ["Product type", "Analysis cadence"],
     ["Archive dates"],
     ["Variables"],
     ["Store trait", "Store trait"],
-  ]);
-  assert.deepEqual(lineLabels(sparse), [["Region"], ["Variables"]]);
+  ], "analysis line order and grouped store traits");
+  assert.deepEqual(lineLabels(sparse), [["Region"], ["Archive dates"], ["Variables"]], "sparse forecast line order");
 });
 
-test("fallback datasets mark their own differing facts without borrowing values from forecasts", () => {
+test("fallback datasets contribute shared differences to forecast rows and receive them", () => {
   const { forecast: [forecast], other: [global, regional] } = modelDatasetGroups([
     { forecast_domain: "0–2 days", spatial_domain: "Global", spatial_resolution: "1 degree" },
     { spatial_domain: "Global", spatial_resolution: "3 km" },
     { spatial_domain: "Europe", spatial_resolution: "3 km" },
   ]);
 
-  assert.equal(fact(forecast, "Region").differs, false);
-  for (const row of [global, regional]) {
+  for (const row of [forecast, global, regional]) {
     assert.equal(fact(row, "Region").differs, true);
-    assert.equal(fact(row, "Grid spacing").differs, false);
+    assert.equal(fact(row, "Grid spacing").differs, true);
   }
+  assert.equal(fact(forecast, "Forecast reach").differs, false);
 });
 
 test("model rows use the numeric maximum and retain lead-dependent and run qualifiers", () => {
