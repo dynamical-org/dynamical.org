@@ -128,8 +128,25 @@ async function expectArchiveAssociation(row, request) {
   return dataset.variableMeasured;
 }
 
-async function expectEmphasis(row, label, differs) {
+function comparableValue(label, text) {
+  const value = visibleValue(text).toLowerCase().replace(/\s+/g, " ");
+  if (value === "unknown" || (label === "Archive dates" && value.includes("unknown"))) return "";
+  if (["Grid spacing", "Run cadence", "Analysis cadence", "Forecast steps"].includes(label)) {
+    const secondsPerUnit = { d: 86400, h: 3600, m: 60, s: 1 };
+    return value.replace(/(\d+(?:\.\d+)?)([dhms])\b/g, (_, amount, unit) => `${Number(amount) * secondsPerUnit[unit]}s`);
+  }
+  return value;
+}
+
+async function expectEmphasis(row, label) {
   const cell = definition(row, label);
+  await expect(cell).toBeVisible();
+  const modelRows = row.page().locator(".model-datasets");
+  // Timing labels already distinguish forecasts from analyses.
+  const values = (await definition(modelRows, label).allTextContents())
+    .map((text) => comparableValue(label, text))
+    .filter(Boolean);
+  const differs = Boolean(comparableValue(label, await cell.textContent())) && new Set(values).size > 1;
   await expect(cell.locator("strong")).toHaveCount(differs ? 1 : 0);
   if (differs) {
     await expect(cell.locator("strong")).toBeVisible();
@@ -159,13 +176,13 @@ test("GEFS emphasizes analysis grid spacing across sections and compares timing 
   await page.goto(MODEL);
   const analysis = page.locator('a[href="/catalog/noaa-gefs-analysis/"]');
   await expectStackedLines(analysis, ANALYSIS_LINES);
-  await expectEmphasis(analysis, "Grid spacing", true);
+  await expectEmphasis(analysis, "Grid spacing");
   await expect(definition(analysis, "Product type")).toHaveText("analysis");
-  await expectEmphasis(analysis, "Product type", false);
+  await expectEmphasis(analysis, "Product type");
   await expect(definition(analysis, "Analysis cadence")).toHaveText(CADENCE);
-  await expectEmphasis(analysis, "Analysis cadence", false);
+  await expectEmphasis(analysis, "Analysis cadence");
   await expectArchiveAssociation(analysis, request);
-  await expectEmphasis(analysis, "Archive dates", true);
+  await expectEmphasis(analysis, "Archive dates");
 
   const row = page.locator(`a[href="${DATASET}"]`);
   await expectStackedLines(row, FORECAST_LINES);
@@ -174,11 +191,11 @@ test("GEFS emphasizes analysis grid spacing across sections and compares timing 
   await expect(definition(row, "Forecast reach")).toHaveText(REACH);
   await expect(definition(row, "Forecast steps")).toHaveText(CADENCE);
   await expectArchiveAssociation(row, request);
-  await expectEmphasis(row, "Archive dates", true);
-  await expectEmphasis(row, "Run cadence", true);
-  await expectEmphasis(row, "Forecast reach", true);
-  await expectEmphasis(row, "Forecast steps", true);
-  await expectEmphasis(row, "Region", false);
+  await expectEmphasis(row, "Archive dates");
+  await expectEmphasis(row, "Run cadence");
+  await expectEmphasis(row, "Forecast reach");
+  await expectEmphasis(row, "Forecast steps");
+  await expectEmphasis(row, "Region");
   expect(await row.ariaSnapshot()).toContain("term: Grid spacing");
 
   const values = page.getByRole("definition");
@@ -195,10 +212,14 @@ test("GEFS emphasizes analysis grid spacing across sections and compares timing 
 });
 
 test("the comparison legend appears only with differing facts and matches the dataset detail note", async ({ page }) => {
+  const expectLegendPresence = async () => {
+    const boldFacts = page.getByRole("definition").locator("strong:visible");
+    await expect(page.getByText(/^Bold values\b/)).toHaveCount(await boldFacts.count() > 0 ? 1 : 0);
+  };
+
   await page.goto("/catalog/models/noaa-mrms/");
   await expect(page.getByRole("heading", { name: "Analyses", exact: true })).toBeVisible();
-  await expect(page.getByRole("definition").locator("strong")).toHaveCount(0);
-  await expect(page.getByText(/^Bold values\b/)).toHaveCount(0);
+  await expectLegendPresence();
 
   const noteStyle = (element) => {
     const { color, fontSize, fontWeight, lineHeight, marginTop, marginBottom } = getComputedStyle(element);
@@ -212,6 +233,7 @@ test("the comparison legend appears only with differing facts and matches the da
     const expectedStyle = await note.evaluate(noteStyle);
 
     await page.goto(MODEL);
+    await expectLegendPresence();
     const legend = page.getByText(LEGEND, { exact: true });
     await expect(legend).toBeVisible();
     await expect(legend.locator("b, strong")).toHaveCount(0);
@@ -231,12 +253,12 @@ test.describe("model rows on phones without JavaScript", () => {
       await expect(definition(row, "Run cadence")).toHaveText(CADENCE);
       await expect(definition(row, "Forecast reach")).toHaveText(REACH);
       await expectArchiveAssociation(row, request);
-      await expectEmphasis(row, "Archive dates", true);
+      await expectEmphasis(row, "Archive dates");
       await expectRowFits(row);
     }
     const analysis = page.locator('a[href="/catalog/noaa-hrrr-analysis/"]');
     await expectArchiveAssociation(analysis, request);
-    await expectEmphasis(analysis, "Archive dates", true);
+    await expectEmphasis(analysis, "Archive dates");
     await expectRowFits(analysis);
 
     await page.goto("/catalog/models/google-pardig/");

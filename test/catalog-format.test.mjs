@@ -233,17 +233,27 @@ test("opposing timing lines stay plain across singleton kinds when earlier facts
   }
 });
 
-test("different forecast run cadences are both marked while singleton analysis facts stay plain", () => {
+test("differing forecast cadences, reach and steps are marked while singleton analysis timing stays plain", () => {
   const { forecast, analysis: [analysis] } = modelDatasetGroups([
-    { dimensions: [{ name: "lead_time" }], time_resolution: "Forecasts initialized every 6 hours" },
-    { dimensions: [{ name: "lead_time" }], time_resolution: "Forecasts initialized every 24 hours" },
+    {
+      forecast_domain: "0–2 days",
+      forecast_resolution: "Hourly",
+      time_resolution: "Forecasts initialized every 6 hours",
+    },
+    {
+      forecast_domain: "0–5 days",
+      forecast_resolution: "3 hours",
+      time_resolution: "Forecasts initialized every 24 hours",
+    },
     { dimensions: [{ name: "time" }], time_resolution: "Hourly" },
   ]);
 
-  const [sixHourly, daily] = forecast.map((row) => fact(row, "Run cadence"));
-  assert.notEqual(sixHourly.value, daily.value);
-  assert.equal(sixHourly.differs, true);
-  assert.equal(daily.differs, true);
+  for (const label of ["Run cadence", "Forecast reach", "Forecast steps"]) {
+    const [first, second] = forecast.map((row) => fact(row, label));
+    assert.notEqual(first.value, second.value, label);
+    assert.equal(first.differs, true, `first forecast: ${label}`);
+    assert.equal(second.differs, true, `second forecast: ${label}`);
+  }
   assert.equal(fact(analysis, "Analysis cadence").differs, false);
   assert.equal(fact(analysis, "Product type").value, "analysis");
   assert.equal(fact(analysis, "Product type").differs, false);
@@ -291,6 +301,21 @@ test("model comparisons ignore equivalent units, aliases, missing values and dep
   assert.equal(fact(archive, "Run cadence").differs, false);
   assert.equal(fact(archive, "Forecast reach").value, "+48h");
   assert.equal(fact(equivalent, "Forecast reach").differs, false);
+  assert.deepEqual(lineLabels(archive), [
+    ["Region", "Grid spacing"],
+    ["Run cadence", "Forecast reach", "Forecast steps"],
+    ["Archive dates"],
+    ["Variables"],
+    ["Store trait"],
+  ], "full forecast line order");
+  assert.deepEqual(lineLabels(historical), [
+    ["Region", "Grid spacing"],
+    ["Product type", "Analysis cadence"],
+    ["Archive dates"],
+    ["Variables"],
+    ["Store trait", "Store trait"],
+  ], "analysis line order and grouped store traits");
+  assert.deepEqual(lineLabels(sparse), [["Region"], ["Archive dates"], ["Variables"]], "sparse forecast line order");
 });
 
 test("fallback datasets contribute shared differences to forecast rows and receive them", () => {
