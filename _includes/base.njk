@@ -129,6 +129,8 @@
           api_host: 'https://us.i.posthog.com',
           defaults: '2026-05-30',
           person_profiles: 'identified_only',
+          // We don't use session replay, and recordings cost money.
+          disable_session_recording: true,
         });
       }
     </script>{% endif %}
