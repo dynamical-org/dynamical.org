@@ -28,8 +28,9 @@ const STAC_FETCH_OPTIONS = { type: "json", duration: STAC_CACHE_DURATION };
 // a staging preview.
 const SITE_URL = "https://dynamical.org/";
 const STAC_PUBLIC_URL = "https://stac.dynamical.org";
-// Single Zenodo DOI covering the dynamical.org catalog (also rendered as a
-// badge on each catalog page in content/catalog-pages.njk).
+// Single Zenodo DOI covering the dynamical.org catalog. When changing it,
+// update the matching link in content/catalog-pages.njk and refresh
+// public/assets/zenodo-doi-badge.svg from the corresponding Zenodo DOI badge.
 const DATASET_DOI = "10.5281/zenodo.18777399";
 
 // Website-only deprecation and successor cadence for the 46-day ENS archives.

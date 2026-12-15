@@ -5,7 +5,9 @@ const require = createRequire(import.meta.url);
 // The order of a catalog page's sections, and the example frame's third tab:
 // the prompt a reader hands to a coding agent. Tab switching, keyboard reach,
 // the clipboard, and whether three tabs fit a phone's frame are all things
-// `npm test` has no browser to see. Nothing here loads the explorer's data.
+// `npm test` has no browser to see. This spec also checks that the DOI badge
+// loads locally and links to the catalog citation. Nothing here loads the
+// explorer's data.
 
 const PAGE = "/catalog/noaa-gfs-forecast/";
 // STAC publishes separately; accept either spelling during the label rollout.
