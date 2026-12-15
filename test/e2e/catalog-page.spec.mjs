@@ -200,7 +200,7 @@ test("every collection renders the exact STAC onboarding variant", async ({ page
     const textarea = page.locator('[data-prompt="example-1-variant-3"] textarea');
     if (variant) {
       expect(variant.label).toMatch(PROMPT_LABEL);
-      expect(await textarea.inputValue()).toBe(variant.code);
+      await expect(textarea).toHaveValue(variant.code);
     } else await expect(textarea).toHaveCount(0);
     await expect(page.locator(".prompt-views")).toHaveCount(0);
   }
