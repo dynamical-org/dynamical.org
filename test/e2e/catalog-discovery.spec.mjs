@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { blockCatalogDoiBadge } from "./catalog-doi-badge.mjs";
 
 const MODEL = "/catalog/models/noaa-gefs/";
 const DATASET = "/catalog/noaa-gefs-forecast-35-day/";
@@ -31,6 +32,7 @@ test("model links show a single compact four-detail line that fits on a phone", 
 });
 
 test("catalog fragments open the model directory and keyboard users can reach the original dataset docs", async ({ page, request }) => {
+  await blockCatalogDoiBadge(page);
   await page.goto(DATASET);
   await expect(page.getByRole("heading", { name: "Variables", exact: true })).toBeVisible();
   const datasetTitle = await page.getByRole("heading", { level: 1 }).innerText();
@@ -212,6 +214,7 @@ test("GEFS emphasizes analysis grid spacing across sections and compares timing 
 });
 
 test("the comparison legend appears only with differing facts and matches the dataset detail note", async ({ page }) => {
+  await blockCatalogDoiBadge(page);
   const expectLegendPresence = async () => {
     const boldFacts = page.getByRole("definition").locator("strong:visible");
     await expect(page.getByText(/^Bold values\b/)).toHaveCount(await boldFacts.count() > 0 ? 1 : 0);

@@ -52,7 +52,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # Playwright starts the Eleventy dev server itself (see webServer in
       # playwright.config.mjs), so there is no separate build step.
-      - run: npm run test:e2e
+      - name: Run scheduled chart checks
+        if: github.event_name == 'schedule'
+        run: npm run test:e2e -- test/e2e/scorecard.spec.mjs
+      - name: Run full browser suite
+        if: github.event_name != 'schedule'
+        run: npm run test:e2e
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: failure()
         with:
