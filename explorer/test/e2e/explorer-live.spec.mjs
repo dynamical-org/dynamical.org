@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-import { blockCatalogDoiBadge } from "../../../test/e2e/catalog-doi-badge.mjs";
 import { celsius, distance, expectState, pixelAt, wrapBundle } from "./explorer-harness.mjs";
 
 // The offline spec proves the explorer against a fixture. This one opens real
@@ -17,7 +16,6 @@ for (const [id, kind] of [
 ]) {
   test(`the ${kind} GFS forecast page draws a live frame from the published store`, async ({ page }) => {
     await wrapBundle(page);
-    await blockCatalogDoiBadge(page);
     await page.goto(`/catalog/${id}/`);
     await page.getByRole("button", { name: "Load interactive map" }).click();
     await expectState(page, "ready", 120_000);
