@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { createRequire } from "node:module";
-import { blockCatalogDoiBadge } from "./catalog-doi-badge.mjs";
 const require = createRequire(import.meta.url);
 
 // The order of a catalog page's sections, and the example frame's third tab:
@@ -18,7 +17,22 @@ const gfsVariants = catalog.entries.find(e => e.id === "noaa-gfs-forecast").exam
 const gfsPrompt = gfsVariants.find(v => v.language === "text");
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
-test.beforeEach(({ page }) => blockCatalogDoiBadge(page));
+
+test("the DOI badge loads locally and links to the catalog citation without Zenodo", async ({ page, baseURL }) => {
+  const siteOrigin = new URL(baseURL).origin;
+  await page.route(url => url.origin !== siteOrigin, route => route.abort());
+  await page.goto("/catalog/google-pardig-lr-analysis/");
+
+  const link = page.getByRole("link", { name: "DOI", exact: true });
+  await expect(link).toHaveAttribute("href", "https://doi.org/10.5281/zenodo.18777399");
+  const badge = link.getByRole("img", { name: "DOI", exact: true });
+  await expect(badge).toBeVisible();
+  expect(await badge.evaluate(img => new URL(img.currentSrc, document.baseURI).origin)).toBe(siteOrigin);
+  expect(await badge.evaluate(async img => {
+    await img.decode();
+    return img.naturalWidth > 0 && img.naturalHeight > 0;
+  })).toBe(true);
+});
 
 // Document order of the page's landmarks, by the text that names each one.
 const order = (page) =>

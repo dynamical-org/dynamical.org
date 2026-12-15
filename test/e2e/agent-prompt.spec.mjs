@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { blockCatalogDoiBadge } from "./catalog-doi-badge.mjs";
 
 // The copy control (the migration prompt, the pill on the home page, and the
 // prompt tab on every dataset page) is one delegated click
@@ -117,7 +116,6 @@ for (const [width, align] of [[900, "center"], [1440, "start"]]) {
 test("the dataset ID row copies the id on one line", async ({ page }) => {
   const id = "ecmwf-ifs-ens-forecast-46-day-6-hourly-1-5-degree";
   await page.setViewportSize({ width: 375, height: 800 });
-  await blockCatalogDoiBadge(page);
   await page.goto(`/catalog/${id}/`);
   const rows = page.locator(".catalog-item > table").first().locator("tr");
   const block = rows.first().locator(".agent-prompt[data-prompt=dataset-id]");
@@ -142,7 +140,6 @@ test("a failed ID copy shows the message and the whole id", async ({ page }) => 
     });
   });
   await page.setViewportSize({ width: 375, height: 800 });
-  await blockCatalogDoiBadge(page);
   await page.goto(`/catalog/${id}/`);
   await page.evaluate(() => {
     navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
