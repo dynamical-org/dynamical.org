@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createRequire } from "node:module";
+import { blockCatalogDoiBadge } from "./catalog-doi-badge.mjs";
 const require = createRequire(import.meta.url);
 
 // The order of a catalog page's sections, and the example frame's third tab:
@@ -17,6 +18,7 @@ const gfsVariants = catalog.entries.find(e => e.id === "noaa-gfs-forecast").exam
 const gfsPrompt = gfsVariants.find(v => v.language === "text");
 
 test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+test.beforeEach(({ page }) => blockCatalogDoiBadge(page));
 
 // Document order of the page's landmarks, by the text that names each one.
 const order = (page) =>
@@ -185,7 +187,11 @@ for (const width of WIDTHS) {
   });
 }
 
-test("every collection renders the exact STAC onboarding variant", async ({ page }) => {
+test("every collection renders the exact STAC onboarding variant", async ({ page, baseURL }) => {
+  // This loop checks rendered prompt content. Keep all its requests on the local site.
+  const siteOrigin = new URL(baseURL).origin;
+  await page.route(url => url.origin !== siteOrigin, route => route.abort());
+
   const { entries } = catalog;
   expect(entries.length).toBeGreaterThan(0);
   for (const entry of entries) {
