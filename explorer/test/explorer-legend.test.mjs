@@ -99,3 +99,28 @@ test("other fluxes in W m⁻², and UV-B's small one, are still sampled", () => 
   // a shortwave name in other units is not assumed to be in W m⁻²
   assert.equal(initialRange("J m-2", data, "downward_short_wave_radiation_flux_surface").kind, "sample");
 });
+
+test("a dry or light opening frame cannot cap precipitation rates below 10 mm/h", () => {
+  for (const path of ["/precipitation_rate_surface", "precipitation_surface", "group/average_precipitation_rate_surface"]) {
+    for (const data of [[0, 0], [0, 0.000166]]) {
+      assert.deepEqual(initialRange("kg m-2 s-1", data, path), { min: 0, max: 10 / 3600, kind: "fixed" }, path);
+    }
+  }
+});
+
+test("precipitation in mm/h and mm per second uses the same physical maximum", () => {
+  for (const [units, max] of [["mm/h", 10], ["mm s-1", 10 / 3600]]) {
+    assert.deepEqual(initialRange(units, [0, 1], "precipitation_surface"), { min: 0, max, kind: "fixed" });
+  }
+});
+
+test("precipitation totals and unrelated fluxes keep their sampled range", () => {
+  for (const [units, path] of [
+    ["kg m-2", "total_precipitation_surface"],
+    ["mm", "precipitation_surface"],
+    ["kg m-2 s-1", "precipitation/runoff_surface"],
+    ["kg m-2 s-1", "aerosol_emission_flux_atmosphere_dust_dry_below_10um"],
+  ]) {
+    assert.equal(initialRange(units, [0, 4], path).max, 4, path);
+  }
+});

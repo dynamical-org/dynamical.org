@@ -367,6 +367,8 @@ In a box of fixed height the map shrinks to fit, down to that floor.
   - Units that are recognisably Celsius use a fixed −40..50.
   - Shortwave and solar fluxes in W m⁻² (not UV-B) use a fixed 0..1000: they run from
     0 at night to ~1000 by day, so any one step's sample misdraws the others.
+  - Precipitation rates use a fixed linear 0..10 mm/h (0..0.00278 kg m⁻² s⁻¹).
+    Accumulated precipitation stays sampled.
   - Everything else uses the 2nd–98th percentile of one fixed reference read: the
     block and chunk at the initial view's centre, sampled at a stride (≤100k
     values). For whole-grid chunks (the virtual stores) that is the whole grid at the

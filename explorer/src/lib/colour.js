@@ -19,6 +19,17 @@ export function isShortwave(units, path) {
   return /^W m(\*\*|\^)?-2$/.test(String(units ?? "").trim()) && /short_wave|solar/.test(name) && !/uv/.test(name);
 }
 
+/** 10 mm/h in native units. One kg of water per square metre is one mm. */
+const PRECIPITATION_RANGE = [0, 10 / 3600];
+
+function precipitationRange(units, path) {
+  const name = String(path ?? "").split("/").pop();
+  if (!/(^|_)precipitation(_|$)/.test(name)) return null;
+  const u = String(units ?? "").trim();
+  if (u === "mm/h") return [0, 10];
+  return /^(kg m(\*\*|\^)?-2|mm) s(\*\*|\^)?-1$/.test(u) ? PRECIPITATION_RANGE : null;
+}
+
 /**
  * Decode an xarray `_FillValue` attribute: a number, or base64 of a
  * little-endian float64 (how xarray writes NaN/inf fill values to zarr v3).
@@ -153,18 +164,20 @@ export function legendParts(range, units) {
 }
 
 /**
- * The colour range for a variable from its first sample. Celsius and shortwave fluxes get
- * their fixed ranges. A sample that is empty or one value (e.g. all-zero precipitation)
+ * The colour range for a variable from its first sample. Celsius, shortwave fluxes and
+ * precipitation rates get fixed ranges. For other variables, an empty or constant sample
  * gives a provisional range: shown, but not frozen, so a later sample can replace it (see
  * settleRange).
  * @param {string} units
  * @param {ArrayLike<number>} data
- * @param {string} [path] the variable's array path (its name picks out shortwave fluxes)
+ * @param {string} [path] the variable's array path
  * @returns {{ min: number, max: number, kind: "fixed" | "sample", status?: string, provisional?: boolean }}
  */
 export function initialRange(units, data, path) {
   if (isCelsius(units)) return { min: CELSIUS_RANGE[0], max: CELSIUS_RANGE[1], kind: "fixed" };
   if (isShortwave(units, path)) return { min: SHORTWAVE_RANGE[0], max: SHORTWAVE_RANGE[1], kind: "fixed" };
+  const rain = precipitationRange(units, path);
+  if (rain) return { min: rain[0], max: rain[1], kind: "fixed" };
   const r = sampleRange(data);
   return r.status === "ok" ? { ...r, kind: "sample" } : { ...r, kind: "sample", provisional: true };
 }
