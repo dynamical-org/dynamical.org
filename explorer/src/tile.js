@@ -7,6 +7,12 @@ import * as zarr from "zarrita";
 import { toFloat32 } from "./lib/colour.js";
 import { stepFlags } from "./lib/dims.js";
 
+// Apply after LinearRescale clamps to [0, 1], before the colormap lookup.
+export const SquareRoot = {
+  name: "squareRoot",
+  inject: { "fs:DECKGL_FILTER_COLOR": "color.rgb = sqrt(color.rgb);" },
+};
+
 const SampleTexture2DArray = {
   name: "sampleTexture2DArray",
   fs: `uniform sampleTexture2DArrayUniforms {\n  float layerIndex;\n} sampleTexture2DArray;\n`,
@@ -121,11 +127,12 @@ export async function readGridSample(info, selection, signal, maxSamples = 100_0
   return toFloat32(grid.data, info);
 }
 
-export function makeRenderTile({ layerIndex, colormapTexture, colormapIndex, min, max }) {
+export function makeRenderTile({ layerIndex, colormapTexture, colormapIndex, min, max, sqrt }) {
   return (data) => ({
     renderPipeline: [
       { module: SampleTexture2DArray, props: { dataTex: data.texture, layerIndex } },
       { module: LinearRescale, props: { rescaleMin: min, rescaleMax: max } },
+      ...(sqrt ? [{ module: SquareRoot, props: {} }] : []),
       { module: Colormap, props: { colormapTexture, colormapIndex, reversed: false } },
     ],
   });

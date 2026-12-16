@@ -103,14 +103,14 @@ test("other fluxes in W m⁻², and UV-B's small one, are still sampled", () => 
 test("a dry or light opening frame cannot cap precipitation rates below 10 mm/h", () => {
   for (const path of ["/precipitation_rate_surface", "precipitation_surface", "group/average_precipitation_rate_surface"]) {
     for (const data of [[0, 0], [0, 0.000166]]) {
-      assert.deepEqual(initialRange("kg m-2 s-1", data, path), { min: 0, max: 10 / 3600, kind: "fixed" }, path);
+      assert.deepEqual(initialRange("kg m-2 s-1", data, path), { min: 0, max: 10 / 3600, kind: "fixed", sqrt: true }, path);
     }
   }
 });
 
 test("precipitation in mm/h and mm per second uses the same physical maximum", () => {
   for (const [units, max] of [["mm/h", 10], ["mm s-1", 10 / 3600]]) {
-    assert.deepEqual(initialRange(units, [0, 1], "precipitation_surface"), { min: 0, max, kind: "fixed" });
+    assert.deepEqual(initialRange(units, [0, 1], "precipitation_surface"), { min: 0, max, kind: "fixed", sqrt: true });
   }
 });
 
@@ -122,5 +122,16 @@ test("precipitation totals and unrelated fluxes keep their sampled range", () =>
     ["kg m-2 s-1", "aerosol_emission_flux_atmosphere_dust_dry_below_10um"],
   ]) {
     assert.equal(initialRange(units, [0, 4], path).max, 4, path);
+  }
+});
+
+test("light rain ticks occupy the same fraction of the bar for hourly and per-second rates", () => {
+  for (const units of ["kg m-2 s-1", "mm s-1", "mm/h"]) {
+    const legend = legendParts(initialRange(units, [0], "precipitation_surface"), units);
+    assert.equal(legend.units, "mm/h");
+    for (const { value, position } of legend.ticks) {
+      assert.ok(Math.abs(10 * position ** 2 - value) < 1e-10);
+    }
+    assert.ok(legend.ticks.some(({ value }) => value > 0 && value < 1));
   }
 });

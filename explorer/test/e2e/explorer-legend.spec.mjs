@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
-import { PAGE, expectState, loadMap, offline } from "./explorer-harness.mjs";
+import { PAGE, cubehelix, distance, expectState, loadMap, offline, pixelAt } from "./explorer-harness.mjs";
 
 // Marsh (2026-09-29): the legend wrapped. It sat at the end of the times row
 // ("Init … · Lead … · Valid …"), which alone nearly fills the strip, so for anything
@@ -135,7 +135,7 @@ const legendLayout = (page) =>
     const content = { left: s.left + parseFloat(cs.paddingLeft), right: s.right - parseFloat(cs.paddingRight) };
     const l = legend.getBoundingClientRect();
     // Lines each text of the legend takes: a Range's rects, grouped by their top.
-    const lines = [...legend.querySelectorAll("span")]
+    const lines = [...legend.querySelectorAll("span:not(:has(canvas))")]
       .filter((e) => e.textContent)
       .map((e) => {
         const r = document.createRange();
@@ -273,4 +273,23 @@ test("a whole-grid chunk's range is sampled from the whole grid, not the tile at
   expect(range.kind).toBe("sample");
   expect(range.min, `range ${range.min}–${range.max}`).toBeLessThan(5);
   expect(range.max, `range ${range.min}–${range.max}`).toBeGreaterThan(95);
+});
+
+test("2.5 mm/h draws the middle colour and lines up with the middle of the legend", async ({ page }) => {
+  const rate = 2.5 / 3600;
+  await openWith(page, [variable({ name: "precipitation_surface", units: "kg m-2 s-1", lo: rate, hi: rate })], {
+    width: 1280,
+    height: 900,
+  });
+  const rgb = await pixelAt(page, -94, 37);
+  expect(distance(rgb, cubehelix(0.5))).toBeLessThan(10);
+  const legend = page.locator(".explorer-legend");
+  await expect(legend).toContainText("mm/h");
+  const bar = await legend.locator("canvas").boundingBox();
+  const tick = await legend.getByText("2.5", { exact: true }).boundingBox();
+  expect(Math.abs(tick.x + tick.width / 2 - bar.x - bar.width / 2)).toBeLessThan(1);
+
+  await page.setViewportSize({ width: 320, height: 900 });
+  const labels = await legend.locator("span span").evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect()));
+  for (let i = 1; i < labels.length; i++) expect(labels[i].left - labels[i - 1].right).toBeGreaterThan(2);
 });

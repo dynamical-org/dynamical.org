@@ -1,6 +1,7 @@
 import { Layer, project32 } from "@deck.gl/core";
 import { Model } from "@luma.gl/engine";
 import { Colormap, LinearRescale } from "@developmentseed/deck.gl-raster/gpu-modules";
+import { SquareRoot } from "../tile.js";
 
 const leadUniform = {
   name: "lead",
@@ -41,7 +42,7 @@ export class CellChunkLayer extends Layer {
   initializeState() {
     const { id, buffer, vertexCount } = this.props;
     const model = new Model(this.context.device, {
-      ...this.getShaders({ vs, fs, modules: [project32, leadUniform, LinearRescale, Colormap] }),
+      ...this.getShaders({ vs, fs, modules: [project32, leadUniform, LinearRescale, ...(this.props.sqrt ? [SquareRoot] : []), Colormap] }),
       id,
       topology: "triangle-list",
       vertexCount,
