@@ -151,7 +151,7 @@ export function mount(el, options) {
     info: /** @type {import("./source.js").VariableInfo | null} */ (null),
     pinnedIdx: /** @type {number[]} */ ([]),
     stepIndex: 0,
-    range: /** @type {{ min: number, max: number, kind: "fixed" | "sample", status?: string } | null} */ (null),
+    range: /** @type {{ min: number, max: number, kind: "fixed" | "sample", sqrt?: boolean, status?: string } | null} */ (null),
     ranges: new Map(),
     prefetch: /** @type {{ base: string, r0: number, c0: number, data: Float32Array } | null} */ (null),
     /** Aborted by Stop loading (replaced on resume), and by destroy. */
@@ -502,6 +502,7 @@ export function mount(el, options) {
       const { sel, block } = selectionFor(info, s.pinnedIdx, s.stepIndex);
       const base = baseKey(info, s.pinnedIdx, block);
       const layerIndex = s.stepIndex - block.start;
+      const paint = { layerIndex, min: range.min, max: range.max, sqrt: range.sqrt, colormapTexture: s.colormap, colormapIndex: COLORMAP };
       for (const offset of info.grid?.wrapOffsets ?? [0]) {
         const id = `${base}|r${s.retry}|w${offset}`;
         ids.add(id);
@@ -509,7 +510,7 @@ export function mount(el, options) {
         if (info.native) {
           layers.push(new NativeCellLayer({
             id, info, selection: sel, geometry: s.geometry, signal: s.abort.signal,
-            paint: { layerIndex, min: range.min, max: range.max, colormapTexture: s.colormap, colormapIndex: COLORMAP },
+            paint,
             maxRequests: opts.maxRequests ?? MAX_REQUESTS,
             ...cb,
           }));
@@ -523,14 +524,8 @@ export function mount(el, options) {
             source: info.rasterSources.get(offset),
             selection: sel,
             getTileData: cb.getTileData,
-            renderTile: makeRenderTile({
-              layerIndex,
-              colormapTexture: s.colormap,
-              colormapIndex: COLORMAP,
-              min: range.min,
-              max: range.max,
-            }),
-            updateTriggers: { renderTile: [layerIndex, range.min, range.max] },
+            renderTile: makeRenderTile(paint),
+            updateTriggers: { renderTile: [layerIndex, range.min, range.max, range.sqrt] },
             maxRequests: opts.maxRequests ?? MAX_REQUESTS,
             maxCacheSize: MAX_CACHE_TILES,
             debounceTime: 50,
@@ -587,12 +582,20 @@ export function mount(el, options) {
     timesEl.replaceChildren(...parts.flatMap((part, i) => (i ? [" · ", part] : [part])));
   }
 
-  /** Low value, colour bar, high value and units; one value for a constant sample. */
+  /** Show intermediate rates on the square-root bar and endpoints on linear bars. */
   function updateLegend() {
     const { info, range } = s;
     const p = info && range ? legendParts(range, info.units) : null;
     const withUnits = (v, u) => (u ? `${v} ${u}` : v);
-    legendCanvas.hidden = p?.kind !== "range";
+    legendCanvas.hidden = p?.kind !== "range" && p?.kind !== "ticks";
+    if (p?.kind === "ticks") {
+      const labels = p.ticks.map(({ value, position }) =>
+        h("span", { textContent: value, style: `left: ${position * 100}%` }),
+      );
+      legendEl.replaceChildren(h("span", {}, [legendCanvas, ...labels]), p.units);
+      return;
+    }
+    legendEl.replaceChildren(legendMin, legendCanvas, legendMax);
     legendMin.textContent = !p ? "" : p.kind === "none" ? "No data" : p.kind === "single" ? withUnits(p.value, p.units) : p.low;
     legendMax.textContent = p?.kind === "range" ? withUnits(p.high, p.units) : "";
   }

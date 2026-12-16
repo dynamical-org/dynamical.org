@@ -19,14 +19,16 @@ export function isShortwave(units, path) {
   return /^W m(\*\*|\^)?-2$/.test(String(units ?? "").trim()) && /short_wave|solar/.test(name) && !/uv/.test(name);
 }
 
-/** 10 mm/h in native units. One kg of water per square metre is one mm. */
-const PRECIPITATION_RANGE = [0, 10 / 3600];
+// One kg of water per square metre is one mm.
+const MAX_MM_H = 10;
+const PRECIPITATION_RANGE = [0, MAX_MM_H / 3600];
+const RAIN_TICKS = [0, 0.5, 1, 2.5, 5, MAX_MM_H].map((value) => ({ value, position: Math.sqrt(value / MAX_MM_H) }));
 
 function precipitationRange(units, path) {
   const name = String(path ?? "").split("/").pop();
   if (!/(^|_)precipitation(_|$)/.test(name)) return null;
   const u = String(units ?? "").trim();
-  if (u === "mm/h") return [0, 10];
+  if (u === "mm/h") return [0, MAX_MM_H];
   return /^(kg m(\*\*|\^)?-2|mm) s(\*\*|\^)?-1$/.test(u) ? PRECIPITATION_RANGE : null;
 }
 
@@ -150,12 +152,13 @@ export function formatUnits(units) {
  * What the legend shows for a colour range: the low and high values (with enough digits to
  * tell them apart) and units; one value for a constant sample; nothing numeric when the
  * sample had no values.
- * @param {{ min: number, max: number, status?: string }} range
+ * @param {{ min: number, max: number, sqrt?: boolean, status?: string }} range
  * @param {string | undefined} units
- * @returns {{ kind: "none" } | { kind: "single", value: string, units: string } | { kind: "range", low: string, high: string, units: string }}
+ * @returns {{ kind: "none" } | { kind: "single", value: string, units: string } | { kind: "range", low: string, high: string, units: string } | { kind: "ticks", units: string, ticks: { value: number, position: number }[] }}
  */
 export function legendParts(range, units) {
   if (range.status === "empty") return { kind: "none" };
+  if (range.sqrt) return { kind: "ticks", units: "mm/h", ticks: RAIN_TICKS };
   const u = formatUnits(units);
   if (range.status === "flat") return { kind: "single", value: formatValue(range.min, 6), units: u };
   let digits = 3;
@@ -171,13 +174,13 @@ export function legendParts(range, units) {
  * @param {string} units
  * @param {ArrayLike<number>} data
  * @param {string} [path] the variable's array path
- * @returns {{ min: number, max: number, kind: "fixed" | "sample", status?: string, provisional?: boolean }}
+ * @returns {{ min: number, max: number, kind: "fixed" | "sample", sqrt?: boolean, status?: string, provisional?: boolean }}
  */
 export function initialRange(units, data, path) {
   if (isCelsius(units)) return { min: CELSIUS_RANGE[0], max: CELSIUS_RANGE[1], kind: "fixed" };
   if (isShortwave(units, path)) return { min: SHORTWAVE_RANGE[0], max: SHORTWAVE_RANGE[1], kind: "fixed" };
   const rain = precipitationRange(units, path);
-  if (rain) return { min: rain[0], max: rain[1], kind: "fixed" };
+  if (rain) return { min: rain[0], max: rain[1], kind: "fixed", sqrt: true };
   const r = sampleRange(data);
   return r.status === "ok" ? { ...r, kind: "sample" } : { ...r, kind: "sample", provisional: true };
 }
