@@ -52,8 +52,15 @@ module.exports = async function () {
         ? link.href.replace("https://stac.dynamical.org", process.env.STAC_BASE_URL)
         : link.href;
       const collection = await fetch(href, STAC_FETCH_OPTIONS);
+      const subsCadence = IFS_ENS_SUBS_CADENCES.get(collection.id);
+      // Keep metadata and Earthmover readmes in sync until STAC publishes the extension.
+      if (subsCadence) {
+        collection.description_summary = collection.description_summary?.replace(
+          "The last forecast published will be the 2026-12-31 00Z run. No new forecasts will be initialized from 2027-01-01 onward.",
+          "The last forecast published will be the 2027-01-15 00Z run. No new forecasts will be initialized from 2027-01-16 onward.",
+        );
+      }
       const entry = { status: "live", ...reshapeStacCollection(collection) };
-      const subsCadence = IFS_ENS_SUBS_CADENCES.get(entry.id);
       return subsCadence
         ? { ...entry, status: "deprecated", ens_subs_cadence: subsCadence }
         : entry;
