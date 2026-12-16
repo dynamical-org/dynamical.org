@@ -124,6 +124,7 @@ for (const { name, path, charts } of PAGES) {
     const legends = await page.locator('[class*="-swatches"]').allTextContents();
     expect(legends.length, `${name} drew no legend`).toBeGreaterThan(0);
     expect(legends.join("\n")).not.toContain(", virtual");
+    expect(legends.join("\n")).not.toContain("Google WeatherNext 3, 48 hour");
 
     expect(errors, `${name} logged console errors`).toEqual([]);
   });
@@ -488,8 +489,6 @@ const LEGEND_ORDER = [
   "Google WeatherNext 2",
   "Google WeatherNext 3, 15 day, 0.1 degree",
   "Google WeatherNext 3, 15 day, 0.05 degree, station-trained",
-  "Google WeatherNext 3, 48 hour, 0.1 degree",
-  "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained",
 ];
 
 // Holds a drawn chart to the fixed-order rule and its ranks:
@@ -709,8 +708,6 @@ for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {
       "ECCC HRDPS",
       "Google WeatherNext 3, 15 day, 0.1 degree, virtual",
       "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual",
-      "Google WeatherNext 3, 48 hour, 0.1 degree, virtual",
-      "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual",
     ];
     // Day 0 has a tenth place. Day 1 ties two models for ninth.
     const leads = Array.from({ length: 10 }, (_, lead) =>
@@ -1020,7 +1017,7 @@ async function queriedLeads(page, variable, metric) {
         )
           .toArray()
           .map((r) => r.toJSON())
-          .filter((r) => sc.modelCoversRegion(r.model));
+          .filter((r) => sc.modelCoversRegion(r.model) && !r.model.startsWith("Google WeatherNext 3, 48 hour,"));
         const leads = new Map();
         for (const { lead, model, value } of rows) {
           if (!leads.has(lead)) leads.set(lead, []);

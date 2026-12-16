@@ -574,6 +574,8 @@ export async function renderMetric(
       stationFilter = `AND station_id IN (${ids})`;
     }
 
+    // The 48-hour products repeat the 15-day models with more frequent starts.
+    // Keep one series per grid so those starts don't take a second rank.
     const rows = await query(`
       SELECT
         CAST(lead_time / ${NANOSECONDS_PER_DAY} AS INTEGER) AS lead_time_days,
@@ -582,6 +584,10 @@ export async function renderMetric(
       FROM '${STATS_URL}'
       WHERE variable = '${variable}'
         AND metric = '${resolvedMetric}'
+        AND model NOT IN (
+          'Google WeatherNext 3, 48 hour, 0.1 degree, virtual',
+          'Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual'
+        )
         AND "window" IN (${encodedWindows})
         ${stationFilter}
       GROUP BY lead_time_days, model
