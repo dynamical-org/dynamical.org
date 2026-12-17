@@ -13,9 +13,9 @@ eleventyComputed:
 ---
 
 <div class="content">
-  <div>
-    <a href="/scorecard">Scorecard</a>
-    > {{ state.name }}
+  <div role="navigation" aria-label="Scorecard breadcrumbs">
+    <a href="/scorecard/">United States</a>
+    &gt; <span aria-current="page">{{ state.name }}</span>
   </div>
   <div class='responsive-flex'>
     <h1>{{ state.name }}</h1>

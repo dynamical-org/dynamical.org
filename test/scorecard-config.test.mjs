@@ -23,26 +23,43 @@ const {
   `data:text/javascript,${encodeURIComponent(readFileSync(SCORECARD_JS, "utf8"))}`
 );
 
-test("HRDPS and its bias correction are excluded from country plots", () => {
-  for (const model of ["ECCC HRDPS", "ECCC HRDPS (bc)"]) {
-    assert.equal(modelCoversRegion(model), false);
-    assert.equal(modelCoversRegion(model, { scope: "country" }), false);
-    assert.equal(modelCoversRegion(model, { scope: "station" }), true);
-  }
+test("HRDPS is excluded from country plots", () => {
+  assert.equal(modelCoversRegion("ECCC HRDPS"), false);
+  assert.equal(modelCoversRegion("ECCC HRDPS", { scope: "country", stateAbbr: "NY" }), false);
   assert.equal(modelCoversRegion("NOAA GFS"), true);
 });
 
 test("HRDPS state coverage requires the whole state, not just some stations", () => {
-  for (const model of ["ECCC HRDPS", "ECCC HRDPS (bc)"]) {
-    for (const stateAbbr of ["IN", "OR", "VA", "NY", "DC"]) {
-      assert.equal(modelCoversRegion(model, { scope: "state", stateAbbr }), true);
-    }
-    for (const stateAbbr of ["IL", "AK", "WY", "NC", "CA", undefined]) {
-      assert.equal(modelCoversRegion(model, { scope: "state", stateAbbr }), false);
-    }
-    assert.equal(modelCoversRegion(model, { scope: "country", stateAbbr: "NY" }), false);
+  for (const stateAbbr of ["IN", "OR", "VA", "NY", "DC"]) {
+    assert.equal(modelCoversRegion("ECCC HRDPS", { scope: "state", stateAbbr }), true);
+  }
+  for (const stateAbbr of ["IL", "AK", "WY", "NC", "CA", undefined]) {
+    assert.equal(modelCoversRegion("ECCC HRDPS", { scope: "state", stateAbbr }), false);
   }
   assert.equal(modelCoversRegion("NOAA GFS", { scope: "state", stateAbbr: "IL" }), true);
+});
+
+test("HRDPS keeps the scorer's one-cell tolerance in both rotated grid directions", () => {
+  // Inverse-projected with the CF mapping: y just below the southern edge,
+  // then x just beyond the western edge, each inside and outside one cell.
+  for (const [latitude, longitude, covered] of [
+    [41.59648, -114.694858, true],
+    [41.58148, -114.694858, false],
+    [51.3662953, -138.9139391, true],
+    [51.3629792, -138.9290493, false],
+  ]) {
+    assert.equal(modelCoversRegion("ECCC HRDPS", { scope: "station", latitude, longitude }), covered);
+  }
+});
+
+test("CONUS models are excluded in Alaska and territories at state and station scope", () => {
+  for (const scope of ["state", "station"]) {
+    for (const stateAbbr of ["AK", "PR", "GU"]) {
+      assert.equal(modelCoversRegion("NOAA HRRR", { scope, stateAbbr }), false);
+      assert.equal(modelCoversRegion("NOAA GFS", { scope, stateAbbr }), true);
+    }
+    assert.equal(modelCoversRegion("NOAA HRRR", { scope, stateAbbr: "WA" }), true);
+  }
 });
 
 const rows = (lead, values) =>
@@ -236,7 +253,6 @@ const GEFS = "NOAA GEFS";
 const HRRR = "NOAA HRRR";
 const HRDPS = "ECCC HRDPS";
 const REFS = "NOAA REFS, virtual";
-const NEW_MODEL = "Newly Published Model, virtual";
 const TRAINED = "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual";
 const score = (model, lead_time_days, value, stations) => ({ model, lead_time_days, value, stations });
 
@@ -262,6 +278,24 @@ test("a change of reference preserves order, computes signed differences and han
   assert.equal(later.models.find((model) => model.name === IFS).selected.state, "missing");
 });
 
+test("tied displayed scores have equal differences across a rounding boundary", () => {
+  const input = [score(IFS, 1, 0.2751, 100), score(GFS, 1, 0.2749, 100), score(GEFS, 1, 0.2700, 100)];
+  const { models } = compareForecasts(input, { variable: "precipitation_surface", metric: "ETS", lead: 1 });
+  const gfs = models.find(({ name }) => name === GFS).selected;
+  const gefs = models.find(({ name }) => name === GEFS).selected;
+  assert.equal(gfs.rank, gefs.rank);
+  assert.equal(gfs.difference, gefs.difference);
+  assert.equal(gfs.difference.toFixed(2), "-0.01");
+  assert.equal(gfs.value, 0.2749);
+});
+
+test("reference differences retain significant small precipitation changes", () => {
+  const input = [score(IFS, 1, 0.00001232, 100), score(GFS, 1, 0.0000125, 100)];
+  const { models } = compareForecasts(input, { variable: "precipitation_surface", metric: "MAE", lead: 1 });
+  const gfs = models.find(({ name }) => name === GFS).selected;
+  assert.equal(gfs.difference.toPrecision(3), "2.00e-7");
+});
+
 test("coverage uses the best covered visible score on each lead and preserves earlier counts", () => {
   const input = [
     score(GFS, 1, 3, 100), score(IFS, 1, 4, 96), score(HRRR, 1, 2, 97),
@@ -278,10 +312,10 @@ test("coverage uses the best covered visible score on each lead and preserves ea
   assert.equal(hrrr.selected.state, "horizon");
 });
 
-test("known horizons and domains explain different gaps, while unknown and null models stay visible", () => {
+test("known horizons and domains explain different gaps while null scores remain missing", () => {
   const input = [
     score(HRRR, 1, 2, 85), score(HRRR, 5, null, 0), score(HRDPS, 1, 1, 25),
-    score(GFS, 5, 3, 100), score(IFS, 5, null, 0), score(NEW_MODEL, 5, 2.5, 75),
+    score(GFS, 5, 3, 100), score(IFS, 5, null, 0),
   ];
   const comparison = compareForecasts(input, { variable: "temperature_2m", metric: "RMSE", lead: 5 });
   const model = (name) => comparison.models.find((m) => m.name === name);
@@ -289,9 +323,6 @@ test("known horizons and domains explain different gaps, while unknown and null 
   assert.equal(model(IFS).selected.state, "missing");
   assert.equal(model(HRRR).cells.get(1).value, 2);
   assert.deepEqual(comparison.outOfDomain.map((m) => m.name), [HRDPS]);
-  assert.equal(comparison.models[0].name, NEW_MODEL);
-  assert.equal(comparison.models[0].short, NEW_MODEL);
-  assert.equal(comparison.models[0].type, null);
 });
 
 test("CRPS excludes point and mean-only forecasts, and a target metric ranks without reference differences", () => {

@@ -1,6 +1,6 @@
 // Client-side scorecard charts: DuckDB-WASM for parquet queries, Observable Plot for rendering.
 
-const STATS_URL = "https://assets.dynamical.org/scorecard/statistics.parquet";
+export const STATS_URL = "https://assets.dynamical.org/scorecard/statistics.parquet";
 const ASOS_BASE = "https://data.source.coop/dynamical/asos-parquet";
 
 const OBS_COLORS = { temperature_2m: "#591e71", precipitation_surface: "#253494" };
@@ -16,6 +16,29 @@ const HRDPS_STATES = new Set([
   "ND", "NH", "NJ", "NY", "OH", "OR", "PA", "RI", "SD", "VA", "VT", "WA",
   "WI", "WV",
 ]);
+
+// Native grid centers from the HRDPS STAC collection's cube:dimensions, with
+// one cell of tolerance on each edge, as in the scorecard's station sampler.
+// https://stac.dynamical.org/eccc-hrdps-forecast/collection.json
+function hrdpsCoversStation(latitude, longitude) {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return true;
+  const radians = Math.PI / 180;
+  const lat = latitude * radians;
+  // CF pole (36.08852°N, 65.305142°E), with true north at rotated longitude 0.
+  const pole = 36.08852 * radians;
+  const delta = (longitude - 245.305142) * radians;
+  const sinLat = Math.sin(lat);
+  const cosLat = Math.cos(lat);
+  const cosDelta = Math.cos(delta);
+  const x = Math.atan2(cosLat * Math.sin(delta),
+    sinLat * Math.cos(pole) + cosLat * Math.sin(pole) * cosDelta) / radians;
+  const y = Math.asin(sinLat * Math.sin(pole) - cosLat * Math.cos(pole) * cosDelta) / radians;
+  const inExtent = (value, min, max, size) => {
+    const cell = (max - min) / (size - 1);
+    return value >= min - cell && value <= max + cell;
+  };
+  return inExtent(x, -14.821220, 42.306283, 2540) && inExtent(y, -12.302501, 16.700001, 1290);
+}
 
 const GLOBAL = "Global";
 const CONUS = "Continental United States";
@@ -71,22 +94,22 @@ const MODELS = [
   },
   {
     name: "Google WeatherNext 3, 15 day, 0.1 degree, virtual", short: "WN3",
-    producer: "Google", type: "point", domain: GLOBAL, hours: 360,
+    producer: "Google", type: "mean", domain: GLOBAL, hours: 360,
     catalog: "google-weathernext3-forecast-15-day-0-1-degree-virtual",
   },
   {
     name: "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual", short: "WN3 stn",
-    producer: "Google", type: "point", domain: GLOBAL, hours: 360, stationTrained: true, temperatureOnly: true,
+    producer: "Google", type: "mean", domain: GLOBAL, hours: 360, stationTrained: true, temperatureOnly: true,
     catalog: "google-weathernext3-forecast-15-day-0-05-degree-virtual",
   },
   {
     name: "Google WeatherNext 3, 48 hour, 0.1 degree, virtual", short: "WN3 48h",
-    producer: "Google", type: "point", domain: GLOBAL, hours: 48,
+    producer: "Google", type: "mean", domain: GLOBAL, hours: 48,
     catalog: "google-weathernext3-forecast-48-hour-0-1-degree-virtual",
   },
   {
     name: "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual", short: "WN3 48h stn",
-    producer: "Google", type: "point", domain: GLOBAL, hours: 48, stationTrained: true, temperatureOnly: true,
+    producer: "Google", type: "mean", domain: GLOBAL, hours: 48, stationTrained: true, temperatureOnly: true,
     catalog: "google-weathernext3-forecast-48-hour-0-05-degree-virtual",
   },
 ];
@@ -106,10 +129,11 @@ function supportsMetric({ type }, metric) {
   return metric !== "CRPS" || !type || type === "members";
 }
 
-function domainExclusion(model, { scope = "country", stateAbbr } = {}) {
+function domainExclusion(model, { scope = "country", stateAbbr, latitude, longitude } = {}) {
   if (model.domain === HRDPS_DOMAIN) {
     if (scope === "country") return "its domain does not cover the whole country";
     if (scope === "state" && !HRDPS_STATES.has(stateAbbr)) return "its domain does not cover the whole state";
+    if (scope === "station" && !hrdpsCoversStation(latitude, longitude)) return "its domain does not cover this station";
   }
   if (model.domain === CONUS && ["AK", "HI", "AS", "FM", "GU", "MH", "MP", "PR", "PW", "VI"].includes(stateAbbr)) {
     return "its domain is limited to the continental United States";
@@ -118,7 +142,13 @@ function domainExclusion(model, { scope = "country", stateAbbr } = {}) {
 }
 
 export function modelCoversRegion(model, region) {
-  return !domainExclusion(modelInfo(model.replace(/ \(bc\)$/, "")), region);
+  return !domainExclusion(modelInfo(model), region);
+}
+
+function hiddenByFilter(model, { regional, stationTrained }) {
+  if (!regional && isRegional(model)) return "Regional models";
+  if (!stationTrained && model.stationTrained) return "Station-trained models";
+  return null;
 }
 
 export const METRIC_CONFIG = {
@@ -232,22 +262,22 @@ function comparisonLeads(rows) {
 
 export function compareForecasts(rows, {
   variable, metric, lead, reference = DEFAULT_REFERENCE, regional = true, stationTrained = true,
-  scope = "country", stateAbbr,
+  scope = "country", stateAbbr, latitude, longitude,
 }) {
   const cfg = METRIC_CONFIG[metric];
+  const unit = scoreUnit(cfg, variable);
   const modelsInFile = new Set(rows.map(({ model }) => model));
   const modelList = [
     ...MODELS,
     ...[...modelsInFile].filter((name) => !MODEL_BY_NAME.has(name)).sort().map(modelInfo),
-  ].filter((model) => (regional || !isRegional(model)) &&
-    (stationTrained || !model.stationTrained) &&
+  ].filter((model) => !hiddenByFilter(model, { regional, stationTrained }) &&
     (!model.temperatureOnly || variable === "temperature_2m" || modelsInFile.has(model.name)));
 
   const excluded = [];
   const outOfDomain = [];
   const eligible = [];
   for (const model of modelList) {
-    const reason = domainExclusion(model, { scope, stateAbbr });
+    const reason = domainExclusion(model, { scope, stateAbbr, latitude, longitude });
     if (reason) outOfDomain.push({ ...model, reason });
     else if (!supportsMetric(model, metric)) excluded.push(model);
     else eligible.push(model);
@@ -279,7 +309,9 @@ export function compareForecasts(rows, {
       return [day, {
         ...score,
         state: "score",
-        difference: Number.isFinite(baseline) ? score.value - baseline : null,
+        difference: Number.isFinite(baseline)
+          ? Number(formatScore(score.value, unit)) - Number(formatScore(baseline, unit))
+          : null,
         lowCoverage: score.stations < bestCoverage.get(day) * 0.97,
       }];
     }));
@@ -501,7 +533,11 @@ function element(tag, text) {
   return node;
 }
 
-const MODEL_TYPES = { point: "Point forecast", members: "Ensemble with individual members", mean: "Ensemble mean only" };
+const MODEL_TYPES = {
+  point: "Point forecast",
+  members: "Ensemble with individual members",
+  mean: "Scored on the supplied ensemble mean",
+};
 
 export function renderModelsKey(details) {
   const list = element("dl");
@@ -522,7 +558,7 @@ export function renderModelsKey(details) {
 function tags(model) {
   return [
     model.type === "point" ? "Point" : model.type === "members" ? "Ensemble" :
-      model.type === "mean" ? "Mean only" : "Unclassified",
+      model.type === "mean" ? "Mean" : "Unclassified",
     ...(isRegional(model) ? ["Regional"] : []),
     ...(model.stationTrained ? ["Station-trained"] : []),
   ].join(" · ");
@@ -591,7 +627,6 @@ function buildPlotRows(list, models, unit, reference, showDifference) {
   list.replaceChildren(...models.map((model) => {
     const row = element("li");
     row.dataset.model = model.name;
-    row.tabIndex = 0;
     row.title = `${model.name} · ${tags(model)}`;
     const label = element("div");
     label.append(element("span", model.selected.rank ?? "–"), element("strong", model.short));
@@ -619,12 +654,14 @@ function buildPlotRows(list, models, unit, reference, showDifference) {
 }
 
 function buildTableRows(body, models, leads, selectedLead, mode, unit) {
+  const hadFocus = body.contains(document.activeElement);
+  const previous = body.querySelector('th[tabindex="0"]')?.closest("tr").dataset.model;
   body.replaceChildren(...models.map((model) => {
     const row = element("tr");
     row.dataset.model = model.name;
     const name = element("th", model.short);
     name.scope = "row";
-    name.tabIndex = 0;
+    name.tabIndex = -1;
     name.title = model.name;
     row.append(name);
     for (const lead of leads) {
@@ -649,6 +686,26 @@ function buildTableRows(body, models, leads, selectedLead, mode, unit) {
     }
     return row;
   }));
+  const active = [...body.rows].find((row) => row.dataset.model === previous) ?? body.rows[0];
+  if (active) {
+    active.cells[0].tabIndex = 0;
+    if (hadFocus) active.cells[0].focus({ preventScroll: true });
+  }
+}
+
+function connectModelKeys(body) {
+  body.addEventListener("focusin", ({ target }) => {
+    const previous = body.querySelector('th[tabindex="0"]');
+    if (previous) previous.tabIndex = -1;
+    target.tabIndex = 0;
+  });
+  body.addEventListener("keydown", (event) => {
+    const index = event.target.parentElement.sectionRowIndex;
+    const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: body.rows.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    body.rows[next]?.cells[0].focus();
+  });
 }
 
 function selectControl(name, options) {
@@ -700,6 +757,22 @@ function connectHighlight(section) {
   }
 }
 
+function referenceMessage(model, comparison, options, settings, scoredModels) {
+  const name = `${model.short} reference`;
+  if (comparison.rule !== null) return `Differences from ${model.short}.`;
+  if (!supportsMetric(model, options.metric)) return `${name} cannot be scored for CRPS.`;
+  const filter = hiddenByFilter(model, settings);
+  if (filter) return `${name} hidden by the ${filter} filter.`;
+  const domain = domainExclusion(model, options);
+  if (domain) return `${name} outside the scoring domain because ${domain}.`;
+  if (!scoredModels.has(model.name)) return `${name} has no ${options.metric} scores for this window and location.`;
+  const selected = comparison.models.find(({ name }) => name === model.name)?.selected;
+  if (selected?.state === "horizon") {
+    return `${name} unavailable at this lead (beyond its ${horizonText(model.hours)} forecast horizon).`;
+  }
+  return `${name} unavailable at this lead.`;
+}
+
 function mountComparison(container, Plot, rows, options, settings, label) {
   const cfg = METRIC_CONFIG[options.metric];
   const unit = scoreUnit(cfg, options.variable);
@@ -723,21 +796,14 @@ function mountComparison(container, Plot, rows, options, settings, label) {
   stepper.append(previous, day, next);
   controls.append(stepper);
 
-  if (!target) {
-    const available = new Set(rows.map(({ model }) => model));
-    available.add(DEFAULT_REFERENCE);
-    available.add(settings.reference);
-    const choices = [...available].map(modelInfo).filter((model) =>
-      model.name === settings.reference || model.name === DEFAULT_REFERENCE ||
-      (modelCoversRegion(model.name, options) && supportsMetric(model, options.metric)),
-    ).sort((a, b) => a.short.localeCompare(b.short));
-    const reference = selectControl("Reference", choices.map(({ short, name }) => [short, name]));
-    reference.select.value = settings.reference;
-    reference.select.addEventListener("change", () => {
-      settings.reference = reference.select.value;
+  const referenceControl = target ? null : selectControl("Reference", []);
+  const scoredModels = new Set(rows.filter(({ value }) => Number.isFinite(value)).map(({ model }) => model));
+  if (referenceControl) {
+    referenceControl.select.addEventListener("change", () => {
+      settings.reference = referenceControl.select.value;
       draw();
     });
-    controls.append(reference.label);
+    controls.append(referenceControl.label);
   }
   controls.append(
     filterControl("Regional models", settings.regional, (checked) => {
@@ -778,6 +844,7 @@ function mountComparison(container, Plot, rows, options, settings, label) {
   corner.scope = "col";
   header.append(corner);
   const body = table.createTBody();
+  connectModelKeys(body);
   const headers = new Map(leads.map((lead) => {
     const button = leadButton(`Day ${lead}`, lead);
     const cell = element("th");
@@ -830,6 +897,18 @@ function mountComparison(container, Plot, rows, options, settings, label) {
     shownModels = comparison.models;
     modelRows = shownModels.filter((model) => model.selected.state !== "horizon");
     rule = comparison.rule;
+    if (referenceControl) {
+      const choices = shownModels.filter(({ name }) => scoredModels.has(name))
+        .sort((a, b) => a.short.localeCompare(b.short))
+        .map(({ short, name }) => new Option(short, name));
+      if (!choices.some(({ value }) => value === reference)) {
+        const unavailable = new Option(`${modelInfo(reference).short} (unavailable)`, reference);
+        unavailable.disabled = true;
+        choices.unshift(unavailable);
+      }
+      referenceControl.select.replaceChildren(...choices);
+      referenceControl.select.value = reference;
+    }
     day.textContent = `Day ${lead}`;
     previous.setAttribute("aria-disabled", String(lead === leads[0]));
     next.setAttribute("aria-disabled", String(lead === leads.at(-1)));
@@ -839,9 +918,8 @@ function mountComparison(container, Plot, rows, options, settings, label) {
       button.parentElement.toggleAttribute("data-selected", value === lead);
     }
     const direction = cfg.better === "lower" ? "Lower is better." : "Higher is better.";
-    const referenceNote = rule === null ? `${modelInfo(reference).short} reference unavailable at this lead.` :
-      `Differences from ${modelInfo(reference).short}.`;
-    const rankNote = target ? `Closest to the target of ${cfg.refValue} ranks first.` : `${direction} ${referenceNote}`;
+    const rankNote = target ? `Closest to the target of ${cfg.refValue} ranks first.` :
+      `${direction} ${referenceMessage(modelInfo(reference), comparison, options, settings, scoredModels)}`;
     caption.replaceChildren(
       element("strong", `${title} · ${lead * 24}–${(lead + 1) * 24} hours`),
       element("span", rankNote),
@@ -849,7 +927,7 @@ function mountComparison(container, Plot, rows, options, settings, label) {
 
     const messages = [];
     if (modelRows.every((model) => model.selected.state !== "score")) messages.push("No scores for the selected lead.");
-    if (modelRows.some((model) => model.selected.state === "score")) {
+    if (options.scope !== "station" && modelRows.some((model) => model.selected.state === "score")) {
       messages.push("Each score averages the stations shown for that model. Station sets can differ. ↓ marks coverage under 97% of the highest station count at this lead.");
     }
     if (comparison.outOfDomain.length) {
@@ -861,7 +939,7 @@ function mountComparison(container, Plot, rows, options, settings, label) {
       messages.push(`Beyond forecast horizon: ${beyond.map((model) => `${model.short} (${horizonText(model.hours)})`).join(", ")}.`);
     }
     if (comparison.excluded.length) {
-      messages.push(`CRPS requires individual ensemble members. Point and mean-only forecasts are excluded: ${comparison.excluded.map((model) => model.short).join(", ")}.`);
+      messages.push(`CRPS requires individual ensemble members. Excluded models: ${comparison.excluded.map((model) => model.short).join(", ")}.`);
     }
     notes.replaceChildren(...messages.map((message) => element("li", message)));
 
@@ -910,7 +988,7 @@ function mountComparison(container, Plot, rows, options, settings, label) {
 const renderState = new WeakMap();
 
 export async function renderMetric(container, {
-  variable, metric, series = "raw", stationIds, windowDays, scope = "country", stateAbbr,
+  variable, metric, series = "raw", stationIds, windowDays, scope = "country", stateAbbr, latitude, longitude,
 }) {
   metric ??= defaultMetric(variable);
   if (!metricsFor(variable).includes(metric)) metric = defaultMetric(variable);
@@ -937,7 +1015,7 @@ export async function renderMetric(container, {
 
   showStatus(container, METRIC_HEIGHT, "Loading…");
   try {
-    const options = { variable, metric, series, stationIds, windowDays, scope, stateAbbr };
+    const options = { variable, metric, series, stationIds, windowDays, scope, stateAbbr, latitude, longitude };
     const rows = await metricRows(options);
     if (renderState.get(container) !== state) return;
     reportUnknownModels(rows, context);

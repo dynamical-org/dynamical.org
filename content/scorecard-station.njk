@@ -30,11 +30,11 @@ eleventyComputed:
   }
 </style>
 <div class="content">
-  <div>
-    <a href="/scorecard">Scorecard</a>
-    >
+  <div role="navigation" aria-label="Scorecard breadcrumbs">
+    <a href="/scorecard/">United States</a>
+    &gt;
     <a href="/scorecard/us-state/{{ station.state_abbr | slug }}/">{{ station.state_name }}</a>
-    > {{ station.name }}
+    &gt; <span aria-current="page">{{ station.name }}</span>
   </div>
   <h1>{{ station.name }}</h1>
   <div class="station-layout">
@@ -202,7 +202,11 @@ eleventyComputed:
 
   function renderScore(kind) {
     const c = charts[kind];
-    renderMetric(c.score, { variable: c.variable, ...metricSelection(c.variable, c.metricEl.value), stationIds: [stationId], windowDays: c.windowDays, scope: 'station', stateAbbr: '{{ station.state_abbr }}' });
+    renderMetric(c.score, {
+      variable: c.variable, ...metricSelection(c.variable, c.metricEl.value),
+      stationIds: [stationId], windowDays: c.windowDays, scope: 'station',
+      stateAbbr: '{{ station.state_abbr }}', latitude: {{ station.latitude }}, longitude: {{ station.longitude }},
+    });
   }
   function renderVar(kind) {
     const c = charts[kind];

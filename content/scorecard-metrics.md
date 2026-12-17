@@ -12,7 +12,7 @@ permalink: /scorecard/metrics/
 
 Scorecard metrics compare forecast values against surface observations at each station and lead time. All metrics are computed over daily lead-time bins and averaged across initialization times within the selected window (90 or 180 days).
 
-Deterministic metrics (RMSE, MAE, Bias, ETS, Frequency Bias, HSS, FSS) are applied to the ensemble mean for ensemble models, or directly for deterministic models. The scorecard publishes CRPS only for ensembles with individual members. Point forecasts and products that provide only an ensemble mean are excluded from CRPS.
+Deterministic metrics (RMSE, MAE, Bias, ETS, Frequency Bias, HSS, FSS) are applied to the ensemble mean for ensemble models, or directly for deterministic models. The scorecard publishes CRPS only for ensembles with individual members.
 
 For precipitation, both forecast and observed values are first resampled to 6-hour averages before any metric is computed.
 
@@ -20,9 +20,9 @@ For precipitation, both forecast and observed values are first resampled to 6-ho
 
 The scorecard ranks models for the selected lead day. Lower errors and higher skill scores rank first. Bias ranks by distance from 0 and Frequency Bias by distance from 1. Scores tied at the displayed precision share a rank.
 
-The reference defaults to ECMWF IFS ENS. A difference is the model’s score minus the reference score at the same lead. Each mean uses the stations with a score for that model and lead, so station sets can differ. The scorecard flags means based on fewer than 97% of the highest station count at that lead.
+The reference defaults to ECMWF IFS ENS. To compute the difference at a lead, the scorecard subtracts the displayed reference score from the displayed model score. Scores use two decimal places, or three significant digits for scores in mm/s. Each mean uses the stations with a score for that model and lead, so station sets can differ. The scorecard flags means based on fewer than 97% of the highest station count at that lead.
 
-The model tags identify point forecasts, ensembles with individual members, and ensemble-mean-only products, as well as regional and station-trained forecasts. Hollow dots mark station-trained models. The Models key lists each product’s domain and forecast horizon.
+The model tags identify point forecasts, ensembles with individual members, and products scored on the supplied ensemble mean, as well as regional and station-trained forecasts. Hollow dots mark station-trained models. The Models key lists each product’s domain and forecast horizon.
 
 ## RMSE (Root Mean Square Error)
 
@@ -57,7 +57,7 @@ def bias(forecast, observed):
 
 ## CRPS (Continuous Ranked Probability Score)
 
-CRPS measures how well the full forecast probability distribution matches the observation. It decomposes into an accuracy term (mean absolute error of each ensemble member against the observation) minus a spread term (mean absolute difference between ensemble member pairs), rewarding ensembles that are both accurate and well-calibrated. Published CRPS scores require individual ensemble members, so they exclude point forecasts and ensemble-mean-only products. Units match the variable. A perfect forecast has CRPS = 0.
+CRPS measures how well the full forecast probability distribution matches the observation. It decomposes into an accuracy term (mean absolute error of each ensemble member against the observation) minus a spread term (mean absolute difference between ensemble member pairs), rewarding ensembles that are both accurate and well-calibrated. Published CRPS scores require individual ensemble members. Units match the variable. A perfect forecast has CRPS = 0.
 
 The spread term uses an efficient O(n log n) rank-weighted formulation rather than computing all O(n²) pairwise differences.
 

@@ -1343,8 +1343,13 @@ a.work-item:hover h3 { text-decoration: underline; }
     min-width: 2.3rem;
   }
 
+  .scorecard-dot-plot ol li {
+    padding-block: 0.25rem;
+  }
+
   .scorecard-dot-plot li > div:first-child small {
-    display: none;
+    padding-left: 2.3rem;
+    overflow-wrap: anywhere;
   }
 
   .scorecard-dot-plot li > div:last-child span + span {

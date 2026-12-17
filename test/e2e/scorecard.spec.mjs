@@ -16,6 +16,7 @@ import { expect, test } from "@playwright/test";
 // Must match the placeholder `showStatus` writes while a query is in flight; it
 // is the one chart state that is not yet a verdict.
 const LOADING_TEXT = "Loading…";
+const WINDOWS = ["180", "90", "30", "14", "7"];
 
 // A chart container holds a status <p> (loading, empty, or error) or a Plot
 // figure/svg. Any status other than the loading placeholder is terminal — the
@@ -118,19 +119,50 @@ for (const { name, path, charts } of PAGES) {
     const errors = collectPageErrors(page);
     await gotoOk(page, path);
 
+    const lookbacks = page.getByRole("combobox", { name: /lookback window/i });
+    await expect(lookbacks).toHaveCount(path.includes("/station/") ? 2 : 1);
+    for (const select of await lookbacks.all()) {
+      expect(await select.getByRole("option").evaluateAll((options) => options.map((option) => option.value))).toEqual(WINDOWS);
+      await expect(select).toHaveValue("180");
+    }
     for (const id of charts) {
       if (id.endsWith("-obs")) await expectPlot(page, id);
       else await expectComparison(page, id, id.startsWith("temperature") ? "RMSE (°C)" : "ETS");
     }
     const temperature = comparison(page, charts.find((id) => id.startsWith("temperature") && !id.endsWith("-obs")));
     const hrdps = temperature.getByRole("rowheader", { name: "HRDPS", exact: true });
-    if (path === "/scorecard/") await expect(hrdps).toHaveCount(0);
-    else await expect(hrdps).toBeVisible();
-
+    const country = page.getByRole("navigation", { name: "Scorecard breadcrumbs" });
+    if (path === "/scorecard/") {
+      await expect(hrdps).toHaveCount(0);
+      await expect(country.getByRole("link")).toHaveCount(0);
+      await expect(country.getByText("United States", { exact: true })).toBeVisible();
+    } else {
+      await expect(hrdps).toBeVisible();
+      await expect(country.getByRole("link", { name: "United States" })).toHaveAttribute("href", "/scorecard/");
+    }
 
     expect(errors, `${name} logged console errors`).toEqual([]);
   });
 }
+
+test("station coordinates exclude HRDPS in Austin and state wiring excludes CONUS models in Anchorage", async ({ page }) => {
+  for (const [path, id, model] of [
+    ["/scorecard/station/AUS/", "temperature_2m-score", "HRDPS"],
+    ["/scorecard/station/PANC/", "temperature_2m-score", "HRRR"],
+    ["/scorecard/us-state/ak/", "temperature-chart", "HRRR"],
+  ]) {
+    await gotoOk(page, path);
+    await expectComparison(page, id, "RMSE (°C)");
+    const box = comparison(page, id);
+    await expect(box.getByRole("rowheader", { name: model, exact: true })).toHaveCount(0);
+    await expect(box.getByText(new RegExp(`Outside the scoring domain:.*${model}`))).toBeVisible();
+    if (path.includes("/station/")) {
+      await expect(box.getByText(/Each score averages the stations/)).toHaveCount(0);
+    } else {
+      await expect(box.getByText(/Each score averages the stations/)).toBeVisible();
+    }
+  }
+});
 
 // A query that returns no rows is the failure mode that hid the 2026-07-19 units
 // change for nine days: nothing throws, so Sentry's global handlers see nothing
@@ -138,7 +170,7 @@ for (const { name, path, charts } of PAGES) {
 // that into an alert, and it is only useful if it fires on real drift and stays
 // silent otherwise — an alert that cries wolf on every offline station would be
 // muted within a week. Both directions are checked here against live data.
-test("an unpublished window reports drift while empty and all-null stations do not", async ({
+test("an unpublished window reports drift while an empty station does not", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -153,15 +185,7 @@ test("an unpublished window reports drift while empty and all-null stations do n
   // and the probe below is the only thing left to explain a captured event.
   await expectPlot(page, "temperature_2m-score");
 
-  const [dryStation] = await publishedQuery(page, `
-    SELECT station_id FROM '${SCORE_URL}'
-    WHERE "window" IN (604800000000, 604800000000000)
-      AND variable = 'precipitation_surface' AND metric = 'ETS'
-    GROUP BY station_id HAVING COUNT(value) = 0 LIMIT 1
-  `);
-  expect(dryStation?.station_id, "the file should contain an all-null ETS case").toBeTruthy();
-
-  const result = await page.evaluate(async ({ module, dryStation }) => {
+  const result = await page.evaluate(async (module) => {
     const { renderMetric } = await import(module);
     const box = document.getElementById("temperature_2m-score");
     const events = () => window.__sentryEvents.map((e) => e.message);
@@ -186,16 +210,8 @@ test("an unpublished window reports drift while empty and all-null stations do n
       stationIds: ["NOSUCHSTATION"],
       windowDays: 180,
     });
-    const emptyStation = { events: events(), message: shown() };
-
-    await renderMetric(box, {
-      variable: "precipitation_surface",
-      metric: "ETS",
-      stationIds: [dryStation],
-      windowDays: 7,
-    });
-    return { unknownWindow, emptyStation, allNull: { events: events(), message: shown() } };
-  }, { module: await scorecardModule(page), dryStation: dryStation.station_id });
+    return { unknownWindow, emptyStation: { events: events(), message: shown() } };
+  }, await scorecardModule(page));
 
   expect(result.unknownWindow.events.join("\n")).toMatch(
     /holds no 999-day window/,
@@ -212,8 +228,6 @@ test("an unpublished window reports drift while empty and all-null stations do n
     "There was an error loading this plot.",
   );
   expect(result.emptyStation.message).toMatch(/No RMSE data/);
-  expect(result.allNull.events).toEqual([]);
-  expect(result.allNull.message).toMatch(/No ETS scores/);
 });
 
 async function scorecardModule(page) {
@@ -263,6 +277,71 @@ async function expectComparison(page, id, label) {
   expect(await chartRows(box).count(), "score plot has no rows").toBeGreaterThan(0);
 }
 
+async function expectFiniteDots(box) {
+  const dots = await box.locator('svg g[aria-label="dot"] circle').evaluateAll((nodes) => nodes.map((node) =>
+    ["cx", "cy"].every((attr) => node.hasAttribute(attr) && Number.isFinite(Number(node.getAttribute(attr)))),
+  ));
+  expect(dots.length, "the plot has no scored dots").toBeGreaterThan(0);
+  expect(dots.every(Boolean), "every plotted score must have finite coordinates").toBe(true);
+}
+
+test("null scores make no dots and a new published model is shown as unclassified", async ({ page }) => {
+  // Produce the small parquet in DuckDB to exercise the same query as the site
+  // without depending on a dry station in the rolling published window.
+  await page.route("**/scorecard-test-fixture", (route) => route.fulfill({
+    contentType: "text/html",
+    body: '<main><div id="dry"></div><div id="partial"></div></main>',
+  }));
+  await gotoOk(page, "/scorecard-test-fixture");
+  const events = await page.evaluate(async () => {
+    const { initDB, renderMetric, STATS_URL } = await import("/scorecard.js");
+    const db = await initDB();
+    const conn = await db.connect();
+    try {
+      await conn.query(`COPY (
+        SELECT station_id, model, value, 'precipitation_surface' AS variable, 'ETS' AS metric,
+          604800000000000::BIGINT AS "window", 86400000000000::BIGINT AS lead_time
+        FROM (VALUES ('DRY', 'ECMWF IFS ENS', NULL), ('MIX', 'ECMWF IFS ENS', 0.2751),
+          ('MIX', 'Newly Published Model', 0.2749), ('MIX', 'NOAA GEFS', 0.2700),
+          ('MIX', 'NOAA GFS', NULL)) AS scores(station_id, model, value)
+      ) TO 'fixture.parquet' (FORMAT parquet)`);
+      await db.registerFileBuffer(STATS_URL, await db.copyFileToBuffer("fixture.parquet"));
+    } finally {
+      await conn.close();
+    }
+    const events = [];
+    window.Sentry = { captureException: (error) => events.push(error.message) };
+    const options = {
+      variable: "precipitation_surface", metric: "ETS", windowDays: 7,
+      scope: "station", stateAbbr: "IL", latitude: 41.97, longitude: -87.9,
+    };
+    await renderMetric(document.querySelector("#dry"), { ...options, stationIds: ["DRY"] });
+    const partial = document.querySelector("#partial");
+    for (let index = 0; index < 2; index++) {
+      await renderMetric(partial, { ...options, stationIds: ["MIX"] });
+    }
+    return events;
+  });
+  await expect(comparison(page, "dry").getByText(/No ETS scores/)).toBeVisible();
+  const partial = comparison(page, "partial");
+  await expectFiniteDots(partial);
+  await expect(partial.locator('svg g[aria-label="dot"] circle')).toHaveCount(3);
+  const published = chartRows(partial).filter({ hasText: "Newly Published Model" });
+  await expect(published.getByText("Unclassified", { exact: true })).toBeVisible();
+  for (const model of ["GFS", "HRDPS"]) {
+    const missing = chartRows(partial).filter({ has: page.getByText(model, { exact: true }) });
+    await expect(missing.getByText("No score", { exact: true })).toBeVisible();
+  }
+  const gefs = chartRows(partial).filter({ has: page.getByText("GEFS", { exact: true }) });
+  await expect.soft(published.getByText("−0.01", { exact: true })).toBeVisible({ timeout: 3000 });
+  await expect(gefs.getByText("−0.01", { exact: true })).toBeVisible();
+  await partial.getByRole("combobox", { name: "Table view" }).selectOption("difference");
+  await expect.soft(partial.getByRole("row", { name: /^Newly Published Model / }).getByRole("cell").nth(1)).toHaveText("−0.01", {
+    timeout: 3000,
+  });
+  expect(events).toEqual([expect.stringContaining("Newly Published Model")]);
+});
+
 test("selecting later leads ranks both views, keeps earlier scores and preserves keyboard focus", async ({ page }) => {
   await gotoOk(page, "/scorecard/");
   await expectComparison(page, "temperature-chart", "RMSE (°C)");
@@ -271,14 +350,15 @@ test("selecting later leads ranks both views, keeps earlier scores and preserves
   const initial = await names(chartRows(box));
   expect(await tableNames(box)).toEqual(initial);
   const dotOffsets = await box.evaluate((el) => {
-    const rows = [...el.querySelectorAll('ol li')];
+    const rows = [...el.querySelectorAll('ol li')].filter((row) => !row.textContent.includes("No score"));
     return [...el.querySelectorAll('svg g[aria-label="dot"] circle')].map((dot, index) => {
       const dotBox = dot.getBoundingClientRect();
       const rowBox = rows[index].getBoundingClientRect();
       return Math.abs(dotBox.y + dotBox.height / 2 - rowBox.y - rowBox.height / 2);
     });
   });
-  expect(dotOffsets).toHaveLength(initial.length);
+  expect(dotOffsets.length).toBeGreaterThan(0);
+  expect(dotOffsets).toHaveLength(await chartRows(box).filter({ hasNotText: "No score" }).count());
   expect(Math.max(...dotOffsets)).toBeLessThan(1);
   const hrrr = box.getByRole("row", { name: /^HRRR / });
   const earlierScore = await hrrr.getByRole("cell").nth(1).innerText();
@@ -310,6 +390,27 @@ test("selecting later leads ranks both views, keeps earlier scores and preserves
   await expect(box.getByRole("rowheader", { name: "GFS", exact: true })).toHaveCSS("color", activeColor);
 });
 
+test("Tab skips plot rows and enters the table models once, with arrow-key navigation", async ({ page }) => {
+  await gotoOk(page, "/scorecard/");
+  await expectComparison(page, "temperature-chart", "RMSE (°C)");
+  const box = comparison(page);
+  await box.getByRole("checkbox", { name: "Station-trained models" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(box.getByRole("combobox", { name: "Table view" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(day(box, 1)).toBeFocused();
+  await page.keyboard.press("Tab");
+  const models = box.getByRole("rowheader");
+  await expect(models.first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(models.nth(1)).toBeFocused();
+  const focused = await models.nth(1).textContent();
+  const plotRow = chartRows(box).filter({ has: page.getByText(focused, { exact: true }) });
+  await expect(plotRow).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Tab");
+  await expect(box.locator(":focus")).toHaveCount(0);
+});
+
 test("filters rerank the comparison and switching the reference changes only differences", async ({ page }) => {
   await gotoOk(page, "/scorecard/");
   const box = comparison(page);
@@ -328,11 +429,15 @@ test("filters rerank the comparison and switching the reference changes only dif
   expect(await names(chartRows(box))).toEqual(plotted);
   await reference.selectOption("NOAA RRFS, virtual");
   await day(box, 5).click();
-  await expect(box.getByText(/RRFS reference unavailable/)).toBeVisible();
+  await expect(box.getByText(/RRFS reference unavailable at this lead .*forecast horizon/)).toBeVisible();
   await expect(box.getByRole("row", { name: /^GFS / }).getByRole("cell").nth(5)).toHaveText("·");
   await day(box, 1).click();
 
   await box.getByRole("checkbox", { name: "Regional models" }).uncheck();
+  await expect(box.getByText(/RRFS reference hidden by the Regional models filter/)).toBeVisible();
+  await expect(reference).toHaveValue("NOAA RRFS, virtual");
+  await expect(reference.getByRole("option", { name: /^RRFS / })).toBeDisabled();
+  await expect(reference.getByRole("option", { name: "HRRR", exact: true })).toHaveCount(0);
   expect(await names(chartRows(box))).not.toContain("HRRR");
   await box.getByRole("checkbox", { name: "Station-trained models" }).uncheck();
   expect(await names(chartRows(box))).not.toContain("WN3 stn");
@@ -348,6 +453,24 @@ test("filters rerank the comparison and switching the reference changes only dif
   await expect(box.getByText(/target of 0/)).toBeVisible();
 });
 
+test("a GFS reference remains selected when switching to CRPS and recovers on RMSE", async ({ page }) => {
+  await gotoOk(page, "/scorecard/");
+  const box = comparison(page);
+  await expectComparison(page, "temperature-chart", "RMSE (°C)");
+  const reference = box.getByRole("combobox", { name: "Reference" });
+  await reference.selectOption("NOAA GFS");
+  await page.selectOption("#temp-metric", "CRPS");
+  await expectComparison(page, "temperature-chart", "CRPS (°C)");
+  await expect(reference).toHaveValue("NOAA GFS");
+  await expect(reference.getByRole("option", { name: /^GFS / })).toBeDisabled();
+  await expect(reference.getByRole("option", { name: "WN3", exact: true })).toHaveCount(0);
+  await expect(box.getByText(/GFS reference cannot be scored for CRPS/)).toBeVisible();
+  await page.selectOption("#temp-metric", "RMSE");
+  await expectComparison(page, "temperature-chart", "RMSE (°C)");
+  await expect(reference).toHaveValue("NOAA GFS");
+  await expect(box.getByText("Differences from GFS.")).toBeVisible();
+});
+
 test("at 360 pixels every comparison fits the page and its table scrolls with the model names", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   for (const { path, charts } of PAGES) {
@@ -355,6 +478,8 @@ test("at 360 pixels every comparison fits the page and its table scrolls with th
     const id = charts.find((name) => !name.endsWith("-obs"));
     await expectComparison(page, id, "RMSE (°C)");
     const box = comparison(page, id);
+    await expect(chartRows(box).getByText("Point · Regional", { exact: true }).first()).toBeVisible();
+    await expect(chartRows(box).getByText("Mean · Station-trained", { exact: true }).first()).toBeVisible();
     const table = box.getByRole("table");
     const view = box.getByRole("combobox", { name: "Table view" });
     await expect(view).toHaveValue("rank");
@@ -391,7 +516,6 @@ test("at 360 pixels every comparison fits the page and its table scrolls with th
   }
 });
 
-const WINDOWS = ["180", "90", "30", "14", "7"];
 test("station observations and scores update for every window and metric option", async ({ page }) => {
   const errors = collectPageErrors(page);
   await gotoOk(page, "/scorecard/station/YKM/");
@@ -404,31 +528,37 @@ test("station observations and scores update for every window and metric option"
     for (const window of WINDOWS) {
       await page.selectOption(`#${kind}-window`, window);
       await expectPlot(page, `${variable}-obs`);
-      await expectComparison(page, `${variable}-score`, label);
+      await expectStationMetric(page, `${variable}-score`, label);
     }
     // A short dry window can have undefined frequency bias and skill scores.
     await page.selectOption(`#${kind}-window`, "180");
     await expectPlot(page, `${variable}-obs`);
-    await expectComparison(page, `${variable}-score`, label);
+    await expectStationMetric(page, `${variable}-score`, label);
     const metricSelect = page.locator(`#${kind}-metric`);
     for (const metric of await metricSelect.getByRole("option").evaluateAll(
       (options) => options.map((option) => option.value),
     )) {
       await metricSelect.selectOption(metric);
-      await expectComparison(page, `${variable}-score`, metricTitle(metric, variable));
+      await expectStationMetric(page, `${variable}-score`, metricTitle(metric, variable));
     }
   }
   expect(errors).toEqual([]);
 });
 
-const SCORE_URL = "https://assets.dynamical.org/scorecard/statistics.parquet";
+async function expectStationMetric(page, id, label) {
+  const box = comparison(page, id);
+  await expect(box.getByRole("img", { name: label }).or(box.getByText(/^No .+ (data|scores) for the last /))).toBeVisible({
+    timeout: 90_000,
+  });
+}
+
 async function publishedQuery(page, sql) {
   return page.evaluate(async ({ module, sql }) => {
-    const { initDB } = await import(module);
+    const { initDB, STATS_URL } = await import(module);
     const db = await initDB();
     const conn = await db.connect();
     try {
-      return (await conn.query(sql)).toArray().map((row) =>
+      return (await conn.query(sql.replaceAll("$statistics", STATS_URL))).toArray().map((row) =>
         Object.fromEntries(Object.entries(row.toJSON()).map(
           ([key, value]) => [key, typeof value === "bigint" ? Number(value) : value],
         )),
@@ -452,7 +582,21 @@ test("every published metric can be selected and scored in its own units", async
   const errors = collectPageErrors(page);
   await gotoOk(page, "/scorecard/");
   await expectComparison(page, "temperature-chart", "RMSE (°C)");
-  const pairs = await publishedQuery(page, `SELECT DISTINCT variable, metric FROM '${SCORE_URL}' ORDER BY ALL`);
+  const published = await publishedQuery(page, "SELECT DISTINCT variable, metric, model FROM '$statistics' ORDER BY ALL");
+  const models = page.locator("details").filter({ has: page.getByText("Models", { exact: true }) });
+  await models.getByText("Models", { exact: true }).click();
+  const listedModels = await models.getByRole("link").allTextContents();
+  expect([...new Set(published.map(({ model }) => model))].filter((name) => !listedModels.includes(name)),
+    "published models missing from the Models key").toEqual([]);
+  const weatherNext3 = models.getByRole("link", { name: /Google WeatherNext 3/ });
+  await expect(weatherNext3).toHaveCount(4);
+  for (const link of await weatherNext3.all()) {
+    await expect(link.locator("..").getByText(/Scored on the supplied ensemble mean/)).toBeVisible();
+  }
+  const tempRows = chartRows(comparison(page));
+  for (const name of ["WN3", "WN3 stn", "WN3 48h", "WN3 48h stn", "REFS"]) {
+    await expect(tempRows.filter({ has: page.getByText(name, { exact: true }) }).getByText(/^Mean\b/)).toBeVisible();
+  }
   for (const [variable, select, id] of [
     ["temperature_2m", "#temp-metric", "temperature-chart"],
     ["precipitation_surface", "#precip-metric", "precipitation-chart"],
@@ -460,10 +604,11 @@ test("every published metric can be selected and scored in its own units", async
     const offered = await page.locator(select).getByRole("option").evaluateAll(
       (options) => options.map(({ value }) => value),
     );
-    expect(offered.toSorted()).toEqual(pairs.filter((p) => p.variable === variable).map((p) => p.metric));
+    expect(offered.toSorted()).toEqual([...new Set(published.filter((p) => p.variable === variable).map((p) => p.metric))]);
     for (const metric of offered) {
       await page.selectOption(select, metric);
       await expectComparison(page, id, metricTitle(metric, variable));
+      await expectFiniteDots(comparison(page, id));
       if (metric === "CRPS" || metric === "CRPS_bc") {
         const models = await names(chartRows(comparison(page, id)));
         expect(models.toSorted()).toEqual(["AIFS ENS", "GEFS", "IFS ENS", "RRFS ENS", "WN2"]);
@@ -489,6 +634,7 @@ for (const [index, days] of WINDOWS.slice(1).entries()) {
       for (const metric of metrics) {
         await select.selectOption(metric);
         await expectComparison(page, id, metricTitle(metric, variable));
+        await expectFiniteDots(comparison(page, id));
       }
     }
   });
@@ -517,7 +663,7 @@ test("country scores and coverage agree with individual station scores for days 
     await page.selectOption("#temp-metric", metric);
     await expectComparison(page, "temperature-chart", expectedLabel);
     const stations = await publishedQuery(page, `
-      SELECT lead_time / 86400000000000 AS day, station_id, value FROM '${SCORE_URL}'
+      SELECT lead_time / 86400000000000 AS day, station_id, value FROM '$statistics'
       WHERE variable = 'temperature_2m' AND metric = '${metric}' AND model = 'NOAA GFS'
         AND "window" IN (15552000000000, 15552000000000000)
         AND lead_time IN (86400000000000, 432000000000000) AND value IS NOT NULL
