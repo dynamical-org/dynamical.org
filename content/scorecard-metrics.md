@@ -12,7 +12,7 @@ permalink: /scorecard/metrics/
 
 Scorecard metrics compare forecast values against surface observations at each station and lead time. All metrics are computed over daily lead-time bins and averaged across initialization times within the selected window (90 or 180 days).
 
-Deterministic metrics (RMSE, MAE, Bias, ETS, Frequency Bias, HSS, FSS) are applied to the ensemble mean for ensemble models, or directly for deterministic models. CRPS is the only metric that uses individual ensemble members; for deterministic models it reduces to MAE.
+Deterministic metrics (RMSE, MAE, Bias, ETS, Frequency Bias, HSS, FSS) are applied to the ensemble mean for ensemble models, or directly for deterministic models. The scorecard publishes CRPS only for ensembles with individual members. Point forecasts and products that provide only an ensemble mean are excluded from CRPS.
 
 For precipitation, both forecast and observed values are first resampled to 6-hour averages before any metric is computed.
 
@@ -49,13 +49,13 @@ def bias(forecast, observed):
 
 ## CRPS (Continuous Ranked Probability Score)
 
-CRPS measures how well the full forecast probability distribution matches the observation. It decomposes into an accuracy term (mean absolute error of each ensemble member against the observation) minus a spread term (mean absolute difference between ensemble member pairs), rewarding ensembles that are both accurate and well-calibrated. For deterministic forecasts, CRPS reduces to MAE. Units match the variable. A perfect forecast has CRPS = 0.
+CRPS measures how well the full forecast probability distribution matches the observation. It decomposes into an accuracy term (mean absolute error of each ensemble member against the observation) minus a spread term (mean absolute difference between ensemble member pairs), rewarding ensembles that are both accurate and well-calibrated. Published CRPS scores require individual ensemble members, so they exclude point forecasts and ensemble-mean-only products. Units match the variable. A perfect forecast has CRPS = 0.
 
 The spread term uses an efficient O(n log n) rank-weighted formulation rather than computing all O(n²) pairwise differences.
 
 ```python
 def crps_ensemble(forecast, observed):
-    # For deterministic forecasts, reduces to MAE
+    # Mathematical fallback for point forecasts outside the published CRPS scores
     if "ensemble_member" not in forecast.dims:
         return mae(forecast, observed)
 
@@ -143,17 +143,17 @@ def fss(forecast, observed):
 
 ## Bias-Corrected Metrics
 
-Temperature metrics are also available in bias-corrected variants (RMSE_bc, MAE_bc, CRPS_bc). These remove the systematic offset between each model's grid-cell average and the point station measurement before computing the metric. Bias itself is not offered as a bias-corrected variant: the correction is a mean shift, so the bias of the corrected forecast is zero by construction on the window the correction was learned from.
+Raw scores are the default. Temperature also has model-calibrated variants (RMSE_bc, MAE_bc, CRPS_bc), which adjust forecasts before scoring. The scorecard offers Bias only for raw forecasts.
 
-NWP grid cells represent area-averages, but weather stations measure point values. A station in the upland corner of a grid cell will systematically read cooler than the cell average. This pixel-station representativeness error inflates all error metrics regardless of forecast skill.
+NWP grid cells represent area-averages, but weather stations measure point values. A station in the upland corner of a grid cell can systematically read cooler than the cell average.
 
-The correction factor is a single scalar per station per model, computed as the mean forecast-minus-observed difference over a 180-day window across all lead times:
+The correction is each model's mean forecast error (forecast minus observed) at a station over a recent 180-day window, pooled across all lead times.
 
 ```
 correction = mean(forecast - observed)  # per station, per model, 180 days
 ```
 
-This correction is then subtracted from every forecast value before computing metrics. It cannot systematically help or hurt any particular model type — it simply removes the fixed spatial mismatch between each model's grid representation and the station location.
+The correction is subtracted from every forecast value before scoring. It can remove persistent forecast bias as well as the systematic mismatch between the model grid cell and the station. During rescoring, some of the observations used to score the forecasts can also help fit the correction.
 
 Bias-corrected metrics are available for temperature only. Precipitation bias is multiplicative rather than additive, so a constant offset correction does not apply.
 
