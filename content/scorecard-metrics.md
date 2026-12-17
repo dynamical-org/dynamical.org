@@ -16,6 +16,14 @@ Deterministic metrics (RMSE, MAE, Bias, ETS, Frequency Bias, HSS, FSS) are appli
 
 For precipitation, both forecast and observed values are first resampled to 6-hour averages before any metric is computed.
 
+## Comparing forecasts
+
+The scorecard ranks models for the selected lead day. Lower errors and higher skill scores rank first. Bias ranks by distance from 0 and Frequency Bias by distance from 1. Scores tied at the displayed precision share a rank.
+
+The reference defaults to ECMWF IFS ENS. A difference is the model’s score minus the reference score at the same lead. Each mean uses the stations with a score for that model and lead, so station sets can differ. The scorecard flags means based on fewer than 97% of the highest station count at that lead.
+
+The model tags identify point forecasts, ensembles with individual members, and ensemble-mean-only products, as well as regional and station-trained forecasts. Hollow dots mark station-trained models. The Models key lists each product’s domain and forecast horizon.
+
 ## RMSE (Root Mean Square Error)
 
 Square root of the mean of squared differences between forecast and observed values. RMSE penalizes large errors more heavily than MAE. Units match the variable. A perfect forecast has RMSE = 0. Applied to temperature only.

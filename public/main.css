@@ -1064,30 +1064,298 @@ a.work-item:hover h3 { text-decoration: underline; }
   margin: 0;
 }
 
-/* Plot draws its legends and axes in system-ui; the charts take the site's face
-   instead. Plot's own rules are zero-specificity (:where) or SVG presentation
-   attributes, and any rule beats both. */
-.scorecard-chart figure > div,
 .scorecard-chart svg {
   font-family: inherit;
 }
 
-/* The metric plot is one tab stop; arrow keys move its legend ranking. With
-   the shading that follows the mouse, its cursor is the only hint that a lead
-   time can be picked. */
-.scorecard-chart figure > svg {
+.scorecard-comparison {
+  min-width: 0;
+  margin-bottom: 2.5rem;
+}
+
+.scorecard-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.4rem;
+  margin: 0 0 1rem;
+  font-size: 1.4rem;
+}
+
+.scorecard-controls label,
+.scorecard-controls [role="group"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.scorecard-comparison button {
+  font: inherit;
+  color: inherit;
   cursor: pointer;
 }
 
-.scorecard-chart figure > svg:focus-visible {
+.scorecard-controls button {
+  min-width: 3.2rem;
+  min-height: 3.2rem;
+  border: 1px solid var(--border-muted-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-color);
+}
+
+.scorecard-controls button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.scorecard-controls output {
+  min-width: 5.2rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.scorecard-comparison :focus-visible,
+.scorecard-models summary:focus-visible {
   outline: 2px solid var(--link-color);
-  outline-offset: 2px;
+  outline-offset: -2px;
+}
+
+.scorecard-comparison figcaption {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.6rem 0;
+  border-block: 1px solid var(--border-muted-color);
+}
+
+.scorecard-comparison figcaption span,
+.scorecard-comparison figure ul,
+.scorecard-comparison > small {
+  font-size: 1.3rem;
+  color: var(--muted-text);
+}
+
+.scorecard-dot-plot {
+  --scorecard-row-height: 34px;
+  --model-width: min(24rem, 33%);
+  --score-width: min(12rem, 31%);
+  position: relative;
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.scorecard-dot-plot > div {
+  position: absolute;
+  inset: 0 var(--score-width) auto var(--model-width);
+  pointer-events: none;
+}
+
+.scorecard-dot-plot ol,
+.scorecard-comparison figure ul {
+  padding: 0;
+  list-style: none;
+}
+
+.scorecard-dot-plot ol {
+  margin: 0;
+  padding-top: 30px;
+}
+
+.scorecard-dot-plot ol li {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--model-width) minmax(0, 1fr) var(--score-width);
+  align-items: center;
+  min-height: var(--scorecard-row-height);
+  border-bottom: 1px solid var(--popup-border);
+  line-height: 1.15;
+}
+
+.scorecard-dot-plot ol li + li {
+  margin-top: 0;
+}
+
+.scorecard-dot-plot li > div:first-child {
+  padding-right: 0.5rem;
+}
+
+.scorecard-dot-plot li > div:first-child span {
+  display: inline-block;
+  min-width: 2.4rem;
+  color: var(--muted-text);
+}
+
+.scorecard-dot-plot li strong {
+  overflow-wrap: anywhere;
+}
+
+.scorecard-dot-plot li > div:last-child {
+  grid-column: 3;
+  text-align: right;
+}
+
+.scorecard-dot-plot li > div:last-child span {
+  display: inline-block;
+}
+
+.scorecard-dot-plot li > div:last-child span + span {
+  margin-left: 0.6rem;
+  color: var(--muted-text);
+}
+
+.scorecard-dot-plot small {
+  display: block;
+  color: var(--muted-text);
+  font-size: 1.15rem;
+}
+
+.scorecard-dot-plot li > div:first-child small {
+  padding-left: 2.4rem;
+}
+
+.scorecard-dot-plot small[data-low-coverage] {
+  color: inherit;
+  font-weight: 600;
+}
+
+.scorecard-comparison figure ul {
+  margin: 0.8rem 0 1.5rem;
+}
+
+.scorecard-comparison figure ul li + li {
+  margin-top: 0.3rem;
+}
+
+.scorecard-leads {
+  overflow-x: auto;
+  max-width: 100%;
+  border-block: 1px solid var(--border-muted-color);
+}
+
+.scorecard-leads table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.scorecard-leads tr:not(:last-child) > *,
+.scorecard-leads thead th {
+  border-bottom: 1px solid var(--popup-border);
+}
+
+.scorecard-leads th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 10.6rem;
+  width: 16%;
+  max-width: 14rem;
+  overflow-wrap: anywhere;
+  background: var(--bg-color);
+  border-right: 1px solid var(--popup-border);
+}
+
+.scorecard-leads th:not(:first-child),
+.scorecard-leads td {
+  min-width: 3.6rem;
+  padding: 0.3rem 0.65rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.scorecard-leads th:not(:first-child) {
+  padding: 0;
+}
+
+.scorecard-leads th button {
+  width: 100%;
+  min-height: 3.2rem;
+  padding: 0.25rem 0.65rem;
+  border: 0;
+  background: transparent;
+  text-align: right;
+}
+
+.scorecard-leads [data-view="rank"] :is(th:not(:first-child), td) {
+  min-width: 2.6rem;
+}
+
+.scorecard-leads [data-selected] {
+  background: var(--surface-muted);
+  box-shadow: inset 1px 0 var(--link-color), inset -1px 0 var(--link-color);
+}
+
+.scorecard-leads [data-best] {
+  font-weight: 700;
+}
+
+.scorecard-comparison [data-highlighted] {
+  color: var(--link-color);
+}
+
+.scorecard-dot-plot [data-highlighted] {
+  outline: 1px solid var(--link-color);
+  outline-offset: -1px;
+}
+
+.scorecard-models {
+  margin: 1rem 0 3rem;
+}
+
+.scorecard-models summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.scorecard-models dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1rem;
+  font-size: 1.4rem;
+}
+
+.scorecard-models dt {
+  font-weight: 600;
+}
+
+.scorecard-models dd {
+  margin: 0;
+}
+
+.scorecard-models dd span {
+  display: block;
+  color: var(--muted-text);
+}
+
+@media (max-width: 540px) {
+  .scorecard-dot-plot {
+    --scorecard-row-height: 38px;
+    --model-width: min(13rem, 39%);
+    --score-width: min(11rem, 34%);
+    font-size: 1.3rem;
+  }
+
+  .scorecard-dot-plot li > div:first-child span {
+    min-width: 2.3rem;
+  }
+
+  .scorecard-dot-plot li > div:first-child small {
+    display: none;
+  }
+
+  .scorecard-dot-plot li > div:last-child span + span {
+    margin-left: 0.35rem;
+  }
 }
 
 /* Loading, empty, and error states replace the plot with a box of the same
    footprint (JS sets --chart-height to the height it would have drawn), so a
    failed chart is as visible as the chart it stands in for. */
-.scorecard-chart p {
+.scorecard-chart > p {
   display: flex;
   align-items: center;
   justify-content: center;

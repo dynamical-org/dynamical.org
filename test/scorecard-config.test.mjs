@@ -2,20 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-// Fast, offline companions to test/e2e/scorecard.spec.mjs. The e2e specs render
-// real charts and are the only thing that can catch the published parquet drifting
-// out from under the queries, but they need a browser and minutes of network, so
-// they run on demand. These checks cover the mistakes that are pure bookkeeping —
-// a metric named in one table and not the other, or lookback windows that differ
-// between pages — and they run in milliseconds on every `npm test`.
-
-const WEATHER_NEXT_3 = [
-  "Google WeatherNext 3, 15 day, 0.1 degree, virtual",
-  "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual",
-  "Google WeatherNext 3, 48 hour, 0.1 degree, virtual",
-  "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual",
-];
-
 const SCORECARD_JS = new URL("../public/scorecard.js", import.meta.url);
 
 // scorecard.js is browser ESM served as a static asset, so it is not reachable by
@@ -25,13 +11,11 @@ const SCORECARD_JS = new URL("../public/scorecard.js", import.meta.url);
 // instead of a copy of them.
 const {
   METRIC_CONFIG,
-  VARIABLE_METRICS,
-  DEFAULT_METRIC,
+  compareForecasts,
   encodedWindowValues,
+  metricKey,
+  metricSelection,
   initDB,
-  legendLabel,
-  modelColors,
-  metricModelColors,
   modelCoversRegion,
   rankWithinLead,
   scoreDistance,
@@ -59,68 +43,6 @@ test("HRDPS state coverage requires the whole state, not just some stations", ()
     assert.equal(modelCoversRegion(model, { scope: "country", stateAbbr: "NY" }), false);
   }
   assert.equal(modelCoversRegion("NOAA GFS", { scope: "state", stateAbbr: "IL" }), true);
-});
-
-test("legend labels drop the virtual suffix and leave other names alone", () => {
-  assert.equal(legendLabel("Google WeatherNext 2, virtual"), "Google WeatherNext 2");
-  assert.equal(legendLabel("ECMWF AIFS Single, virtual (bc)"), "ECMWF AIFS Single (bc)");
-  for (const model of ["NOAA GFS", "ECCC HRDPS (bc)", "Example, virtual-analysis"]) {
-    assert.equal(legendLabel(model), model);
-  }
-});
-
-test("every offered metric has display configuration", () => {
-  for (const [variable, metrics] of Object.entries(VARIABLE_METRICS)) {
-    for (const metric of metrics) {
-      assert.ok(
-        METRIC_CONFIG[metric],
-        `${variable} offers ${metric}, which has no METRIC_CONFIG entry; the ` +
-          "dropdown would fall back to the raw key and the chart would be " +
-          "labelled and scaled as RMSE",
-      );
-    }
-  }
-});
-
-// Spelled out in full rather than checked for a valid value: a metric filed
-// under the wrong direction is a valid value too, and it would silently put the
-// worst model first. Adding a metric means adding it here.
-const EXPECTED_DIRECTION = {
-  RMSE: "lower",
-  RMSE_bc: "lower",
-  MAE: "lower",
-  MAE_bc: "lower",
-  CRPS: "lower",
-  CRPS_bc: "lower",
-  ETS: "higher",
-  HSS: "higher",
-  FSS: "higher",
-  Bias: "target",
-  FrequencyBias: "target",
-};
-
-test("every metric declares which direction is better", () => {
-  for (const [metric, cfg] of Object.entries(METRIC_CONFIG)) {
-    assert.ok(
-      ["lower", "higher", "target"].includes(cfg.better),
-      `${metric} has no valid \`better\` direction, so its bars cannot be ordered`,
-    );
-    assert.equal(
-      cfg.better,
-      EXPECTED_DIRECTION[metric],
-      `${metric} is ordered as ${cfg.better}-is-better, but EXPECTED_DIRECTION ` +
-        `says ${EXPECTED_DIRECTION[metric] ?? "nothing: add it once its direction is confirmed"}`,
-    );
-  }
-  assert.deepEqual(
-    Object.keys(METRIC_CONFIG).sort(),
-    Object.keys(EXPECTED_DIRECTION).sort(),
-  );
-});
-
-test("target metrics aim at their optimum", () => {
-  assert.equal(METRIC_CONFIG.Bias.refValue, 0);
-  assert.equal(METRIC_CONFIG.FrequencyBias.refValue, 1);
 });
 
 const rows = (lead, values) =>
@@ -203,10 +125,6 @@ test("each lead is ranked on its own", () => {
   assert.deepEqual(ranksAt(ranked, 5), { "NOAA GFS": 2, "ECMWF IFS ENS": 1 });
 });
 
-// A tie is an equal computed distance, with no tolerance: Bias ±0.2 and Frequency
-// Bias 0.5/1.5 compute exactly equal distances and tie, while 0.9/1.1 land a few
-// ulps apart and do not. Titles round to three figures, so near-ties can look tied
-// there. Tied models share a rank and the next rank skips past them.
 test("tied scores share a rank and the next rank skips", () => {
   const twoPairs = rankWithinLead(
     rows(0, { A: 1, B: 1, C: 2, D: 2, E: 3 }),
@@ -220,7 +138,7 @@ test("tied scores share a rank and the next rank skips", () => {
   const fb = rankWithinLead(rows(0, { A: 0.5, B: 1.5, C: 2 }), METRIC_CONFIG.FrequencyBias);
   assert.deepEqual(ranksAt(fb, 0), { A: 1, B: 1, C: 3 });
   const nearTie = rankWithinLead(rows(0, { A: 0.9, B: 1.1 }), METRIC_CONFIG.FrequencyBias);
-  assert.deepEqual(Object.values(ranksAt(nearTie, 0)).sort(), [1, 2]);
+  assert.deepEqual(Object.values(ranksAt(nearTie, 0)), [1, 1]);
 });
 
 test("missing values are never ranked, in any direction", () => {
@@ -266,132 +184,6 @@ test("missing values are never ranked, in any direction", () => {
   assert.deepEqual(rankWithinLead([], METRIC_CONFIG.RMSE), []);
 });
 
-test("ranking keeps every row and leaves the input alone", () => {
-  const input = rows(0, { "NOAA GFS": 2, "NOAA HRRR": 1, "ECMWF IFS ENS": null });
-  const before = structuredClone(input);
-  const ranked = rankWithinLead(input, METRIC_CONFIG.RMSE);
-  assert.deepEqual(input, before);
-  assert.deepEqual(
-    ranked.map(({ rank, ...row }) => row),
-    input,
-    "rankWithinLead must not drop, reorder, or change rows",
-  );
-  assert.deepEqual(
-    ranked.map((r) => r.rank),
-    [2, 1, null],
-  );
-});
-
-test("missing scores cannot extend a model's horizon past its last finite score", () => {
-  const input = [
-    ...rows(0, { "NOAA HRRR": 3, "NOAA GFS": 1, "NOAA GEFS": 2, "ECCC HRDPS": null }),
-    ...rows(2, { "NOAA HRRR": NaN, "NOAA GFS": -1, "NOAA GEFS": 0, "New Model B": 2, "New Model A": 1 }),
-    ...rows(3, { "NOAA GEFS": 0, "ECMWF IFS ENS": -2 }),
-    ...rows(10, { "NOAA HRRR": Infinity, "ECCC HRDPS": null }),
-  ];
-  const original = modelColors(input.map((row) => row.model));
-  for (const shuffled of [input, [...input].reverse()]) {
-    const { domain, range } = metricModelColors(shuffled);
-    assert.deepEqual(domain, [
-      "NOAA GEFS", "ECMWF IFS ENS", "NOAA GFS", "New Model A", "New Model B", "NOAA HRRR", "ECCC HRDPS",
-    ]);
-    assert.deepEqual(range, domain.map((model) => original.range[original.domain.indexOf(model)]));
-  }
-});
-
-// Spelled out rather than derived, so a model pinned in the wrong place fails
-// here: producers NOAA, ECMWF, then ECCC and Google; families kept together,
-// deterministic before ensemble.
-test("the legend groups models by producer and family", () => {
-  const published = [
-    ...WEATHER_NEXT_3.toReversed(),
-    "Google WeatherNext 2, virtual",
-    "NOAA REFS, virtual",
-    "ECMWF AIFS ENS",
-    "NOAA GEFS",
-    "ECCC HRDPS",
-    "NOAA RRFS ENS, virtual",
-    "ECMWF IFS ENS",
-    "NOAA HRRR",
-    "ECMWF AIFS Single",
-    "NOAA RRFS, virtual",
-    "NOAA GFS",
-  ];
-  assert.deepEqual(modelColors(published).domain, [
-    "NOAA GFS",
-    "NOAA GEFS",
-    "NOAA HRRR",
-    "NOAA RRFS, virtual",
-    "NOAA RRFS ENS, virtual",
-    "NOAA REFS, virtual",
-    "ECMWF IFS ENS",
-    "ECMWF AIFS Single",
-    "ECMWF AIFS ENS",
-    "ECCC HRDPS",
-    "Google WeatherNext 2, virtual",
-    ...WEATHER_NEXT_3,
-  ]);
-});
-
-test("a model keeps its color whichever models share the chart", () => {
-  const published = [
-    "ECCC HRDPS",
-    "ECMWF AIFS ENS",
-    "ECMWF AIFS Single",
-    "ECMWF IFS ENS",
-    "Google WeatherNext 2, virtual",
-    ...WEATHER_NEXT_3,
-    "NOAA GEFS",
-    "NOAA GFS",
-    "NOAA HRRR",
-    "NOAA REFS, virtual",
-    "NOAA RRFS ENS, virtual",
-    "NOAA RRFS, virtual",
-  ];
-  const colorOf = (models) => {
-    const { domain, range } = modelColors(models);
-    return Object.fromEntries(domain.map((m, i) => [m, range[i]]));
-  };
-  const all = colorOf(published);
-  assert.equal(new Set(Object.values(all)).size, published.length, "colors collide");
-  for (const color of Object.values(all)) {
-    assert.ok(
-      !["#999999", "#FBAFE4", "#591E71", "#253494"].includes(color.toUpperCase()),
-      "model color collides with fallback or observations",
-    );
-  }
-  // The country page drops HRDPS; CRPS carries only the ensembles.
-  for (const subset of [
-    published.filter((m) => m !== "ECCC HRDPS"),
-    [
-      "ECMWF AIFS ENS",
-      "ECMWF IFS ENS",
-      "Google WeatherNext 2, virtual",
-      "NOAA GEFS",
-      "NOAA RRFS ENS, virtual",
-    ],
-    ["ECCC HRDPS", "NOAA HRRR"],
-    ...WEATHER_NEXT_3.map((model) => [model]),
-  ]) {
-    const colors = colorOf(subset);
-    for (const model of subset) assert.equal(colors[model], all[model], model);
-  }
-  // An unpinned model still gets a color, after the pinned ones in the legend.
-  const { domain } = modelColors(["Some New Model", ...published]);
-  assert.equal(domain.at(-1), "Some New Model");
-});
-
-test("each variable opens on a raw metric it offers", () => {
-  for (const [variable, metric] of Object.entries(DEFAULT_METRIC)) {
-    assert.ok(
-      VARIABLE_METRICS[variable]?.includes(metric),
-      `${variable} defaults to ${metric}, which is not in its metric list, so ` +
-        "no dropdown option would be preselected",
-    );
-    assert.doesNotMatch(metric, /_bc$/, `${variable} defaults to calibrated ${metric}`);
-  }
-});
-
 test("rejects with a catchable error, without reaching the CDN, when WebAssembly is unavailable", async () => {
   // A browser context without WebAssembly at all (e.g. Safari Lockdown Mode)
   // must not reach duckdb-wasm's unconditional feature-detection, which
@@ -412,41 +204,108 @@ test("window filters accept both published duration encodings", () => {
   ]);
 });
 
-// Each scorecard template hardcodes its own lookback options. The e2e specs walk
-// the selector on a station page only — station-filtered queries are cheap enough
-// to re-run a dozen times — so the other pages are covered by that run only for
-// as long as they offer the same windows. A window the pipeline does not publish
-// silently renders an empty chart.
-const WINDOW_SELECT_PAGES = [
-  ["content/scorecard.njk", "window"],
-  ["content/scorecard-state.njk", "window"],
-  ["content/scorecard-station.njk", "temp-window"],
-  ["content/scorecard-station.njk", "precip-window"],
-];
-
-function windowOptions(file, selectId) {
-  const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
-  const open = source.indexOf(`id="${selectId}"`);
-  assert.notEqual(open, -1, `${file} has no <select id="${selectId}">`);
-  const close = source.indexOf("</select>", open);
-  assert.notEqual(close, -1, `${file}'s ${selectId} select is unterminated`);
-  return [
-    ...source.slice(open, close).matchAll(/<option value="(\d+)"/g),
-  ].map((m) => Number(m[1]));
-}
-
-test("every page offers the same lookback windows", () => {
-  const [first, ...rest] = WINDOW_SELECT_PAGES;
-  const expected = windowOptions(...first);
-  assert.ok(expected.length > 1, `${first[0]} lists no window options`);
-
-  for (const page of rest) {
-    assert.deepEqual(
-      windowOptions(...page),
-      expected,
-      `${page[1]} in ${page[0]} offers different lookback windows than ` +
-        `${first[1]} in ${first[0]}; only the windows the e2e specs walk are ` +
-        "known to return data",
-    );
+test("default choices read raw scores and calibration only applies to supported temperature metrics", () => {
+  for (const [variable, choice, expected] of [
+    ["temperature_2m", undefined, "RMSE"],
+    ["precipitation_surface", undefined, "ETS"],
+    ["temperature_2m", "RMSE_bc", "RMSE_bc"],
+    ["temperature_2m", "MAE_bc", "MAE_bc"],
+    ["temperature_2m", "CRPS_bc", "CRPS_bc"],
+    ["temperature_2m", "Bias_bc", "RMSE"],
+    ["precipitation_surface", "MAE_bc", "ETS"],
+  ]) {
+    const { metric, series } = metricSelection(variable, choice);
+    assert.equal(metricKey(variable, metric, series), expected);
   }
+});
+
+test("scores that look equal share a rank and small precipitation scores still differ", () => {
+  const rmse = rankWithinLead(rows(1, { A: 1.5303, B: 1.531, C: 1.5355 }), METRIC_CONFIG.RMSE);
+  assert.deepEqual(ranksAt(rmse, 1), { A: 1, B: 1, C: 3 });
+  const precip = rankWithinLead(
+    rows(1, { A: 0.00001232, B: 0.00001234, C: 0.0000125 }),
+    METRIC_CONFIG.MAE,
+    "precipitation_surface",
+  );
+  assert.deepEqual(ranksAt(precip, 1), { A: 1, B: 1, C: 3 });
+});
+
+const IFS = "ECMWF IFS ENS";
+const GFS = "NOAA GFS";
+const GEFS = "NOAA GEFS";
+const HRRR = "NOAA HRRR";
+const HRDPS = "ECCC HRDPS";
+const REFS = "NOAA REFS, virtual";
+const NEW_MODEL = "Newly Published Model, virtual";
+const TRAINED = "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual";
+const score = (model, lead_time_days, value, stations) => ({ model, lead_time_days, value, stations });
+
+test("a change of reference preserves order, computes signed differences and handles a missing reference", () => {
+  const input = [
+    score(IFS, 1, 2, 100), score(GFS, 1, 1.5, 100), score(GEFS, 1, 2.2, 94),
+    score(GFS, 5, 3.7, 100), score(GEFS, 5, 3.5, 98),
+  ];
+  const options = { variable: "temperature_2m", metric: "RMSE", lead: 1 };
+  const first = compareForecasts(input, options);
+  const second = compareForecasts(input, { ...options, reference: GFS });
+  for (const comparison of [first, second]) {
+    assert.deepEqual(comparison.models.filter((m) => m.selected.rank).map((m) => m.name), [GFS, IFS, GEFS]);
+  }
+  assert.equal(first.models[0].selected.difference, -0.5);
+  assert.ok(Math.abs(first.models[2].selected.difference - 0.2) < 1e-10);
+  assert.equal(second.models[0].selected.difference, 0);
+  assert.equal(second.models[1].selected.difference, 0.5);
+
+  const later = compareForecasts(input, { ...options, lead: 5 });
+  assert.equal(later.rule, null);
+  assert.equal(later.models[0].selected.difference, null);
+  assert.equal(later.models.find((model) => model.name === IFS).selected.state, "missing");
+});
+
+test("coverage uses the best covered visible score on each lead and preserves earlier counts", () => {
+  const input = [
+    score(GFS, 1, 3, 100), score(IFS, 1, 4, 96), score(HRRR, 1, 2, 97),
+    score(GFS, 5, 3, 95), score(IFS, 5, 4, 93),
+  ];
+  const comparison = compareForecasts(input, { variable: "temperature_2m", metric: "RMSE", lead: 5 });
+  const ifs = comparison.models.find((model) => model.name === IFS);
+  const hrrr = comparison.models.find((model) => model.name === HRRR);
+  assert.equal(ifs.selected.stations, 93);
+  assert.equal(ifs.selected.lowCoverage, false);
+  assert.equal(ifs.cells.get(1).stations, 96);
+  assert.equal(ifs.cells.get(1).lowCoverage, true);
+  assert.equal(hrrr.cells.get(1).lowCoverage, false);
+  assert.equal(hrrr.selected.state, "horizon");
+});
+
+test("known horizons and domains explain different gaps, while unknown and null models stay visible", () => {
+  const input = [
+    score(HRRR, 1, 2, 85), score(HRRR, 5, null, 0), score(HRDPS, 1, 1, 25),
+    score(GFS, 5, 3, 100), score(IFS, 5, null, 0), score(NEW_MODEL, 5, 2.5, 75),
+  ];
+  const comparison = compareForecasts(input, { variable: "temperature_2m", metric: "RMSE", lead: 5 });
+  const model = (name) => comparison.models.find((m) => m.name === name);
+  assert.equal(model(HRRR).selected.state, "horizon");
+  assert.equal(model(IFS).selected.state, "missing");
+  assert.equal(model(HRRR).cells.get(1).value, 2);
+  assert.deepEqual(comparison.outOfDomain.map((m) => m.name), [HRDPS]);
+  assert.equal(comparison.models[0].name, NEW_MODEL);
+  assert.equal(comparison.models[0].short, NEW_MODEL);
+  assert.equal(comparison.models[0].type, null);
+});
+
+test("CRPS excludes point and mean-only forecasts, and a target metric ranks without reference differences", () => {
+  const input = [
+    score(GFS, 1, 0.1, 100), score(REFS, 1, 0.2, 90), score(IFS, 1, 0.4, 100),
+    score(GEFS, 1, 0.3, 100), score(TRAINED, 1, 0.05, 100),
+  ];
+  const crps = compareForecasts(input, { variable: "temperature_2m", metric: "CRPS", lead: 1 });
+  assert.deepEqual(crps.models.filter((m) => m.selected.rank).map((m) => m.name), [GEFS, IFS]);
+  assert.ok(crps.excluded.some((m) => m.name === REFS));
+  assert.ok(crps.excluded.some((m) => m.name === GFS));
+
+  const bias = compareForecasts(input, { variable: "temperature_2m", metric: "Bias", lead: 1, reference: IFS });
+  assert.equal(bias.rule, 0);
+  assert.equal(bias.models[0].name, TRAINED);
+  assert.equal(bias.models[0].selected.difference, null);
 });
