@@ -1,0 +1,286 @@
+<style>
+  .scorecard.content {
+    max-width: 190rem;
+  }
+  .scorecard nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.6rem;
+    max-width: none;
+    margin: 1rem 0;
+  }
+  .scorecard fieldset {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.6rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .scorecard .small-note {
+    max-width: 100ch;
+    margin: 0.65rem 0;
+  }
+  .scorecard-tables {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 89.8rem), 1fr));
+    align-items: start;
+    gap: 1.8rem 2.4rem;
+    margin: 1.8rem 0;
+  }
+  .scorecard-tables:empty {
+    margin: 0;
+  }
+  .scorecard-tables [role="status"] {
+    margin: 0;
+    padding: 1rem 0;
+    border-block: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  }
+  .scorecard-table {
+    container-type: inline-size;
+    --rule: color-mix(in srgb, currentColor 16%, transparent);
+    --model-width: 11rem;
+    --day-width: 6.9rem;
+  }
+  .scorecard-table [role="region"] {
+    overflow-x: auto;
+  }
+  .scorecard-table [role="region"]:focus-visible {
+    outline: 2px solid var(--link-color);
+    outline-offset: 2px;
+  }
+  .scorecard-table table {
+    width: 100%;
+    min-width: calc(var(--model-width) + var(--days) * var(--day-width) + var(--count-width, 0rem));
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 1.3rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .scorecard-table caption {
+    position: sticky;
+    left: 0;
+    width: 100cqw;
+    padding: 0 0 0.65rem;
+    text-align: start;
+    font-size: 1.7rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .scorecard-table :is(th, td) {
+    position: relative;
+    height: 3rem;
+    padding: 0.25rem 0.25rem;
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+    text-align: center;
+    line-height: 1.25;
+  }
+  .scorecard-table thead th {
+    height: auto;
+    padding-block: 0.5rem;
+    border-top: 1px solid var(--rule);
+    font-weight: 500;
+  }
+  .scorecard-table th:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: var(--model-width);
+    padding-inline: 0.35rem 0.65rem;
+    border-right: 1px solid var(--rule);
+    background: var(--bg-color);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  .scorecard-table tbody th {
+    font-weight: 500;
+  }
+  .scorecard-table th small {
+    display: block;
+    color: var(--muted-text);
+    font-size: 1.05rem;
+  }
+  .scorecard-table th[scope="col"]:last-child {
+    width: var(--count-width, auto);
+  }
+  .scorecard-table td:has(i) {
+    padding-bottom: 0.25rem;
+    vertical-align: top;
+  }
+  .scorecard-table i {
+    display: block;
+    position: relative;
+    margin: 0.45rem auto 0;
+    width: 78%;
+    height: 0.4rem;
+    color: var(--muted-text);
+    background: linear-gradient(var(--rule), var(--rule)) center / 100% 1px no-repeat;
+  }
+  .scorecard-table i::before,
+  .scorecard-table i::after {
+    position: absolute;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    content: "";
+  }
+  .scorecard-table i::before {
+    left: var(--perfect-position);
+    height: 0.5rem;
+    width: 1px;
+    background: currentColor;
+  }
+  .scorecard-table i::after {
+    left: var(--score-position);
+    width: 0.39rem;
+    height: 0.39rem;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .scorecard-table strong ~ i {
+    color: var(--text-color);
+  }
+  .scorecard-table p {
+    margin: 0.5rem 0 0;
+    color: var(--muted-text);
+    font-size: 1.2rem;
+  }
+  #model-key dl {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: 0.7rem 1.2rem;
+  }
+  #model-key dt {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  #model-key dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  #model-key small {
+    display: block;
+    color: var(--muted-text);
+  }
+  @media (max-width: 680px) {
+    .scorecard-table {
+      --model-width: 10rem;
+    }
+    #model-key dl {
+      grid-template-columns: 9rem minmax(0, 1fr);
+    }
+  }
+  @media (min-width: 940px) {
+    .scorecard [data-scroll-hint] {
+      display: none;
+    }
+  }
+</style>
+
+{% macro lookback(id, label, panels) %}
+  <label for="{{ id }}">{{ label }}
+    <select id="{{ id }}" aria-controls="{{ panels }}">
+      <option value="180" selected>180 days</option>
+      <option value="90">90 days</option>
+      <option value="30">30 days</option>
+      <option value="14">14 days</option>
+      <option value="7">7 days</option>
+    </select>
+  </label>
+{% endmacro %}
+
+<section id="forecast-comparison" aria-label="Forecast comparison">
+  <fieldset>
+    {% if station %}
+      <legend class="visually-hidden">Lookback for scores and observations</legend>
+      {{ lookback("temp-window", "Temperature lookback", "temperature-rmse temperature-tables temperature_2m-obs") }}
+      {{ lookback("precip-window", "Precipitation lookback", "precipitation-ets precipitation-tables precipitation_surface-obs") }}
+    {% else %}
+      <legend class="visually-hidden">Lookback for scores</legend>
+      {{ lookback("window", "Lookback", "temperature-rmse temperature-tables precipitation-ets precipitation-tables") }}
+    {% endif %}
+  </fieldset>
+  <nav aria-label="On this scorecard">
+    <a href="#temperature-rmse">Temperature</a>
+    <a href="#precipitation-ets">Precipitation</a>
+    <a href="#temperature">More scores</a>
+    <a href="#model-key">Models</a>
+    {% if station %}
+      <a href="#station-observations">Observations</a>
+      <a href="#station-details">Station details</a>
+    {% else %}
+      <a href="#scorecard-stations">Stations</a>
+    {% endif %}
+  </nav>
+  <p class="small-note">
+    Day 1 covers the first 24 hours after forecast initialization. Each column adds 24 hours.
+    Bold marks the best scores for each day. <span data-scroll-hint>Scroll tables for later days.</span>
+  </p>
+  <div class="scorecard-tables">
+    <div id="temperature-rmse"><p role="status">Loading…</p></div>
+    <div id="precipitation-ets"><p role="status">Loading…</p></div>
+  </div>
+  <p class="small-note">
+    Dots use the linear scale below each table. A short tick marks the perfect score.
+    <span aria-hidden="true">·</span> Score unavailable &nbsp; <span aria-hidden="true">—</span> Beyond full-day forecast horizon
+  </p>
+  {% if not station %}
+    <p class="small-note">The Stations column shows the number of distinct sites with a finite score, or the range across scored days. Station sets can differ by model and day.</p>
+  {% endif %}
+  <p id="scorecard-coverage" class="small-note" hidden><a href="#model-key">See model domains</a>.</p>
+  <p class="small-note">
+    Station and observation data are from
+    <a href="/catalog/asos-parquet/">asos-parquet</a>. See
+    <a href="/scorecard/observation-data/">observation data details</a> and
+    <a href="/scorecard/metrics/">how metrics are computed</a>.
+  </p>
+  <section aria-labelledby="temperature">
+    <h2 id="temperature">More temperature scores</h2>
+    <p class="small-note">Raw scores appear first. Model calibration subtracts each model’s recent mean error at each station. Recent scores can share observations with the calibration period.
+      <a href="/scorecard/metrics/">How calibration works</a>.
+    </p>
+    <div id="temperature-tables" class="scorecard-tables"></div>
+  </section>
+  <section aria-labelledby="precipitation">
+    <h2 id="precipitation">More precipitation scores</h2>
+    <p class="small-note">
+      ETS measures forecasts of a 6-hour mean precipitation rate of 0.1 mm/h or higher.
+      CRPS uses only ensembles with individual members. Other metrics use the ensemble mean or the point forecast.
+    </p>
+    <div id="precipitation-tables" class="scorecard-tables"></div>
+  </section>
+  <section id="model-key" class="content">
+    <h2>Models</h2>
+    <dl></dl>
+  </section>
+</section>
+<script type="module">
+  import { mountScorecard } from '/scorecard.js?v={{ "public/scorecard.js" | fileHash }}';
+
+  mountScorecard(document.getElementById("forecast-comparison"),
+    {% if station %}
+      {
+        scope: "station",
+        stationIds: [{{ station.id | dump | safe }}],
+        stateAbbr: {{ station.state_abbr | dump | safe }},
+        latitude: {{ station.latitude | dump | safe }},
+        longitude: {{ station.longitude | dump | safe }},
+      }
+    {% elif state %}
+      {
+        scope: "state",
+        stateAbbr: {{ state.abbr | dump | safe }},
+        stationIds: [
+          {% for siteStation in scorecard.index.stations %}
+            {% if siteStation.state_abbr == state.abbr %}
+              {{ siteStation.id | dump | safe }},
+            {% endif %}
+          {% endfor %}
+        ],
+      }
+    {% else %}
+      { scope: "country" }
+    {% endif %}
+  );
+</script>
