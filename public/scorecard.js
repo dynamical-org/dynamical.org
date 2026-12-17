@@ -94,12 +94,12 @@ export function encodedWindowValues(windowDays) {
 // for "target" metrics; for the skill scores it marks no skill, not perfection.
 export const METRIC_CONFIG = {
   RMSE:          { label: "RMSE",                    unitType: "standard", refValue: 0, better: "lower" },
-  RMSE_bc:       { label: "RMSE (bias-corrected)",   unitType: "standard", refValue: 0, better: "lower" },
+  RMSE_bc:       { label: "RMSE (model-calibrated)", unitType: "standard", refValue: 0, better: "lower" },
   MAE:           { label: "MAE",                     unitType: "standard", refValue: 0, better: "lower" },
-  MAE_bc:        { label: "MAE (bias-corrected)",    unitType: "standard", refValue: 0, better: "lower" },
+  MAE_bc:        { label: "MAE (model-calibrated)",  unitType: "standard", refValue: 0, better: "lower" },
   Bias:          { label: "Bias",                    unitType: "standard", refValue: 0, better: "target" },
   CRPS:          { label: "CRPS",                    unitType: "standard", refValue: 0, better: "lower" },
-  CRPS_bc:       { label: "CRPS (bias-corrected)",   unitType: "standard", refValue: 0, better: "lower" },
+  CRPS_bc:       { label: "CRPS (model-calibrated)", unitType: "standard", refValue: 0, better: "lower" },
   ETS:           { label: "ETS",                     unitType: "unitless", refValue: 0, better: "higher" },
   FrequencyBias: { label: "Frequency Bias",          unitType: "unitless", refValue: 1, better: "target" },
   HSS:           { label: "HSS",                     unitType: "unitless", refValue: 0, better: "higher" },
