@@ -55,7 +55,8 @@ The spread term uses an efficient O(n log n) rank-weighted formulation rather th
 
 ```python
 def crps_ensemble(forecast, observed):
-    # Mathematical fallback for point forecasts outside the published CRPS scores
+    # For point forecasts, CRPS reduces to MAE.
+    # The scorecard excludes point forecasts from its published CRPS scores.
     if "ensemble_member" not in forecast.dims:
         return mae(forecast, observed)
 
@@ -141,9 +142,9 @@ def fss(forecast, observed):
     return 1 - mse / ref
 ```
 
-## Bias-Corrected Metrics
+## Model-Calibrated Metrics
 
-Raw scores are the default. Temperature also has model-calibrated variants (RMSE_bc, MAE_bc, CRPS_bc), which adjust forecasts before scoring. The scorecard offers Bias only for raw forecasts.
+Raw scores are the default. Temperature also has model-calibrated variants (RMSE_bc, MAE_bc, CRPS_bc) that apply a mean shift before scoring. The scorecard offers Bias only for raw forecasts.
 
 NWP grid cells represent area-averages, but weather stations measure point values. A station in the upland corner of a grid cell can systematically read cooler than the cell average.
 
@@ -153,9 +154,11 @@ The correction is each model's mean forecast error (forecast minus observed) at 
 correction = mean(forecast - observed)  # per station, per model, 180 days
 ```
 
-The correction is subtracted from every forecast value before scoring. It can remove persistent forecast bias as well as the systematic mismatch between the model grid cell and the station. During rescoring, some of the observations used to score the forecasts can also help fit the correction.
+The correction is subtracted from every forecast value before scoring. For an ensemble, subtracting the same offset from every member leaves the spread unchanged. The shift can remove persistent forecast bias as well as the systematic mismatch between the model grid cell and the station.
 
-Bias-corrected metrics are available for temperature only. Precipitation bias is multiplicative rather than additive, so a constant offset correction does not apply.
+Daily updates recompute recent scores as observations arrive. For models scored in these updates, some observations used for scoring can also have contributed to fitting the correction. Historical backfills fit the correction using observations from before each batch.
+
+Model-calibrated metrics are available for temperature only. Precipitation bias is multiplicative rather than additive, so a constant offset correction does not apply.
 
 ## Contingency Table
 

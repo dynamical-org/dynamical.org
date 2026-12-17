@@ -381,13 +381,14 @@ test("a model keeps its color whichever models share the chart", () => {
   assert.equal(domain.at(-1), "Some New Model");
 });
 
-test("every variable's default metric is one it offers", () => {
+test("each variable opens on a raw metric it offers", () => {
   for (const [variable, metric] of Object.entries(DEFAULT_METRIC)) {
     assert.ok(
       VARIABLE_METRICS[variable]?.includes(metric),
       `${variable} defaults to ${metric}, which is not in its metric list, so ` +
         "no dropdown option would be preselected",
     );
+    assert.doesNotMatch(metric, /_bc$/, `${variable} defaults to calibrated ${metric}`);
   }
 });
 
