@@ -560,13 +560,18 @@ function plotTrack(Plot, track, models, rule, unit, title, rowHeights) {
     track.replaceChildren(placeholder);
     return;
   }
+  const compact = width < 180;
+  const tickFormat = unit === "mm/s" ? (value) => {
+    if (value === 0) return "0";
+    return compact ? value.toExponential(1).replace(".0e", "e") : value.toPrecision(2);
+  } : undefined;
   track.replaceChildren(Plot.plot({
     width, height, marginTop: 30, marginBottom: 0, marginLeft: 13, marginRight: 13,
     ariaLabel: title,
     x: {
       axis: "top", label: null, domain: [min - pad, max + pad], grid: true,
-      ticks: width < 180 ? 2 : width < 360 ? 4 : 6,
-      tickFormat: unit === "mm/s" ? (value) => value.toPrecision(2) : undefined,
+      ticks: compact ? 2 : width < 360 ? 4 : 6,
+      tickFormat,
     },
     y: { axis: null, domain: [offset || 1, 0] },
     marks: [

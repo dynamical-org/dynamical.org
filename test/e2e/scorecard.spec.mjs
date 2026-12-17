@@ -375,6 +375,20 @@ test("at 360 pixels every comparison fits the page and its table scrolls with th
     expect(sizes.scroll, path).toBeGreaterThan(0);
     expect(Math.abs(sizes.nameShift), path).toBeLessThan(1);
   }
+
+  await gotoOk(page, "/scorecard/");
+  await page.selectOption("#precip-metric", "MAE");
+  await expectComparison(page, "precipitation-chart", "MAE (mm/s)");
+  const ticks = await comparison(page, "precipitation-chart")
+    .locator('svg [aria-label="x-axis tick label"] text')
+    .evaluateAll((labels) => labels.map((label) => {
+      const { left, right } = label.getBoundingClientRect();
+      return { left, right };
+    }).sort((a, b) => a.left - b.left));
+  expect(ticks.length).toBeGreaterThan(1);
+  for (let index = 1; index < ticks.length; index++) {
+    expect(ticks[index].left, "precipitation axis labels overlap").toBeGreaterThan(ticks[index - 1].right);
+  }
 });
 
 const WINDOWS = ["180", "90", "30", "14", "7"];
