@@ -1188,29 +1188,29 @@ a.work-item:hover h3 { text-decoration: underline; }
   stroke-linejoin: round;
 }
 
-.scorecard-days,
+.scorecard-track [role="group"],
 .scorecard-track ol {
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
 }
 
-.scorecard-days button {
+.scorecard-track [role="group"] button {
   font-size: 1.2rem;
 }
 
-.scorecard-stepper {
+.scorecard-comparison figcaption > div {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   font-size: 1.2rem;
 }
 
-.scorecard-stepper button {
+.scorecard-comparison figcaption button {
   min-width: 32px;
   border-color: var(--border-muted-color);
 }
 
-.scorecard-stepper button[aria-disabled="true"] {
+.scorecard-comparison figcaption button[aria-disabled="true"] {
   opacity: 0.55;
   cursor: default;
 }
@@ -1223,6 +1223,7 @@ a.work-item:hover h3 { text-decoration: underline; }
 }
 
 .scorecard-track li {
+  position: relative;
   display: grid;
   grid-template-rows: 1fr auto;
   padding: 0 0.25rem 0.3rem;
@@ -1230,7 +1231,7 @@ a.work-item:hover h3 { text-decoration: underline; }
   overflow-wrap: anywhere;
 }
 
-.scorecard-reference::before {
+.scorecard-comparison > .scorecard-track:has(ol) + small::before {
   content: "";
   display: inline-block;
   vertical-align: middle;

@@ -33,6 +33,7 @@ const VAR_LABELS = { temperature_2m: "Temperature", precipitation_surface: "Prec
 const CHART_MARGINS = { marginLeft: 60, marginBottom: 30, marginRight: 20 };
 const METRIC_HEIGHT = 252;
 const OBS_HEIGHT = 300;
+const PLOT_INSETS = { marginTop: 23, marginBottom: 10 };
 
 // Whole state boundaries, not station counts: us-atlas@3 states-10m checked
 // against the HRDPS rotated grid on 2026-09-21, without an edge tolerance.
@@ -175,10 +176,14 @@ export function scoreScale(rows, perfect) {
   const targetStep = (domain[1] - domain[0]) / 5;
   const magnitude = 10 ** Math.floor(Math.log10(targetStep));
   const step = [1, 2, 2.5, 5, 10].find((factor) => factor * magnitude >= targetStep) * magnitude;
-  const anchors = new Set([0, perfect]);
+  const anchors = new Set([perfect]);
+  const plotHeight = METRIC_HEIGHT - PLOT_INSETS.marginTop - PLOT_INSETS.marginBottom;
+  // Give the perfect score priority when the zero label would overlap it.
+  // A baseline is still drawn at zero, independently of the axis ticks.
+  if (Math.abs(perfect) / (domain[1] - domain[0]) * plotHeight >= 16) anchors.add(0);
   for (let i = Math.ceil(domain[0] / step); i <= Math.floor(domain[1] / step); i++) {
     const tick = Number((i * step).toPrecision(12));
-    if (tick >= domain[0] && tick <= domain[1] &&
+    if (tick !== 0 && tick >= domain[0] && tick <= domain[1] &&
         Math.abs(tick - perfect) > step * 0.4) anchors.add(tick);
   }
   return { domain, ticks: [...anchors].sort((a, b) => a - b) };
@@ -343,7 +348,6 @@ async function windowIsPublished(windowDays, context) {
   }
 }
 
-const PLOT_INSETS = { marginTop: 23, marginBottom: 10 };
 const SLOT_FRACTION = 0.8;
 const SCORE_DIRECTION = {
   lower: "Lower is better",
@@ -425,7 +429,7 @@ function formatScore(value) {
 }
 
 function stationCount(stations) {
-  return `${stations} ${stations === 1 ? "station" : "stations"}`;
+  return `${stations.toLocaleString("en-US")} ${stations === 1 ? "station" : "stations"}`;
 }
 
 function mountComparison(container, Plot, rows, options, preferences) {
@@ -456,9 +460,10 @@ function mountComparison(container, Plot, rows, options, preferences) {
   key.setAttribute("aria-label", "Models in overview");
   key.append(element("span", "Overview models"));
   for (const model of models) {
-    const control = button(shortName(model), legendLabel(model));
+    const short = shortName(model);
+    const full = legendLabel(model);
+    const control = button(short, short === full ? short : `${short} (${full})`);
     control.setAttribute("aria-pressed", selected.has(model));
-    control.title = legendLabel(model);
     control.style.setProperty("--model-color", modelColor(model));
     control.addEventListener("click", () => {
       if (selected.has(model)) selected.delete(model);
@@ -472,7 +477,6 @@ function mountComparison(container, Plot, rows, options, preferences) {
 
   const overviewTrack = scoreTrack(Plot, scale, "Forecast day overview");
   const dayPicker = element("div");
-  dayPicker.className = "scorecard-days";
   dayPicker.setAttribute("role", "group");
   dayPicker.setAttribute("aria-label", "Forecast day");
   const dayButtons = leads.map((lead) => {
@@ -511,7 +515,6 @@ function mountComparison(container, Plot, rows, options, preferences) {
   const daily = labeledFigure("Daily comparison");
   const dailyHeader = element("figcaption");
   const stepper = element("div");
-  stepper.className = "scorecard-stepper";
   const previous = button("‹", "Previous forecast day");
   const next = button("›", "Next forecast day");
   const dayLabel = element("output");
@@ -522,10 +525,10 @@ function mountComparison(container, Plot, rows, options, preferences) {
 
   const dailyTrack = scoreTrack(Plot, scale, "Ranked models");
   const dailyNames = element("ol");
+  dailyNames.setAttribute("role", "list");
   dailyNames.setAttribute("aria-label", "Model scores, best first");
   dailyTrack.content.append(dailyNames);
   const referenceKey = element("small");
-  referenceKey.className = "scorecard-reference";
   const dailyScroll = element("small", "Scroll for more models.");
   const missingNote = element("small");
   const dailyNote = element("small");
@@ -634,11 +637,19 @@ function mountComparison(container, Plot, rows, options, preferences) {
     plot.setAttribute("aria-hidden", "true");
     dailyNames.replaceChildren(...ranked.map(({ model, value, stations }) => {
       const item = element("li");
-      const count = scope === "station" ? "" : stationCount(stations);
-      item.setAttribute("aria-label", `${legendLabel(model)}: ${formatScore(value)}${count ? `. ${count}` : ""}`);
-      item.title = legendLabel(model);
-      item.append(element("strong", shortName(model)));
-      if (count) item.append(element("small", stations.toLocaleString("en-US")));
+      const short = shortName(model);
+      const full = legendLabel(model);
+      const identification = short === full ? "" : ` (${full})`;
+      const score = `${formatScore(value)}${unit ? ` ${unit}` : ""}`;
+      const count = scope === "station" ? "" : `. ${stationCount(stations)}`;
+      const description = element("span", `${identification}: ${score}${count}`);
+      description.className = "visually-hidden";
+      item.append(element("strong", short), description);
+      if (count) {
+        const visibleCount = element("small", stations.toLocaleString("en-US"));
+        visibleCount.setAttribute("aria-hidden", "true");
+        item.append(visibleCount);
+      }
       return item;
     }));
     const { scroller } = dailyTrack;
@@ -706,7 +717,7 @@ export async function renderMetric(
       SELECT
         CAST(lead_time / ${NANOSECONDS_PER_DAY} AS INTEGER) AS lead_time_days,
         model,
-        AVG(value) AS value,
+        AVG(value) FILTER (WHERE isfinite(value)) AS value,
         COUNT(DISTINCT station_id) FILTER (WHERE isfinite(value)) AS stations
       FROM '${STATS_URL}'
       WHERE variable = '${variable}'
@@ -740,8 +751,8 @@ export async function renderMetric(
     const Plot = await getPlot();
     if (current()) state.resize = mountComparison(container, Plot, data, options, state.preferences);
   } catch (error) {
-    if (!current()) return;
     captureError(error, { chart: "metric", ...context });
+    if (!current()) return;
     showStatus(container, METRIC_HEIGHT, `Error loading the ${label} plot. Try reloading the page.`);
   }
 }
@@ -819,8 +830,8 @@ export async function renderObs(
 
     container.replaceChildren(chart);
   } catch (e) {
-    if (!current()) return;
     captureError(e, { chart: "observations", variable, station, windowDays });
+    if (!current()) return;
     showStatus(
       container,
       OBS_HEIGHT,

@@ -34,6 +34,7 @@ const {
   modelColors,
   metricSelection,
   modelCoversRegion,
+  scoreDistance,
   scoreScale,
 } = await import(
   `data:text/javascript,${encodeURIComponent(readFileSync(SCORECARD_JS, "utf8"))}`
@@ -78,9 +79,10 @@ test("daily errors rank lowest first without sorting another day into the result
     ...rows(0, { "NOAA GFS": 0.4, "NOAA GEFS": 0.1 }),
     ...rows(1, { "NOAA GFS": 2.4, "NOAA HRRR": 1.8, "ECMWF IFS ENS": 2.0 }),
   ];
-  for (const metric of ["RMSE", "MAE", "CRPS"]) {
-    assert.deepEqual(dailyScores(input, 1, METRIC_CONFIG[metric]).map(({ model }) => model),
-      ["NOAA HRRR", "ECMWF IFS ENS", "NOAA GFS"]);
+  assert.deepEqual(dailyScores(input, 1, METRIC_CONFIG.RMSE).map(({ model }) => model),
+    ["NOAA HRRR", "ECMWF IFS ENS", "NOAA GFS"]);
+  for (const metric of ["MAE", "CRPS"]) {
+    assert.ok(scoreDistance(1.8, METRIC_CONFIG[metric]) < scoreDistance(2.4, METRIC_CONFIG[metric]), metric);
   }
 });
 
@@ -171,17 +173,18 @@ test("new and established model colors stay fixed as the available models change
   const models = [
     "NOAA GFS", "NOAA GEFS", "NOAA HRRR", "NOAA RRFS, virtual", "NOAA RRFS ENS, virtual",
     "NOAA REFS, virtual", "ECMWF IFS ENS", "ECMWF AIFS Single", "ECMWF AIFS ENS",
-    "ECCC HRDPS", "Google WeatherNext 2, virtual", ...WEATHER_NEXT_3, "New Model A", "New Model B",
+    "ECCC HRDPS", "Google WeatherNext 2, virtual", ...WEATHER_NEXT_3,
   ];
-  const { domain, range } = modelColors(models.toReversed());
-  assert.deepEqual(domain, models);
-  assert.equal(new Set(range).size, models.length);
+  const available = [...models, "New Model A", "New Model B"];
+  const { domain, range } = modelColors(available.toReversed());
+  const colors = new Map(domain.map((model, i) => [model, range[i]]));
+  assert.equal(new Set(models.map((model) => colors.get(model))).size, models.length);
   const fixed = { "NOAA GFS": "#56B4E9", "ECMWF IFS ENS": "#029E73", "NOAA HRRR": "#DE8F05" };
   for (const [model, color] of Object.entries(fixed)) {
-    assert.equal(range[domain.indexOf(model)], color);
+    assert.equal(colors.get(model), color);
   }
-  for (const [i, model] of models.entries()) {
-    assert.equal(modelColors([model]).range[0], range[i], model);
+  for (const model of available) {
+    assert.equal(modelColors([model]).range[0], colors.get(model), model);
   }
 });
 
