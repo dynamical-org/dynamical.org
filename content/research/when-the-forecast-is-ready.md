@@ -8,11 +8,12 @@ featured: 4
 summary: >-
   Forecast files don't arrive all at once — they trickle in over minutes or
   hours, on a cadence set by whoever produces the model. To stop guessing, we
-  built wxopticon: a tool that watches upstream weather sources and answers three
-  operational questions — when to expect a given dataset, whether a completed
-  run was on time, and whether an in-flight run is trending on time relative to
-  how that feed actually behaves.
+  built wxopticon to watch upstream weather sources and dynamical.org datasets.
+  It tracks when a forecast is ready through the lead you need, when to expect
+  the full run, and whether a run is on time while it arrives and after it finishes.
 ---
+
+*Updated December 17, 2026. The figures and measurements on arrivals and delays come from the original July analysis.*
 
 Forecast production is a factory assembly line, a fulfillment center, and a delivery route all in one. Lewis Fry Richardson's Weather Forecasting Factory was not too far off.
 
@@ -34,63 +35,63 @@ We sought to answer these questions and many more so that the dynamical.org cata
 
 So, we built a tool called **wxopticon** to remove that guesswork (I pronounce it "waxopticon", and I say it in a slightly mischievous voice and picture Saruman reaching for the Palantir — no, not THAT Palantir. Oh never mind). It watches upstream weather sources and dynamical.org's own catalog stores, and it answers three operational questions:
 
-- **When can I expect lead-group X dataset Y?**
+- **When can I expect lead group X for dataset Y?**
 - **Was this run on time?**
 - **Is this in-flight run trending on time?**
 
 You can see all of this on the [pipeline status page](/status/pipeline/).
 
 The second component is a system that enables consumers to create subscriptions
-(via webhooks, Slack notifications, etc.) to meaningful events (e.g., "notify me
-when IFS ENS progress:f024 is complete" or "warn me when GEFS on AWS looks like it might arrive late").
+(via JSON or Slack webhooks) to meaningful events (e.g., "notify me
+when IFS ENS is ready through hour 24" or "warn me when GEFS on AWS looks like it might arrive late").
 
 ## How it works, briefly
 
-wxopticon is a set of stateless functions over a single append-only event log in
-object storage. **The log is the source of truth**, and
-everything else (the dashboard, status and timing, the readiness milestones) is a
-pure replay of it.
+wxopticon keeps a log for each product and polls sources independently, so a
+failed poll for one source needn't hold up the others. Where sources send push
+notifications (e.g., AWS SNS), wxopticon uses them to detect arrivals and keeps
+polling to catch anything it missed.
 
-A lean detection scan runs every two minutes: it replays the log to find the runs
-still expected, probes their upstream locations, appends any new state
-transitions, and fans each new milestone out to subscribers. A separate
-summarize pass runs every five minutes to refresh the status feed and seed
-"delayed" signals. For products with a notification stream (e.g., AWS SNS), a
-continuous listener catches arrivals within seconds instead of waiting for the
-next scan.
+A summary pass uses arrival records and timing baselines to refresh status and
+raise delay alarms. Webhook dispatch runs separately and tracks retries.
 
 ## What a year of arrivals actually looks like
 
-Because every arrival is in the log, we can replay the whole dang thing. Over the
-last year, wxopticon recorded roughly **1.9 million file arrivals across
+In July, we replayed a year of recorded arrivals, the whole dang thing. It covered
+roughly **1.9 million file arrivals across
 9,150 completed product-runs** of thirteen upstream feeds.
 
 **A run arrives over time.** The moment a run *starts* and the
 moment it's *complete* can be many hours apart, and the shape of that arrival looks
 different for every model.
 
-{% figure "/assets/notes/arrival-staircase.png", "Scatter plots for four models, each point a forecast file positioned by its forecast hour (vertical) against hours after init time (horizontal). GFS traces a long diagonal, HRRR a tight one, GEFS two slopes with a plateau, AIFS a near-vertical band." %}Every file found over the last year, by forecast hour and time since init; the dark line is the per-lead median. GFS trickles out its 16 days of forecasts over two hours; HRRR climbs through its 48 hours in one; GEFS sprints to day 16, then delivers the 35-day tail a day later; AIFS drops everything at once. (Some rewritten timestamps clipped.){% endfigure %}
+{% figure "/assets/notes/arrival-staircase.png", "Scatter plots for four models, each point a forecast file positioned by its forecast hour (vertical) against hours after init time (horizontal). GFS traces a long diagonal, HRRR a tight one, GEFS two slopes with a plateau, AIFS a near-vertical band." %}Every file found in the July sample, by forecast hour and time since init. The dark line is the per-lead median. In these plots, GFS trickles out its 16 days of forecasts over two hours, HRRR climbs through its 48 hours in one, GEFS sprints to day 16 then delivers the 35-day tail a day later, and AIFS drops everything at once. (Some rewritten timestamps clipped.){% endfigure %}
 
 This is why "ready" is a series of milestones; a short-range
-consumer can start using GEFS the instant the early lead groups land, long before the full run completes.
+consumer can start using GEFS when the early lead groups are ready, long before the full run completes.
 
-**The feeds are punctualish!** Measured from init time to the last file of the run, the median completion time is about 1h47m for HRRR, 3h37m for DWD's ICON-EU, 5h15m for AIFS, 5h22m for GFS, and a full ~26h for GEFS's 35-day run.
+**The feeds were punctualish!** Measured from init time to the last file of the run, the median completion time was about 1h47m for HRRR, 3h37m for DWD's ICON-EU, 5h15m for AIFS, 5h22m for GFS, and a full ~26h for GEFS's 35-day run.
 
 {% figure "/assets/notes/time-to-complete.png", "A dumbbell chart ranking thirteen feeds by time from init to a complete run, from HRRR near two hours to GEFS 35-day near 26 hours, each showing median, 95th and 99th percentile." %}Init to complete run: median (filled) through the 95th to the 99th percentile (open). The striking part is how narrow most of these ranges are.{% endfigure %}
 
-GFS completes within a 13-minute band from its median to its 99th percentile, run after run. Regularity is exactly what makes a learned next-run expectation meaningful. A "late" signal is useful because on-time performance is so consistent.
+For GFS the band from its median to its 99th percentile was just 13 minutes, run after run. Regularity is exactly what makes a learned next-run expectation meaningful. A "late" signal is useful when on-time performance is that consistent.
 
 ## What "ready" actually means
 
 wxopticon models each run's progress as a sequence of **readiness boundaries**.
-Rather than a single "done" flag, a run crosses named milestones as its lead
-hours become available:
+A named lead group is cumulative. It's ready when all required inputs through
+that horizon are available, so a missing earlier file or its required index can
+hold up the group even after the last lead arrives. The groups and the full-run
+horizon can vary by product and cycle. Where available, the pipeline page breaks
+down what's missing at a horizon by file family or ensemble member group.
+Those breakdowns help diagnose gaps. Readiness webhooks follow the named arrival
+groups and the full run.
 
 | kind         | fires when                                                        |
 |--------------|-------------------------------------------------------------------|
-| `progress`   | every lead ≤ an intermediate lead-group horizon is available (e.g., `progress:f240`) |
+| `progress`   | all required inputs through an intermediate lead-group horizon are available (e.g., `progress:f240`) |
 | `complete`   | the full run is available — you don't need to know group names    |
-| `in_flight`  | a still-running run is behind its learned schedule                |
+| `in_flight`  | wxopticon detects a delay in the run or a lead group (one alarm per run) |
 | `advisory`   | the upstream agency opens or resolves a dissemination advisory    |
 
 That table describes events, not run states. We initially mixed those concepts
@@ -100,7 +101,7 @@ together, which made it hard to say whether `delayed` meant "still running" or
 - **`status`** is lifecycle: `pending`, `in_flight`, `complete`, `failed`, or
   `unobserved`.
 - **`timing`** is the judgment: `on_time` or `delayed`, when there is enough
-  history to make one.
+  evidence to make one.
 
 I went back and forth on the correct threshold for "delayed." Our first pass
 split the question in two: an in-flight run was delayed at p95 plus one minute,
@@ -124,16 +125,23 @@ The challenge was to come up with something formulaic that behaved sensibly acro
 
 `spreadf = p95 + max(p95 - p50, 15 minutes)`
 
-Each product gets its own spreadf from a trailing 90-day window. Each lead
-group gets one too. This is useful: if GFS is still working toward
-day 10 after its day-10 group would normally be ready, wxopticon can mark the
-run `in_flight` and `delayed` before the full 16-day run reaches its later
-deadline. The event names the lead group that triggered the warning.
+Today, automatic historical deadlines use a trailing year of available history,
+with at least 30 distinct UTC dates. An init cycle gets its own baseline after 60 completed
+inits across at least 30 dates. Until then it uses the product's pooled history
+where available, and individual lead groups can fall back to pooled history too.
+If wxopticon checks GFS past its day-10 deadline and still finds missing inputs,
+it can mark the run `in_flight` and `delayed` before the full 16-day run reaches
+its later deadline. The event names the lead group that triggered the warning.
 
-{% figure "/assets/notes/delay-threshold-comparison.png", "A scatter plot of 443 GFS-on-NOMADS runs, each point one run's completion latency against its date. Almost every run sits in a flat band near 313 minutes; four sit above it, one as high as 441. Two horizontal lines cross the plot: a solid spreadf line at 331 minutes with four points above it, and a dashed p50frac line at 347 minutes with one point above it. A density curve along the right edge shows how tightly the band is packed." %}The floor earns its keep on our tightest feed: GFS on NOMADS puts 3 minutes between median and p95. Unfloored, dispersion would sit at 319 and flag 10 ordinary runs. `spreadf` lifts it to 331 (solid) and catches the four real stragglers; `p50frac` at 347 (dashed) sees only the worst.{% endfigure %}
+{% figure "/assets/notes/delay-threshold-comparison.png", "A scatter plot of 443 GFS-on-NOMADS runs, each point one run's completion latency against its date. Almost every run sits in a flat band near 313 minutes; four sit above it, one as high as 441. Two horizontal lines cross the plot: a solid spreadf line at 331 minutes with four points above it, and a dashed p50frac line at 347 minutes with one point above it. A density curve along the right edge shows how tightly the band is packed." %}The floor earns its keep on the tightest feed in this sample. GFS on NOMADS had 3 minutes between median and p95. Unfloored, dispersion would sit at 319 and flag 10 ordinary runs. `spreadf` lifts it to 331 (solid) and catches the four real stragglers. `p50frac` at 347 (dashed) sees only the worst.{% endfigure %}
 
-The spreadf approach now drives the dashboard, in-flight warnings, and the
-completed run's timing.
+That historical clock applies to many products, and some use manual baselines.
+For datasets with a source budget, the deadline is when the matched upstream
+mirror finishes the inputs the dataset actually uses for the same init and
+horizon, plus the dataset's allowance. That applies to each lead group and
+to the full run. A late upstream run can still yield an on-time copy. The
+comparison uses recorded availability at both ends. wxopticon may learn of an
+arrival later, and a webhook can arrive later still.
 
 ## Can a delayed lead-group predict a delayed run?
 
@@ -147,15 +155,17 @@ We also wanted to explore the question: can delayed lead groups foretell the ful
 
 {% figure "/assets/notes/lead-group-stagger.png", "A scatter plot of GEFS 16-day arrivals on AWS over a year, colored by lead group. Six horizontal bands sit at increasing latencies, from f000 near 240 minutes up to f384 near 380, each with its own threshold line from 250 to 481 minutes. Red markers scattered above the bands mark delayed arrivals, some reaching past 1,000 minutes." %}GEFS's 16-day run, with genuinely staggered horizons: day 0 lands about four hours after init, day 16 around six and a half. That gap is what makes early warning possible — a run stuck at day 0's 250-minute threshold is in trouble four hours before the full run's deadline.{% endfigure %}
 
-An `in_flight` event triggered by
-a lead group might be a useful warning depending on one's sensitivity to delays. Or one could subscribe to
-`complete_delayed` if they only wanted confirmed late completions.
+An `in_flight` event triggered by a lead group might be a useful warning depending
+on one's sensitivity to delays. On a source-budgeted product, it can also report
+a group that already finished late, even if the full run ends up on time. The
+`complete_delayed` subscription filter is for confirmed late completions and
+delivers a `complete` event with `timing: "delayed"`.
 
 ## How do delays correlate with agency advisories?
 
 From time to time, ECMWF and NOAA, for example, issue dissemination advisories: memorable ones include the dramatic power outage impacting the Bologna data center, or the crazy summer when NOMADS FTP took early retirement (too soon?).
 
-We now ingest these in real time and surface delays on our [status](/status/) and [pipeline](/status/pipeline/) pages. We have backfilled the archive through early 2022.
+We ingest these separately from our delay alarms and surface them on our [status](/status/) and [pipeline](/status/pipeline/) pages. We have backfilled the archive through early 2022.
 
 Using these, we asked yet another question: **Can lead-group delays detect official advisories early?**
 
@@ -170,31 +180,33 @@ was an earlier advisory detector in this period.
 
 ## Subscriptions and feeds
 
-If you can expose an inbound HTTP endpoint, webhooks are a good way to be notified of specific dissemination events or delay conditions. wxopticon POSTs a signed JSON body to your endpoint the moment a run crosses
-a boundary you've subscribed to:
+If you can expose an inbound HTTPS endpoint, webhooks are a good way to be notified of specific dissemination events or delay conditions. wxopticon POSTs a signed JSON body after it records the event, with dispatch scheduled every two minutes. In this excerpt, `occurred_at` is the recorded availability time and `emitted_at` is when wxopticon recorded the event. The delivery also includes a `subscription_id`.
 
 ```json
 {
-  "event_id": "noaa-gfs/external-noaa-gfs-aws/2026-06-10T06:00Z/complete",
+  "event_id": "noaa-gfs/external-noaa-gfs-aws/2026-12-17T06:00Z/complete",
   "group_id": "noaa-gfs",
   "product_id": "external-noaa-gfs-aws",
   "product_label": "NOAA GFS forecast (AWS)",
-  "init_time": "2026-06-10T06:00:00Z",
+  "init_time": "2026-12-17T06:00:00Z",
   "kind": "complete",
   "lead_group": "f384",
   "lead_group_label": "16d",
   "max_lead_hours": 384,
-  "occurred_at": "2026-06-10T11:12:04Z",
-  "latency_s": 18724.0,
+  "occurred_at": "2026-12-17T11:18:05Z",
+  "emitted_at": "2026-12-17T11:20:13Z",
+  "latency_s": 19085.0,
   "timing": "on_time"
 }
 ```
 
-Subscriptions are managed at
-[status.dynamical.org/webhooks](https://status.dynamical.org/webhooks); access
-is currently allowlisted, so [get in touch](mailto:feedback@dynamical.org) if
-you'd like to try it. You can even attach a small sandboxed Python function that runs
-against the just-arrived dataset and shapes the payload or filters out deliveries you don't want.
+Invited teams sign in with GitHub at
+[status.dynamical.org/webhooks](https://status.dynamical.org/webhooks). Choose
+an eligible product, a model target for eligible dynamical.org datasets, or a
+broader wildcard, then pick the triggers for that target. To follow an upstream
+mirror, choose its product separately from the datasets that read it. The
+[webhook guide](https://status.dynamical.org/guide) covers the choices, and you
+can [get in touch](mailto:feedback@dynamical.org) if you'd like to try it.
 
 {% figure "/assets/notes/wxopticon-slack.png", "A Slack channel showing a wxopticon boundary notification delivered through an incoming webhook, with the run's product, init time, and the milestone it crossed." %}wxopticon also supports Slack-style incoming webhooks, so boundaries can land straight in a channel.{% endfigure %}
 
@@ -203,26 +215,30 @@ events as a single JSON file you fetch on your own schedule, with no subscriptio
 
 **<https://assets.dynamical.org/wxopticon/feed.json>**
 
-It's a product-keyed snapshot. Each product carries its most recent runs, and
-every run nests the same discrete arrival events a webhook would deliver.
-Active agency advisories sit in a top-level list because one incident can span
-products or cycles; affected products carry references back to them.
+It's a product-keyed snapshot covering monitored forecasts and analyses,
+including products outside the webhook target list. It keeps up to five recent
+runs per product, with events nested under each run. Active agency advisories
+also appear in a top-level list and name the affected products. This excerpt
+shows one run and one event.
 
 ```json
 {
-  "generated_at": "2026-06-10T09:45:00+00:00",
+  "generated_at": "2026-12-17T19:06:05.447126+00:00",
+  "runs_per_product": 5,
   "products": {
     "external-noaa-gfs-aws": {
-      "label": "NOAA GFS (AWS)",
+      "kind": "forecast",
       "runs": [
-        { "init_time": "2026-06-10T06:00:00+00:00", "status": "in_flight",
-          "completion_pct": 0.62, "timing": "on_time",
+        { "init_time": "2026-12-17T06:00:00+00:00", "status": "complete",
+          "completion_pct": 1.0, "timing": "on_time",
           "events": [
-            { "event_id": "noaa-gfs/external-noaa-gfs-aws/2026-06-10T06:00Z/progress/f240",
+            { "event_id": "noaa-gfs/external-noaa-gfs-aws/2026-12-17T06:00Z/progress/f240",
               "group_id": "noaa-gfs", "product_id": "external-noaa-gfs-aws",
               "product_label": "NOAA GFS forecast (AWS)",
+              "init_time": "2026-12-17T06:00:00Z",
               "kind": "progress", "lead_group": "f240", "lead_group_label": "10d",
-              "occurred_at": "2026-06-10T09:41:03Z", "timing": "on_time" }
+              "max_lead_hours": 240, "occurred_at": "2026-12-17T10:46:16Z",
+              "emitted_at": "2026-12-17T10:50:13Z", "timing": "on_time" }
           ] }
       ]
     }
@@ -231,19 +247,14 @@ products or cycles; affected products carry references back to them.
 }
 ```
 
-The nested events are identical to what a webhook carries (minus the
-subscription id), so the client logic is the same: select the products you care
-about, and dedupe on `event_id` across polls. The file is refreshed each five-minute cycle and
-served with `Cache-Control: max-age=5, stale-while-revalidate=10`, so feel free to slam it.
+The nested events share their fields and `event_id` with JSON webhooks.
+Select the products you care about and dedupe on `event_id` across polls.
+The file is refreshed about every three minutes.
 
 ## Where to go from here
 
 - Watch the pipeline live: [dynamical.org/status/pipeline](/status/pipeline/)
 - Poll the feed: [assets.dynamical.org/wxopticon/feed.json](https://assets.dynamical.org/wxopticon/feed.json)
 - Manage webhook subscriptions: [status.dynamical.org/webhooks](https://status.dynamical.org/webhooks)
-
-We will continue to tune how "delayed" is determined. And as wxopticon now also ingests,
-archives, and cross-references official source advisories (an ECMWF
-dissemination delay, for example), we will continue to explore patterns.
 
 wxopticon is a living but experimental piece of our infrastructure. If there's a source you'd like us to watch, or a boundary you wish you could subscribe to, [let us know](mailto:feedback@dynamical.org).
