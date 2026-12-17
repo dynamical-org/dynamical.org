@@ -12,7 +12,7 @@ permalink: /scorecard/metrics/
 
 Scorecard metrics compare forecast values against surface observations at each station and lead time. All metrics are computed over daily lead-time bins and averaged across initialization times within the selected window (90 or 180 days).
 
-Deterministic metrics (RMSE, MAE, Bias, ETS, Frequency Bias, HSS, FSS) are applied to the ensemble mean for ensemble models, or directly for deterministic models. The scorecard publishes CRPS only for ensembles with individual members.
+Deterministic metrics (RMSE, MAE, Bias, ETS, Frequency Bias, HSS, FSS) are applied to the ensemble mean for ensemble models, or directly for deterministic models. The scorecard publishes CRPS only for ensembles with individual members. Point forecasts and products scored on a supplied ensemble mean are excluded from published CRPS.
 
 For precipitation, both forecast and observed values are first resampled to 6-hour averages before any metric is computed.
 

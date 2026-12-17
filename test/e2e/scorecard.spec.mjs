@@ -519,34 +519,48 @@ test("at 360 pixels every comparison fits the page and its table scrolls with th
 test("station observations and scores update for every window and metric option", async ({ page }) => {
   const errors = collectPageErrors(page);
   await gotoOk(page, "/scorecard/station/YKM/");
-  for (const [kind, variable, label] of [
-    ["temp", "temperature_2m", "RMSE (°C)"],
+  for (const [kind, variable, defaultMetric] of [
+    ["temp", "temperature_2m", "RMSE"],
     ["precip", "precipitation_surface", "ETS"],
   ]) {
     const windows = page.locator(`#${kind}-window`).getByRole("option");
+    const metricSelect = page.locator(`#${kind}-metric`);
     expect(await windows.evaluateAll((options) => options.map((option) => option.value))).toEqual(WINDOWS);
     for (const window of WINDOWS) {
       await page.selectOption(`#${kind}-window`, window);
       await expectPlot(page, `${variable}-obs`);
-      await expectStationMetric(page, `${variable}-score`, label);
+      await expectStationMetric(page, variable, defaultMetric, window);
+      if (kind === "temp" && window === "90") {
+        await metricSelect.selectOption("MAE");
+        await expectStationMetric(page, variable, "MAE", window);
+        await metricSelect.selectOption(defaultMetric);
+      }
     }
     // A short dry window can have undefined frequency bias and skill scores.
     await page.selectOption(`#${kind}-window`, "180");
     await expectPlot(page, `${variable}-obs`);
-    await expectStationMetric(page, `${variable}-score`, label);
-    const metricSelect = page.locator(`#${kind}-metric`);
+    await expectStationMetric(page, variable, defaultMetric, "180");
     for (const metric of await metricSelect.getByRole("option").evaluateAll(
       (options) => options.map((option) => option.value),
     )) {
       await metricSelect.selectOption(metric);
-      await expectStationMetric(page, `${variable}-score`, metricTitle(metric, variable));
+      await expectStationMetric(page, variable, metric, "180");
     }
   }
   expect(errors).toEqual([]);
 });
 
-async function expectStationMetric(page, id, label) {
+async function expectStationMetric(page, variable, metric, window) {
+  const id = `${variable}-score`;
+  const label = metricTitle(metric, variable);
   const box = comparison(page, id);
+  if (variable === "temperature_2m" && ["90", "180"].includes(window) && ["RMSE", "MAE"].includes(metric)) {
+    await test.step(`YKM ${window}-day temperature ${metric} has finite scores`, async () => {
+      await expectComparison(page, id, label);
+      await expectFiniteDots(box);
+    });
+    return;
+  }
   await expect(box.getByRole("img", { name: label }).or(box.getByText(/^No .+ (data|scores) for the last /))).toBeVisible({
     timeout: 90_000,
   });
