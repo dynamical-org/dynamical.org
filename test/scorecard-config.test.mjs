@@ -25,16 +25,16 @@ const SCORECARD_JS = new URL("../public/scorecard.js", import.meta.url);
 // instead of a copy of them.
 const {
   METRIC_CONFIG,
-  VARIABLE_METRICS,
-  DEFAULT_METRIC,
+  dailyScores,
+  defaultOverviewModels,
+  eligibleScores,
   encodedWindowValues,
   initDB,
   legendLabel,
   modelColors,
-  metricModelColors,
+  metricSelection,
   modelCoversRegion,
-  rankWithinLead,
-  scoreDistance,
+  scoreScale,
 } = await import(
   `data:text/javascript,${encodeURIComponent(readFileSync(SCORECARD_JS, "utf8"))}`
 );
@@ -69,326 +69,119 @@ test("legend labels drop the virtual suffix and leave other names alone", () => 
   }
 });
 
-test("every offered metric has display configuration", () => {
-  for (const [variable, metrics] of Object.entries(VARIABLE_METRICS)) {
-    for (const metric of metrics) {
-      assert.ok(
-        METRIC_CONFIG[metric],
-        `${variable} offers ${metric}, which has no METRIC_CONFIG entry; the ` +
-          "dropdown would fall back to the raw key and the chart would be " +
-          "labelled and scaled as RMSE",
-      );
-    }
-  }
-});
+const rows = (lead, values) => Object.entries(values).map(([model, value]) => ({
+  lead_time_days: lead, model, value,
+}));
 
-// Spelled out in full rather than checked for a valid value: a metric filed
-// under the wrong direction is a valid value too, and it would silently put the
-// worst model first. Adding a metric means adding it here.
-const EXPECTED_DIRECTION = {
-  RMSE: "lower",
-  RMSE_bc: "lower",
-  MAE: "lower",
-  MAE_bc: "lower",
-  CRPS: "lower",
-  CRPS_bc: "lower",
-  ETS: "higher",
-  HSS: "higher",
-  FSS: "higher",
-  Bias: "target",
-  FrequencyBias: "target",
-};
-
-test("every metric declares which direction is better", () => {
-  for (const [metric, cfg] of Object.entries(METRIC_CONFIG)) {
-    assert.ok(
-      ["lower", "higher", "target"].includes(cfg.better),
-      `${metric} has no valid \`better\` direction, so its bars cannot be ordered`,
-    );
-    assert.equal(
-      cfg.better,
-      EXPECTED_DIRECTION[metric],
-      `${metric} is ordered as ${cfg.better}-is-better, but EXPECTED_DIRECTION ` +
-        `says ${EXPECTED_DIRECTION[metric] ?? "nothing: add it once its direction is confirmed"}`,
-    );
-  }
-  assert.deepEqual(
-    Object.keys(METRIC_CONFIG).sort(),
-    Object.keys(EXPECTED_DIRECTION).sort(),
-  );
-});
-
-test("target metrics aim at their optimum", () => {
-  assert.equal(METRIC_CONFIG.Bias.refValue, 0);
-  assert.equal(METRIC_CONFIG.FrequencyBias.refValue, 1);
-});
-
-const rows = (lead, values) =>
-  Object.entries(values).map(([model, value]) => ({
-    lead_time_days: lead,
-    model,
-    value,
-  }));
-
-// Each model's rank at one lead; a missing value maps to null.
-const ranksAt = (ranked, lead) =>
-  Object.fromEntries(
-    ranked.filter((r) => r.lead_time_days === lead).map((r) => [r.model, r.rank]),
-  );
-
-test("errors rank lowest first", () => {
-  const ranked = rankWithinLead(
-    rows(0, { "NOAA GFS": 2.4, "NOAA HRRR": 1.8, "ECMWF IFS ENS": 2.0, "NOAA GEFS": 2.6 }),
-    METRIC_CONFIG.RMSE,
-  );
-  assert.deepEqual(ranksAt(ranked, 0), {
-    "NOAA GFS": 3,
-    "NOAA HRRR": 1,
-    "ECMWF IFS ENS": 2,
-    "NOAA GEFS": 4,
-  });
-});
-
-test("skill scores rank highest first, negative scores included", () => {
-  const ranked = rankWithinLead(
-    rows(0, { "NOAA GFS": -0.05, "NOAA HRRR": 0.3, "ECMWF IFS ENS": 0.01 }),
-    METRIC_CONFIG.ETS,
-  );
-  assert.deepEqual(ranksAt(ranked, 0), { "NOAA GFS": 3, "NOAA HRRR": 1, "ECMWF IFS ENS": 2 });
-  // A lead where every model has negative skill still ranks them.
-  const negative = rankWithinLead(
-    rows(0, { "NOAA GFS": -0.05, "NOAA HRRR": -0.3 }),
-    METRIC_CONFIG.HSS,
-  );
-  assert.deepEqual(ranksAt(negative, 0), { "NOAA GFS": 1, "NOAA HRRR": 2 });
-});
-
-test("bias ranks closest to zero first, whatever its sign", () => {
-  const ranked = rankWithinLead(
-    rows(0, { "NOAA GFS": -0.5, "NOAA HRRR": 0.3, "ECMWF IFS ENS": -0.1, "NOAA GEFS": 0 }),
-    METRIC_CONFIG.Bias,
-  );
-  // A perfect zero is a real score, not a missing one.
-  assert.deepEqual(ranksAt(ranked, 0), {
-    "NOAA GFS": 4,
-    "NOAA HRRR": 3,
-    "ECMWF IFS ENS": 2,
-    "NOAA GEFS": 1,
-  });
-});
-
-test("frequency bias ranks closest to one first, on either side of it", () => {
-  const ranked = rankWithinLead(
-    rows(0, { "NOAA GFS": 0.5, "NOAA HRRR": 1.2, "ECMWF IFS ENS": 0.9, "NOAA GEFS": 2 }),
-    METRIC_CONFIG.FrequencyBias,
-  );
-  // |0.5 − 1| beats |2 − 1|: the distance is linear, not a ratio.
-  assert.deepEqual(ranksAt(ranked, 0), {
-    "NOAA GFS": 3,
-    "NOAA HRRR": 2,
-    "ECMWF IFS ENS": 1,
-    "NOAA GEFS": 4,
-  });
-});
-
-test("each lead is ranked on its own", () => {
-  const ranked = rankWithinLead(
-    [
-      ...rows(0, { "NOAA GFS": 1, "ECMWF IFS ENS": 2, "NOAA HRRR": 3 }),
-      ...rows(5, { "NOAA GFS": 4, "ECMWF IFS ENS": 3 }),
-    ],
-    METRIC_CONFIG.MAE,
-  );
-  assert.deepEqual(ranksAt(ranked, 0), { "NOAA GFS": 1, "ECMWF IFS ENS": 2, "NOAA HRRR": 3 });
-  assert.deepEqual(ranksAt(ranked, 5), { "NOAA GFS": 2, "ECMWF IFS ENS": 1 });
-});
-
-// A tie is an equal computed distance, with no tolerance: Bias ±0.2 and Frequency
-// Bias 0.5/1.5 compute exactly equal distances and tie, while 0.9/1.1 land a few
-// ulps apart and do not. Titles round to three figures, so near-ties can look tied
-// there. Tied models share a rank and the next rank skips past them.
-test("tied scores share a rank and the next rank skips", () => {
-  const twoPairs = rankWithinLead(
-    rows(0, { A: 1, B: 1, C: 2, D: 2, E: 3 }),
-    METRIC_CONFIG.RMSE,
-  );
-  assert.deepEqual(ranksAt(twoPairs, 0), { A: 1, B: 1, C: 3, D: 3, E: 5 });
-  const all = rankWithinLead(rows(0, { A: 1.7, B: 1.7, C: 1.7 }), METRIC_CONFIG.RMSE);
-  assert.deepEqual(ranksAt(all, 0), { A: 1, B: 1, C: 1 });
-  const bias = rankWithinLead(rows(0, { A: 0.2, B: -0.2, C: 0.3 }), METRIC_CONFIG.Bias);
-  assert.deepEqual(ranksAt(bias, 0), { A: 1, B: 1, C: 3 });
-  const fb = rankWithinLead(rows(0, { A: 0.5, B: 1.5, C: 2 }), METRIC_CONFIG.FrequencyBias);
-  assert.deepEqual(ranksAt(fb, 0), { A: 1, B: 1, C: 3 });
-  const nearTie = rankWithinLead(rows(0, { A: 0.9, B: 1.1 }), METRIC_CONFIG.FrequencyBias);
-  assert.deepEqual(Object.values(ranksAt(nearTie, 0)).sort(), [1, 2]);
-});
-
-test("missing values are never ranked, in any direction", () => {
-  for (const metric of ["RMSE", "ETS", "Bias", "FrequencyBias"]) {
-    const cfg = METRIC_CONFIG[metric];
-    for (const missing of [null, undefined, NaN, Infinity, -Infinity]) {
-      assert.equal(scoreDistance(missing, cfg), Infinity, `${metric} ${missing}`);
-    }
-    // -Infinity would otherwise win RMSE and +Infinity would win ETS.
-    const ranked = rankWithinLead(
-      [
-        ...rows(0, {
-          "ECMWF IFS ENS": null,
-          "NOAA GEFS": NaN,
-          "NOAA GFS": 0.5,
-          "NOAA HRRR": Infinity,
-          "ECMWF AIFS ENS": -Infinity,
-          "ECMWF AIFS Single": undefined,
-        }),
-        // A lead with no real score ranks nothing.
-        ...rows(1, { "ECMWF IFS ENS": null, "NOAA GEFS": NaN, "NOAA HRRR": Infinity }),
-      ],
-      cfg,
-    );
-    assert.deepEqual(
-      ranksAt(ranked, 0),
-      {
-        "ECMWF IFS ENS": null,
-        "NOAA GEFS": null,
-        "NOAA GFS": 1,
-        "NOAA HRRR": null,
-        "ECMWF AIFS ENS": null,
-        "ECMWF AIFS Single": null,
-      },
-      metric,
-    );
-    assert.deepEqual(
-      Object.values(ranksAt(ranked, 1)),
-      [null, null, null],
-      metric,
-    );
-  }
-  assert.deepEqual(rankWithinLead([], METRIC_CONFIG.RMSE), []);
-});
-
-test("ranking keeps every row and leaves the input alone", () => {
-  const input = rows(0, { "NOAA GFS": 2, "NOAA HRRR": 1, "ECMWF IFS ENS": null });
-  const before = structuredClone(input);
-  const ranked = rankWithinLead(input, METRIC_CONFIG.RMSE);
-  assert.deepEqual(input, before);
-  assert.deepEqual(
-    ranked.map(({ rank, ...row }) => row),
-    input,
-    "rankWithinLead must not drop, reorder, or change rows",
-  );
-  assert.deepEqual(
-    ranked.map((r) => r.rank),
-    [2, 1, null],
-  );
-});
-
-test("missing scores cannot extend a model's horizon past its last finite score", () => {
+test("daily errors rank lowest first without sorting another day into the result", () => {
   const input = [
-    ...rows(0, { "NOAA HRRR": 3, "NOAA GFS": 1, "NOAA GEFS": 2, "ECCC HRDPS": null }),
-    ...rows(2, { "NOAA HRRR": NaN, "NOAA GFS": -1, "NOAA GEFS": 0, "New Model B": 2, "New Model A": 1 }),
-    ...rows(3, { "NOAA GEFS": 0, "ECMWF IFS ENS": -2 }),
-    ...rows(10, { "NOAA HRRR": Infinity, "ECCC HRDPS": null }),
+    ...rows(0, { "NOAA GFS": 0.4, "NOAA GEFS": 0.1 }),
+    ...rows(1, { "NOAA GFS": 2.4, "NOAA HRRR": 1.8, "ECMWF IFS ENS": 2.0 }),
   ];
-  const original = modelColors(input.map((row) => row.model));
-  for (const shuffled of [input, [...input].reverse()]) {
-    const { domain, range } = metricModelColors(shuffled);
-    assert.deepEqual(domain, [
-      "NOAA GEFS", "ECMWF IFS ENS", "NOAA GFS", "New Model A", "New Model B", "NOAA HRRR", "ECCC HRDPS",
-    ]);
-    assert.deepEqual(range, domain.map((model) => original.range[original.domain.indexOf(model)]));
+  for (const metric of ["RMSE", "MAE", "CRPS"]) {
+    assert.deepEqual(dailyScores(input, 1, METRIC_CONFIG[metric]).map(({ model }) => model),
+      ["NOAA HRRR", "ECMWF IFS ENS", "NOAA GFS"]);
   }
 });
 
-// Spelled out rather than derived, so a model pinned in the wrong place fails
-// here: producers NOAA, ECMWF, then ECCC and Google; families kept together,
-// deterministic before ensemble.
-test("the legend groups models by producer and family", () => {
-  const published = [
-    ...WEATHER_NEXT_3.toReversed(),
-    "Google WeatherNext 2, virtual",
-    "NOAA REFS, virtual",
-    "ECMWF AIFS ENS",
-    "NOAA GEFS",
-    "ECCC HRDPS",
-    "NOAA RRFS ENS, virtual",
-    "ECMWF IFS ENS",
-    "NOAA HRRR",
-    "ECMWF AIFS Single",
-    "NOAA RRFS, virtual",
-    "NOAA GFS",
-  ];
-  assert.deepEqual(modelColors(published).domain, [
-    "NOAA GFS",
-    "NOAA GEFS",
-    "NOAA HRRR",
-    "NOAA RRFS, virtual",
-    "NOAA RRFS ENS, virtual",
-    "NOAA REFS, virtual",
-    "ECMWF IFS ENS",
-    "ECMWF AIFS Single",
-    "ECMWF AIFS ENS",
-    "ECCC HRDPS",
-    "Google WeatherNext 2, virtual",
-    ...WEATHER_NEXT_3,
+test("negative skill remains below zero and positive skill", () => {
+  const input = rows(1, { "NOAA GFS": 0, "NOAA HRRR": -0.2, "ECMWF IFS ENS": 0.3 });
+  for (const metric of ["ETS", "HSS", "FSS"]) {
+    assert.deepEqual(dailyScores(input, 1, METRIC_CONFIG[metric]).map(({ value }) => value),
+      [0.3, 0, -0.2]);
+  }
+});
+
+test("bias ranks on both sides of the target with stable ties at full precision", () => {
+  const bias = rows(1, { "NOAA HRRR": -0.5, "NOAA GFS": 0.5, "ECMWF IFS ENS": -0.50001 });
+  const expected = ["NOAA GFS", "NOAA HRRR", "ECMWF IFS ENS"];
+  for (const input of [bias, [...bias].reverse()]) {
+    assert.deepEqual(dailyScores(input, 1, METRIC_CONFIG.Bias).map(({ model }) => model), expected);
+  }
+  const frequency = rows(1, { "NOAA GFS": 2, "NOAA HRRR": 0.5, "ECMWF IFS ENS": 1 });
+  assert.deepEqual(dailyScores(frequency, 1, METRIC_CONFIG.FrequencyBias).map(({ value }) => value),
+    [1, 0.5, 2]);
+});
+
+test("daily scores retain real zero and its station count without making bars for non-finite values", () => {
+  const zero = { model: "NOAA HRRR", value: 0, lead_time_days: 1, stations: 2 };
+  const input = [zero, ...rows(1, {
+    "NOAA GFS": null, "NOAA GEFS": NaN, "ECMWF IFS ENS": Infinity, "ECMWF AIFS ENS": -Infinity,
+  })];
+  for (const metric of ["MAE", "Bias", "ETS"]) {
+    assert.deepEqual(dailyScores(input, 1, METRIC_CONFIG[metric]), [zero]);
+    assert.deepEqual(dailyScores(input, 2, METRIC_CONFIG[metric]), []);
+  }
+});
+
+test("score axes include the perfect score, the zero baseline and signed extremes", () => {
+  const scores = rows(1, { "NOAA GFS": -0.25, "NOAA GEFS": 0.57 });
+  for (const metric of ["ETS", "HSS", "FSS", "FrequencyBias"]) {
+    const scale = scoreScale(scores, METRIC_CONFIG[metric].perfect);
+    assert.deepEqual(scale.domain, [-0.25, 1]);
+    assert.ok(scale.ticks.includes(0));
+    assert.ok(scale.ticks.includes(1));
+  }
+  for (const metric of ["RMSE", "MAE", "Bias", "CRPS"]) {
+    const scale = scoreScale(scores, METRIC_CONFIG[metric].perfect);
+    assert.deepEqual(scale.domain, [-0.25, 0.57]);
+    assert.ok(scale.ticks.includes(0));
+  }
+});
+
+test("tiny and all-zero rates keep usable distinct ticks", () => {
+  const small = scoreScale(rows(1, { "NOAA GFS": -0.00000125, "NOAA GEFS": 0.0000045 }), 0);
+  assert.deepEqual(small.domain, [-0.00000125, 0.0000045]);
+  assert.ok(small.ticks.includes(0));
+  assert.ok(small.ticks.some((tick) => tick > 0));
+  assert.ok(small.ticks.every((tick) => tick >= small.domain[0] && tick <= small.domain[1]));
+  const zero = scoreScale(rows(1, { "NOAA GFS": 0 }), 0);
+  assert.ok(zero.domain[1] > zero.domain[0]);
+});
+
+test("CRPS keeps ensembles with individual scores and excludes means and unclassified products", () => {
+  const input = rows(1, {
+    "NOAA GFS": 1, "NOAA GEFS": 2, "NOAA RRFS ENS, virtual": 3, "NOAA REFS, virtual": 4,
+    "ECMWF IFS ENS": 5, "ECMWF AIFS ENS": 6, "Google WeatherNext 2, virtual": 7,
+    [WEATHER_NEXT_3[0]]: 8, "Future Model": 9,
+  });
+  const region = { scope: "country" };
+  const metric = metricSelection("temperature_2m", "CRPS_bc").metric;
+  assert.deepEqual(eligibleScores(input, metric, region).map(({ model }) => model), [
+    "NOAA GEFS", "NOAA RRFS ENS, virtual", "ECMWF IFS ENS", "ECMWF AIFS ENS", "Google WeatherNext 2, virtual",
   ]);
+  assert.equal(eligibleScores(input, "MAE", region).length, input.length);
 });
 
-test("a model keeps its color whichever models share the chart", () => {
-  const published = [
-    "ECCC HRDPS",
-    "ECMWF AIFS ENS",
-    "ECMWF AIFS Single",
-    "ECMWF IFS ENS",
-    "Google WeatherNext 2, virtual",
-    ...WEATHER_NEXT_3,
-    "NOAA GEFS",
-    "NOAA GFS",
-    "NOAA HRRR",
-    "NOAA REFS, virtual",
-    "NOAA RRFS ENS, virtual",
-    "NOAA RRFS, virtual",
+test("regular and CRPS overview defaults do not share edited choices", () => {
+  const regular = defaultOverviewModels("MAE");
+  assert.deepEqual([...regular], ["NOAA GFS", "ECMWF IFS ENS", "ECMWF AIFS ENS", "NOAA HRRR"]);
+  regular.delete("NOAA GFS");
+  assert.ok(defaultOverviewModels("MAE").has("NOAA GFS"));
+  assert.deepEqual([...defaultOverviewModels("CRPS")], ["NOAA GEFS", "ECMWF IFS ENS", "ECMWF AIFS ENS"]);
+});
+
+test("unsupported calibrated options fall back to the variable's raw default", () => {
+  assert.deepEqual(metricSelection("temperature_2m", "CRPS_bc"), { metric: "CRPS", series: "calibrated" });
+  assert.deepEqual(metricSelection("temperature_2m", "Bias_bc"), { metric: "RMSE", series: "raw" });
+  assert.deepEqual(metricSelection("precipitation_surface", "MAE_bc"), { metric: "ETS", series: "raw" });
+});
+
+test("new and established model colors stay fixed as the available models change", () => {
+  const models = [
+    "NOAA GFS", "NOAA GEFS", "NOAA HRRR", "NOAA RRFS, virtual", "NOAA RRFS ENS, virtual",
+    "NOAA REFS, virtual", "ECMWF IFS ENS", "ECMWF AIFS Single", "ECMWF AIFS ENS",
+    "ECCC HRDPS", "Google WeatherNext 2, virtual", ...WEATHER_NEXT_3, "New Model A", "New Model B",
   ];
-  const colorOf = (models) => {
-    const { domain, range } = modelColors(models);
-    return Object.fromEntries(domain.map((m, i) => [m, range[i]]));
-  };
-  const all = colorOf(published);
-  assert.equal(new Set(Object.values(all)).size, published.length, "colors collide");
-  for (const color of Object.values(all)) {
-    assert.ok(
-      !["#999999", "#FBAFE4", "#591E71", "#253494"].includes(color.toUpperCase()),
-      "model color collides with fallback or observations",
-    );
+  const { domain, range } = modelColors(models.toReversed());
+  assert.deepEqual(domain, models);
+  assert.equal(new Set(range).size, models.length);
+  const fixed = { "NOAA GFS": "#56B4E9", "ECMWF IFS ENS": "#029E73", "NOAA HRRR": "#DE8F05" };
+  for (const [model, color] of Object.entries(fixed)) {
+    assert.equal(range[domain.indexOf(model)], color);
   }
-  // The country page drops HRDPS; CRPS carries only the ensembles.
-  for (const subset of [
-    published.filter((m) => m !== "ECCC HRDPS"),
-    [
-      "ECMWF AIFS ENS",
-      "ECMWF IFS ENS",
-      "Google WeatherNext 2, virtual",
-      "NOAA GEFS",
-      "NOAA RRFS ENS, virtual",
-    ],
-    ["ECCC HRDPS", "NOAA HRRR"],
-    ...WEATHER_NEXT_3.map((model) => [model]),
-  ]) {
-    const colors = colorOf(subset);
-    for (const model of subset) assert.equal(colors[model], all[model], model);
-  }
-  // An unpinned model still gets a color, after the pinned ones in the legend.
-  const { domain } = modelColors(["Some New Model", ...published]);
-  assert.equal(domain.at(-1), "Some New Model");
-});
-
-test("each variable opens on a raw metric it offers", () => {
-  for (const [variable, metric] of Object.entries(DEFAULT_METRIC)) {
-    assert.ok(
-      VARIABLE_METRICS[variable]?.includes(metric),
-      `${variable} defaults to ${metric}, which is not in its metric list, so ` +
-        "no dropdown option would be preselected",
-    );
-    assert.doesNotMatch(metric, /_bc$/, `${variable} defaults to calibrated ${metric}`);
+  for (const [i, model] of models.entries()) {
+    assert.equal(modelColors([model]).range[0], range[i], model);
   }
 });
 

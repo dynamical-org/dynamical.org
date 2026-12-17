@@ -1060,34 +1060,189 @@ a.work-item:hover h3 { text-decoration: underline; }
   margin-top: 0.25rem;
 }
 
-.scorecard-chart figure {
-  margin: 0;
-}
-
-/* Plot draws its legends and axes in system-ui; the charts take the site's face
-   instead. Plot's own rules are zero-specificity (:where) or SVG presentation
-   attributes, and any rule beats both. */
-.scorecard-chart figure > div,
 .scorecard-chart svg {
   font-family: inherit;
 }
 
-/* The metric plot is one tab stop; arrow keys move its legend ranking. With
-   the shading that follows the mouse, its cursor is the only hint that a lead
-   time can be picked. */
-.scorecard-chart figure > svg {
+.scorecard-comparison {
+  margin: 0 0 2.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-muted-color);
+}
+
+.scorecard-comparison figcaption,
+.scorecard-models {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.scorecard-comparison figcaption {
+  justify-content: space-between;
+}
+
+.scorecard-comparison small,
+.scorecard-comparison details {
+  color: var(--muted-text);
+  font-size: 1.2rem;
+}
+
+.scorecard-comparison > small:not([hidden]) {
+  display: block;
+  margin-top: 0.4rem;
+}
+
+.scorecard-models {
+  margin-top: 0.75rem;
+  gap: 0.3rem 0.5rem;
+}
+
+.scorecard-models > span {
+  margin-right: 0.5rem;
+  font-size: 1.2rem;
+  color: var(--muted-text);
+}
+
+.scorecard-comparison button {
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  min-height: 28px;
+}
+
+.scorecard-comparison button:focus-visible,
+.scorecard-track [tabindex="0"]:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: -2px;
+}
+
+.scorecard-models button {
+  padding: 0 0.5rem;
+  font-size: 1.2rem;
+}
+
+.scorecard-models button::before {
+  content: "";
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-right: 0.4rem;
+  border: 1px solid var(--model-color);
+}
+
+.scorecard-comparison button[aria-pressed="true"] {
+  background: var(--surface-muted);
+  border-color: var(--border-muted-color);
+}
+
+.scorecard-models button[aria-pressed="true"]::before {
+  background: var(--model-color);
+}
+
+.scorecard-comparison details {
+  margin-top: 0.4rem;
+}
+
+.scorecard-comparison dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3rem 1rem;
+  margin: 0.5rem 0;
+}
+
+.scorecard-comparison dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.scorecard-comparison summary {
   cursor: pointer;
 }
 
-.scorecard-chart figure > svg:focus-visible {
-  outline: 2px solid var(--link-color);
-  outline-offset: 2px;
+.scorecard-track:not([hidden]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.scorecard-track > div {
+  overflow-x: auto;
+}
+
+.scorecard-track svg {
+  display: block;
+}
+
+.scorecard-track [aria-label="Forecast day overview"] svg {
+  cursor: pointer;
+}
+
+/* Keep score labels legible where the reference rule crosses their row. */
+.scorecard-track [aria-label="Ranked models"] text {
+  paint-order: stroke;
+  stroke: var(--bg-color);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.scorecard-days,
+.scorecard-track ol {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+}
+
+.scorecard-days button {
+  font-size: 1.2rem;
+}
+
+.scorecard-stepper {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.2rem;
+}
+
+.scorecard-stepper button {
+  min-width: 32px;
+  border-color: var(--border-muted-color);
+}
+
+.scorecard-stepper button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.scorecard-track ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+
+.scorecard-track li {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  padding: 0 0.25rem 0.3rem;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.scorecard-reference::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 1.8rem;
+  margin-right: 0.6rem;
+  border-top: 1px dashed currentColor;
 }
 
 /* Loading, empty, and error states replace the plot with a box of the same
    footprint (JS sets --chart-height to the height it would have drawn), so a
    failed chart is as visible as the chart it stands in for. */
-.scorecard-chart p {
+.scorecard-chart > p {
   display: flex;
   align-items: center;
   justify-content: center;
