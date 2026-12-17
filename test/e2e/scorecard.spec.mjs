@@ -516,6 +516,68 @@ test("at 360 pixels every comparison fits the page and its table scrolls with th
   }
 });
 
+test("precipitation MAE keeps distinct tick labels inside the track as scores and width change", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/scorecard-axis-fixture", (route) => route.fulfill({
+    contentType: "text/html",
+    body: '<link rel="stylesheet" href="/main.css"><main class="content"><div id="precipitation-chart" class="scorecard-chart"></div></main>',
+  }));
+  await gotoOk(page, "/scorecard-axis-fixture");
+  // Use the normal parquet query with repeatable ranges, including a day whose
+  // three nice ticks crowd the phone layout.
+  await page.evaluate(async () => {
+    const { initDB, renderMetric, STATS_URL } = await import("/scorecard.js");
+    const db = await initDB();
+    const conn = await db.connect();
+    try {
+      await conn.query(`COPY (
+        SELECT 'TEST' AS station_id, model,
+          CASE WHEN model = 'NOAA GFS' THEN high ELSE low END AS value,
+          'precipitation_surface' AS variable, 'MAE' AS metric,
+          604800000000000::BIGINT AS "window", day * 86400000000000::BIGINT AS lead_time
+        FROM (VALUES (1, 3.02e-5, 4.005e-5), (2, 8e-8, 3.1e-7),
+          (3, 1.200e-4, 1.206e-4), (4, 6e-4, 1.2e-3)) AS ranges(day, low, high)
+        CROSS JOIN (VALUES ('NOAA GFS'), ('ECMWF IFS ENS')) AS models(model)
+      ) TO 'axis-fixture.parquet' (FORMAT parquet)`);
+      await db.registerFileBuffer(STATS_URL, await db.copyFileToBuffer("axis-fixture.parquet"));
+    } finally {
+      await conn.close();
+    }
+    await renderMetric(document.querySelector("#precipitation-chart"), {
+      variable: "precipitation_surface", metric: "MAE", windowDays: 7,
+    });
+  });
+  const box = comparison(page, "precipitation-chart");
+  const plotTrack = box.getByRole("img", { name: "MAE (mm/s)" }).locator("..");
+  for (const width of [360, 320, 540, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const lead of [1, 2, 3, 4]) {
+      await test.step(`${width}px, day ${lead}`, async () => {
+        await day(box, lead).click();
+        const { ticks, track } = await plotTrack.evaluate((track) => {
+          const { left, right } = track.getBoundingClientRect();
+          const labels = track.querySelectorAll('svg [aria-label="x-axis tick label"] text');
+          return {
+            track: { left, right },
+            ticks: Array.from(labels, (label) => {
+              const { left, right } = label.getBoundingClientRect();
+              return { left, right, value: Number(label.textContent) };
+            }).sort((a, b) => a.left - b.left),
+          };
+        });
+        expect(ticks.length).toBeGreaterThanOrEqual(width <= 360 && lead === 3 ? 1 : 2);
+        expect(new Set(ticks.map(({ value }) => value)).size).toBe(ticks.length);
+        let previous = track.left;
+        for (const tick of ticks) {
+          expect(tick.left, "precipitation axis labels overlap or clip on the left").toBeGreaterThan(previous);
+          expect(tick.right, "precipitation axis labels clip on the right").toBeLessThanOrEqual(track.right);
+          previous = tick.right;
+        }
+      });
+    }
+  }
+});
+
 test("station observations and scores update for every window and metric option", async ({ page }) => {
   const errors = collectPageErrors(page);
   await gotoOk(page, "/scorecard/station/YKM/");

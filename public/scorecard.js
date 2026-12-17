@@ -568,8 +568,26 @@ function stationCount(stations) {
   return `${stations} ${stations === 1 ? "station" : "stations"}`;
 }
 
+function fitRateTicks(track, { left, right }) {
+  const labels = [...track.querySelectorAll('[aria-label="x-axis tick label"] text')];
+  const candidates = labels.map((label) => ({
+    bounds: label.getBoundingClientRect(),
+    value: Number(label.textContent),
+  })).sort((a, b) => a.bounds.right - b.bounds.right);
+  const ticks = [];
+  let nextLeft = left + 1;
+  // Picking the first label to end leaves the most room for the rest.
+  for (const { bounds, value } of candidates) {
+    if (bounds.left < nextLeft || bounds.right > right - 1) continue;
+    ticks.push(value);
+    nextLeft = bounds.right + 2;
+  }
+  return ticks.length < labels.length ? ticks : null;
+}
+
 function plotTrack(Plot, track, models, rule, unit, title, rowHeights) {
-  const width = track.getBoundingClientRect().width;
+  const bounds = track.getBoundingClientRect();
+  const { width } = bounds;
   if (width === 0) return;
   let offset = 0;
   const scores = models.flatMap((model, row) => {
@@ -597,16 +615,19 @@ function plotTrack(Plot, track, models, rule, unit, title, rowHeights) {
     return;
   }
   const compact = width < 180;
-  const tickFormat = unit === "mm/s" ? (value) => {
-    if (value === 0) return "0";
-    return compact ? value.toExponential(1).replace(".0e", "e") : value.toPrecision(2);
+  const rate = unit === "mm/s";
+  const tickFormat = rate ? (value) => {
+    const decimal = String(value);
+    const exponential = value.toExponential();
+    return compact && exponential.length < decimal.length ? exponential : decimal;
   } : undefined;
-  track.replaceChildren(Plot.plot({
+  const tickCount = compact ? 2 : width < 360 ? 4 : 6;
+  const options = {
     width, height, marginTop: 30, marginBottom: 0, marginLeft: 13, marginRight: 13,
     ariaLabel: title,
     x: {
       axis: "top", label: null, domain: [min - pad, max + pad], grid: true,
-      ticks: compact ? 2 : width < 360 ? 4 : 6,
+      ticks: rate ? Math.max(5, tickCount) : tickCount,
       tickFormat,
     },
     y: { axis: null, domain: [offset || 1, 0] },
@@ -620,7 +641,15 @@ function plotTrack(Plot, track, models, rule, unit, title, rowHeights) {
         stroke: "currentColor", strokeWidth: 1.5,
       }),
     ],
-  }));
+  };
+  track.replaceChildren(Plot.plot(options));
+  // Fit the actual labels and pass the retained tick values back to Plot so the
+  // ticks and grid use the same positions on the original scale.
+  const ticks = rate ? fitRateTicks(track, bounds) : null;
+  if (ticks) {
+    options.x.ticks = ticks;
+    track.replaceChildren(Plot.plot(options));
+  }
 }
 
 function buildPlotRows(list, models, unit, reference, showDifference) {
