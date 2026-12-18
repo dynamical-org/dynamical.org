@@ -53,16 +53,13 @@
   .scorecard-table {
     container: scorecard-table / inline-size;
     --rule: color-mix(in srgb, var(--text-color) 16%, transparent);
-    --tick: color-mix(in srgb, var(--text-color) 36%, var(--bg-color));
     --worse: color-mix(in srgb, var(--text-color) 48%, var(--bg-color));
     --better: color-mix(in srgb, var(--text-color) 74%, var(--bg-color));
     --rank-width: 3.2rem;
     --model-width: 11rem;
     --sites-width: 6.7rem;
     --row-height: 2.6rem;
-    --mark-height: 0.7rem;
-    --cell-padding-block: 0.25rem;
-    --score-padding-bottom: 1rem;
+    --mark-height: 6px;
     font-size: 1.2rem;
   }
   .scorecard-tables .scorecard-table {
@@ -70,7 +67,7 @@
     --model-width: 8rem;
     --sites-width: 4rem;
     --row-height: 2rem;
-    --mark-height: 0.5rem;
+    --mark-height: 5px;
     font-size: 1.05rem;
   }
   .scorecard-table table {
@@ -93,7 +90,7 @@
   .scorecard-table :is(th, td) {
     position: relative;
     height: var(--row-height);
-    padding: var(--cell-padding-block) 0.2rem;
+    padding: 0.25rem 0.2rem;
     border-bottom: 1px solid var(--rule);
     text-align: center;
   }
@@ -140,43 +137,45 @@
   .scorecard-table td[data-day] {
     padding-inline: 0.1rem;
   }
-  .scorecard-table td:has(.score-offset) {
-    padding-bottom: var(--score-padding-bottom);
-  }
-  .scorecard-table :where(tr:has(.score-offset) > td[data-day]:not(:has(.score-offset))) > :first-child {
-    position: relative;
-    top: calc((var(--cell-padding-block) - var(--score-padding-bottom)) / 2);
-  }
   .scorecard-table td[data-day]:not([data-best]) {
     color: var(--muted-text);
   }
   .scorecard-table .score-gap {
-    --tick-space: 1.5px;
-    display: block;
-    position: relative;
-    height: calc(var(--mark-height) + 4px);
+    position: absolute;
+    inset-inline: 4px;
+    top: 50%;
+    height: var(--mark-height);
+    transform: translateY(-50%);
+    background: color-mix(in srgb, var(--text-color) 6%, transparent);
     color: var(--worse);
   }
-  .score-gap::before {
+  .score-gap::before, .score-gap::after {
     content: "";
     position: absolute;
-    inset: 0 auto 0 50%;
-    width: 1px;
-    background: var(--tick);
     transform: translateX(-50%);
+  }
+  .score-gap::before {
+    inset: -1px auto -1px 100%;
+    width: 0.75px;
+    background: color-mix(in srgb, var(--text-color) 36%, var(--bg-color));
+  }
+  .score-gap::after {
+    inset: -2px auto -2px 50%;
+    width: 0.875px;
+    background: color-mix(in srgb, var(--muted-text) 85%, var(--bg-color));
   }
   .score-gap > span {
     position: absolute;
-    top: 2px;
-    width: max(1.5px, calc((50% - var(--tick-space)) * var(--gap)));
-    height: var(--mark-height);
+    inset-block: 0;
+    width: min(50%, max(2.5px, calc(50% * var(--gap))));
     background: currentColor;
   }
-  .score-gap [data-direction="worse"] { right: calc(50% + var(--tick-space)); }
-  .score-gap [data-direction="better"] { left: calc(50% + var(--tick-space)); color: var(--better); }
+  .score-gap [data-direction="worse"] { right: 50%; }
+  .score-gap [data-direction="better"] { left: 50%; color: var(--better); }
   .score-gap [data-direction="equal"] {
     top: 50%;
     left: 50%;
+    z-index: 1;
     box-sizing: border-box;
     width: 5px;
     height: 5px;
@@ -192,28 +191,11 @@
   .score-gap [data-clipped]::after {
     content: "";
     position: absolute;
-    inset-block: 0;
-    inset-inline-end: 2px;
-    width: 2px;
+    inset-block: -1px;
+    left: 2px;
+    width: 1.5px;
     background: var(--bg-color);
-    transform: skewX(-28deg);
-  }
-  .score-gap [data-clipped][data-direction="worse"]::after {
-    inset-inline: 2px auto;
-  }
-  .score-offset {
-    position: absolute;
-    inset: auto 3px 2px;
-    height: 5px;
-    border-right: 1px solid var(--muted-text);
-  }
-  .score-offset > span {
-    position: absolute;
-    top: 2px;
-    right: 0;
-    width: max(2px, calc(100% * var(--offset)));
-    height: 1px;
-    background: var(--worse);
+    transform: skewX(-27deg);
   }
   .scorecard-table p {
     margin: 0.45rem 0 0;
@@ -370,13 +352,9 @@
     Ties share a rank.
   </p>
   <p class="small-note">
-    Center ticks mark the IFS ENS scores in the shaded row. Longer bars show larger gaps.
-    Right is better, left is worse, and a ring is a tie. Tone is strongest for best scores, then other gains, then losses.
-    Slashes mark gaps beyond the scale. Underlined IFS ENS scores are best.
-  </p>
-  <p class="small-note">
-    The thin line below a score ends at a tick for perfect. Shorter lines mean closer to perfect.
-    A tick alone means the score is perfect.
+    The shaded row shows the IFS ENS scores. Longer bars show larger gaps, and a ring is a tie.
+    Tone is strongest for best scores, then other gains, then losses.
+    Slashes mark scores beyond the left end. Underlined IFS ENS scores are best.
   </p>
   <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 4, 7 and 9 at this width.</p>
   <h2 class="visually-hidden">Primary scores</h2>
@@ -386,7 +364,7 @@
   </div>
   <p class="small-note">
     — in the rank column means unranked. In day columns, — means beyond the full-day forecast horizon,
-    · means score unavailable, and × means the IFS ENS score is missing or its RMSE is zero.
+    · means score unavailable, and × means the IFS ENS score is missing or perfect.
   </p>
   {% if not station %}
     <p class="small-note">Sites shows the count or range of contributing stations across scored days. Station sets can differ by model and day.</p>

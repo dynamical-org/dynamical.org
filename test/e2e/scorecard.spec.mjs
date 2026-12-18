@@ -131,11 +131,11 @@ test("the first two days rank equal uncapped gaps together, with incomplete fore
   expect(ranked).toEqual([
     ["RRFS", "1"], ["REFS", "1"], ["HRRR", "3"], ["GFS", "4"], ["IFS ENS", "5"], ["GEFS", "—"],
   ]);
-  await expect(dayCell(table, "RRFS", 0)).toHaveAccessibleName(/90% better.*beyond the scale/i);
+  await expect(dayCell(table, "RRFS", 0)).toHaveAccessibleName(/90% better/i);
   await expect(dayCell(table, "GFS", 0))
     .toHaveAccessibleName("4.00 °C from perfect. Equal to IFS ENS. 2 stations");
   await expect(dayCell(table, "GFS", 2)).toHaveAccessibleName(/0\.00 °C.*100% better.*best/i);
-  await expect(dayCell(table, "GFS", 3)).toHaveAccessibleName(/0\.10 °C.*IFS ENS is zero/i);
+  await expect(dayCell(table, "GFS", 3)).toHaveAccessibleName(/0\.10 °C.*IFS ENS is perfect/i);
   await expect(dayCell(table, "GFS", 4)).toHaveAccessibleName(/1\.00 °C.*IFS ENS score unavailable/i);
   await expect(dayCell(table, "GEFS", 1)).toHaveAccessibleName("Score unavailable");
   await expect(modelRow(table, "GEFS").getByRole("cell").first()).toHaveAccessibleName("Unranked");
@@ -162,7 +162,7 @@ test("a forecast with both scores stays unranked when a required IFS ENS compari
   await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
   const raw = comparison(page, "Temperature", "RMSE");
   await expect(dayCell(raw, "GFS", 1)).toHaveAccessibleName(/^1\.00 °C.*50% better/i);
-  await expectUnranked(raw, 0, /^9\.00 °C.*IFS ENS is zero.*no percent gap/i);
+  await expectUnranked(raw, 0, /^9\.00 °C.*IFS ENS is perfect.*no percent gap/i);
 });
 
 async function publishedRows(page, url, sql) {
@@ -247,7 +247,7 @@ test("Washington station means, coverage and first-48-hour ranks agree with inde
     const table = comparison(page, variable, metric, series);
     await expectScores(table);
     const rate = variable === "Precipitation" && metric === "MAE";
-    if (rate) await expect(table).toHaveAccessibleDescription(/^mm\/h · Lower is better · Full bar/);
+    if (rate) await expect(table).toHaveAccessibleDescription(/right is perfect \(0 mm\/h\)/);
     const decimals = variable === "Temperature" ? 2 : 3;
     const counts = [];
     const ref = /IFS ENS.*reference/i;
@@ -402,7 +402,9 @@ async function useFixture(page) {
     ["YKM", TEMP, "RMSE", "NOAA GFS", 5, 180, 2],
     ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 7, 180, 2],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 7, 180, 1.99],
+    ["YKM", TEMP, "RMSE", "NOAA GEFS", 7, 180, 1.1],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 9, 180, 0],
+    ["YKM", TEMP, "RMSE", "NOAA GEFS", 9, 180, 1.3],
     ["YKM", TEMP, "RMSE", "NOAA GEFS", 1, 180, null],
     ["YKM", TEMP, "RMSE", "NOAA HRRR", 0, 180, 0.8],
     ["YKM", TEMP, "RMSE", "NOAA HRRR", 1, 180, 0.8],
@@ -432,9 +434,12 @@ async function useFixture(page) {
     ["YKM", PRECIP, "ETS", "NOAA REFS, virtual", 0, 180, 0.13],
     ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 1, 180, 0.25],
     ["YKM", PRECIP, "ETS", "NOAA GFS", 1, 180, 0.18],
-    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 2, 180, 0.141],
-    ["YKM", PRECIP, "ETS", "NOAA GFS", 2, 180, 0.281],
-    ["YKM", PRECIP, "ETS", "NOAA GEFS", 2, 180, 0.2811],
+    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 2, 180, 0.8],
+    ["YKM", PRECIP, "ETS", "NOAA GFS", 2, 180, 0.6],
+    ["YKM", PRECIP, "ETS", "NOAA GEFS", 2, 180, 0.5999],
+    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 4, 180, 0.6],
+    ["YKM", PRECIP, "ETS", "NOAA GFS", 4, 180, 0.66],
+    ["YKM", PRECIP, "ETS", "NOAA GEFS", 4, 180, 0.54],
     ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 9, 180, -0.000445],
     ["YKM", PRECIP, "ETS", "NOAA GFS", 9, 180, -0.000445],
     ["YKM", PRECIP, "FSS", "NOAA HRRR", 0, 180, -2.220446e-16],
@@ -470,6 +475,8 @@ async function useFixture(page) {
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 7, 180, -0.0000000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 8, 180, -0.0000000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 9, 180, 0.0000000001],
+    ["YKM", PRECIP, "Bias", "NOAA GFS", 9, 180, -0.0000000000999999],
+    ["YKM", PRECIP, "Bias", "NOAA GEFS", 9, 180, 0.0000000001000001],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 0, 180, 567],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 0, 180, 1.104],
     ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 0, 180, 0.899],
@@ -566,7 +573,7 @@ test("rate conversion and distance from a target preserve the signed scores and 
   await expect(dayCell(ets, "GFS", 9)).toHaveAccessibleName(/^0\.000.*equal to IFS ENS.*best/i);
 
   const frequency = comparison(page, "Precipitation", "Frequency Bias");
-  await expect(frequency).toHaveAccessibleDescription(/Full bar 4 score points.*Perfect 1/);
+  await expect(frequency).toHaveAccessibleDescription(/twice as far from 1.*right is perfect \(1\)/i);
   await expect(dayCell(frequency, "GFS", 0)).toHaveAccessibleName(/^567\.00.*565\.9 score points worse.*beyond the scale/);
   await expect(dayCell(frequency, "GEFS", 0)).toHaveAccessibleName(/^1\.10.*0\.003 score points worse/);
   await expect(dayCell(frequency, reference, 0)).toHaveAccessibleName(/^0\.90.*best/i);
@@ -575,7 +582,7 @@ test("rate conversion and distance from a target preserve the signed scores and 
   await expect(dayCell(frequency, reference, 3).locator(":scope > :first-child")).toHaveText("567.00");
 
   const bias = comparison(page, "Precipitation", "Bias");
-  await expect(bias).toHaveAccessibleDescription(/^mm\/h.*Full bar 0\.03 mm\/h.*Perfect 0 mm\/h/);
+  await expect(bias).toHaveAccessibleDescription(/twice as far from 0 mm\/h.*right is perfect \(0 mm\/h\)/i);
   await expect(dayCell(bias, "GFS", 0)).toHaveAccessibleName(/^−<0\.0001 mm\/h.*worse/);
   await expect(dayCell(bias, "GEFS", 0)).toHaveAccessibleName(/^\+<0\.0001 mm\/h.*worse/);
   await expect(dayCell(bias, reference, 0)).toHaveAccessibleName(/^0\.0000.*best/i);
@@ -591,78 +598,50 @@ test("rate conversion and distance from a target preserve the signed scores and 
   expect(Number(decimal[1]) / 3.6e-7).toBeCloseTo(1, 3);
 });
 
-test("perfect lines use one display-unit scale across days and series, even without a usable IFS ENS gap", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
+test("an unavailable bar still exposes the score, distance and any comparable gap", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
   await useFixture(page);
   await gotoScorecard(page, COUNTRY);
   const reference = /IFS ENS.*reference/i;
   const raw = comparison(page, "Temperature", "RMSE");
   const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
-  const line = (cell) => cell.locator(".score-offset");
-  const expectLength = async (cell, fraction) => {
-    const mark = line(cell);
-    await expect(mark).toBeVisible();
-    const { available, length } = await mark.evaluate((track) => ({
-      available: track.clientWidth,
-      length: track.firstElementChild?.getBoundingClientRect().width ?? 0,
-    }));
-    expect(length).toBeCloseTo(fraction === 0 ? 0 : Math.max(2, fraction * available), 0);
+  const bias = comparison(page, "Precipitation", "Bias");
+  const expectSymbol = async (cell, symbol, name) => {
+    await expect(cell.locator(":scope > :first-child")).toHaveText(symbol);
+    await expect(cell).toHaveAccessibleName(name);
   };
 
   await expectScores(raw);
-  await expect(raw.locator("..").getByText(/Perfect 0 °C.*Full line 22 °C/)).toBeVisible();
-  await expect(raw).toHaveAccessibleDescription(/Perfect 0 °C.*Full line 22 °C/);
-  await expect(calibrated).toHaveAccessibleDescription(/Perfect 0 °C.*Full line 22 °C/);
-  await expectLength(dayCell(raw, reference, 0), 4 / 22);
-  await expectLength(dayCell(raw, "GFS", 0), 4 / 22);
-  await expectLength(dayCell(raw, "GFS", 2), 0);
-  await expect(dayCell(raw, "GFS", 2)).toHaveAccessibleName(/100% better.*Perfect score/i);
-  await expectLength(dayCell(raw, "GFS", 4), 1 / 22);
-  await expect(dayCell(raw, "GFS", 4)).toHaveAccessibleName(/^1\.00 °C from perfect\. IFS ENS score unavailable/);
-  await expectLength(dayCell(raw, "Fixture Forecast", 9), 15 / 22);
-  await expect(line(dayCell(raw, "GEFS", 1))).toHaveCount(0);
-  await expect(line(dayCell(raw, "HRRR", 2))).toHaveCount(0);
-  await expect(comparison(page, "Temperature", "CRPS")).toHaveAccessibleDescription(/Full line 2 °C/);
+  await expectSymbol(dayCell(bias, "GFS", 0), "×",
+    /−<0\.0001 mm\/h.*0\.00000036 mm\/h worse.*IFS ENS is perfect.*0\.00000036 mm\/h from perfect/i);
+  await expectSymbol(dayCell(raw, "GFS", 4), "×", /^1\.00 °C from perfect\. IFS ENS score unavailable/);
+  await expectSymbol(dayCell(raw, "GFS", 3), "×", /0\.10 °C from perfect.*IFS ENS is perfect.*1 station/);
+  await expectSymbol(dayCell(raw, "GEFS", 1), "·", "Score unavailable");
+  await expectSymbol(dayCell(raw, "HRRR", 2), "—", "Beyond full-day forecast horizon");
+  await expect(dayCell(raw, "GFS", 2)).toHaveAccessibleName(/100% better.*Perfect score.*Best/);
 
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await expectLength(dayCell(calibrated, reference, 6), 21.4 / 22);
   const ets = comparison(page, "Precipitation", "ETS");
-  await expect(ets).toHaveAccessibleDescription(/Perfect 1.*Full line 1\.3 score points/);
-  await expectLength(dayCell(ets, "GFS", 0), 1);
-  await expect(dayCell(ets, "GFS", 0)).toHaveAccessibleName(/beyond the scale.*1\.3 score points from perfect/i);
+  await expect(ets).toHaveAccessibleDescription(/twice as far from 1.*right is perfect \(1\).*Small gaps are enlarged/i);
+  await expect(dayCell(ets, "GFS", 0)).toHaveAccessibleName(/−0\.300.*0\.29 score points worse.*1\.3 score points from perfect/i);
 
-  // Subtracting the near-zero HRRR score from 1 produces 1 + Number.EPSILON.
-  const fss = comparison(page, "Precipitation", "FSS");
-  await expect(fss).toHaveAccessibleDescription(/Full line 1 score point$/);
-  await expectLength(dayCell(fss, "HRRR", 0), 1);
-
-  const bias = comparison(page, "Precipitation", "Bias");
-  await expect(bias).toHaveAccessibleDescription(/Perfect 0 mm\/h.*Full line 0\.011 mm\/h/);
-  await expectLength(dayCell(bias, "GFS", 1), 0.007236 / 0.011);
   await expect(dayCell(bias, "GFS", 1)).toHaveAccessibleName(/^−0\.0072 mm\/h.*0\.007236 mm\/h from perfect/i);
-  await expectLength(dayCell(bias, "GFS", 0), 0.00000036 / 0.011);
-  await expect(dayCell(bias, "GFS", 0)).toHaveAccessibleName(/0\.00000036 mm\/h from perfect/i);
 
   const frequency = comparison(page, "Precipitation", "Frequency Bias");
-  await expect(frequency).toHaveAccessibleDescription(/Perfect 1.*Full line 570 score points/);
-  await expectLength(dayCell(frequency, "GFS", 0), 566 / 570);
   await expect(dayCell(frequency, "GFS", 0)).toHaveAccessibleName(/^567\.00.*566 score points from perfect/i);
-  await expectLength(dayCell(frequency, reference, 0), 0.101 / 570);
 
+  for (const [variable, metric, series] of METRICS) {
+    const table = comparison(page, variable, metric, series);
+    await expect(table.locator(".score-offset, [data-reference] .score-gap")).toHaveCount(0);
+  }
   await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
-  await expect(raw).toHaveAccessibleDescription(/Full line 9 °C/);
-  await expectLength(dayCell(raw, "GFS", 0), 1);
-  await expect(dayCell(raw, "GFS", 0)).toHaveAccessibleName(/^9\.00 °C from perfect\. IFS ENS is zero/);
-  await expectLength(dayCell(raw, reference, 0), 0);
+  await expectSymbol(dayCell(raw, "GFS", 0), "×", /^9\.00 °C from perfect\. IFS ENS is perfect/);
   await expect(calibrated).toHaveCount(0);
   const hss = comparison(page, "Precipitation", "HSS");
-  await expect(hss).toHaveAccessibleDescription(/Perfect 1.*All available scores are perfect/);
-  await expectLength(dayCell(hss, "GFS", 0), 0);
-  await expectLength(dayCell(hss, reference, 0), 0);
-  await expect(line(dayCell(hss, "GFS", 1))).toHaveCount(0);
+  await expectSymbol(dayCell(hss, "GFS", 0), "×", /^1\.000.*Equal to IFS ENS.*IFS ENS is perfect.*Perfect score.*Best/);
+  await expectSymbol(dayCell(hss, reference, 0), "1.000", /^1\.000.*IFS ENS reference.*Perfect score.*Best/);
 });
 
-test("missing-score symbols align with bars and perfect ticks clear the upper marks", async ({ page }) => {
+test("unavailable symbols align with the bar and reference labels stay legible at layout breakpoints", async ({ page }) => {
   await useFixture(page);
   await gotoScorecard(page, COUNTRY);
   const bias = comparison(page, "Precipitation", "Bias");
@@ -701,46 +680,20 @@ test("missing-score symbols align with bars and perfect ticks clear the upper ma
           return Array.from(range.getClientRects(), (box) => ({ text: cell.textContent, box }));
         });
         const gap = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
-        const marks = [...row.closest("table").querySelectorAll(".score-offset")]
-          .filter((mark) => mark.getClientRects().length);
-        const referenceTicks = marks.filter((mark) => row.contains(mark));
-        const pixel = document.createElement("canvas").getContext("2d");
+        const bounds = row.getBoundingClientRect();
         return {
           labels: labels.length,
-          outside: labels.filter(({ box }) => box.left < left || box.right > right).map(({ text }) => text),
+          outside: labels.filter(({ box }) =>
+            box.left < left || box.right > right || box.top < bounds.top || box.bottom > bounds.bottom)
+            .map(({ text }) => text),
           crowded: labels.flatMap((a, i) => [...labels.slice(i + 1), ...neighbors]
             .filter((b) => gap(a.box, b.box) < 1)
             .map((b) => [a.text, b.text, gap(a.box, b.box)])),
-          referenceTicks: referenceTicks.length,
-          nearestLabel: Math.min(...labels.flatMap(({ box }) =>
-            referenceTicks.map((mark) => gap(box, mark.getBoundingClientRect())))),
-          misplaced: marks.flatMap((mark) => {
-            const cell = mark.closest("td").getBoundingClientRect();
-            const tick = mark.getBoundingClientRect();
-            const upper = mark.previousElementSibling.getBoundingClientRect();
-            const style = getComputedStyle(mark);
-            pixel.clearRect(0, 0, 1, 1);
-            pixel.fillStyle = style.borderRightColor;
-            pixel.fillRect(0, 0, 1, 1);
-            const tickWidth = parseFloat(style.borderRightWidth);
-            const visible = style.visibility === "visible" && Number(style.opacity) > 0 &&
-              tickWidth > 0 && pixel.getImageData(0, 0, 1, 1).data[3] > 0;
-            const leftInset = tick.left - cell.left;
-            const rightInset = cell.right - tick.right;
-            const line = mark.firstElementChild?.getBoundingClientRect();
-            const anchored = !line || Math.abs(line.right - (tick.right - tickWidth)) < 1;
-            return visible && tick.height > 0 && leftInset >= 1 && rightInset >= 1 &&
-              rightInset < cell.width / 4 && cell.bottom - tick.bottom >= 1 && tick.top - upper.bottom >= 1 && anchored
-              ? [] : [[mark.closest("tr").querySelector("th").textContent, mark.closest("td").dataset.day]];
-          }),
         };
       });
       expect(measured.labels, `${title} at ${width}px`).toBeGreaterThanOrEqual(6);
       expect(measured.outside, `${title} at ${width}px`).toEqual([]);
       expect(measured.crowded, `${title} at ${width}px`).toEqual([]);
-      expect(measured.referenceTicks, `${title} at ${width}px`).toBeGreaterThan(0);
-      expect(measured.nearestLabel, `${title} at ${width}px`).toBeGreaterThanOrEqual(1);
-      expect(measured.misplaced, `${title} at ${width}px`).toEqual([]);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px`).toBe(width);
   }
@@ -754,7 +707,9 @@ async function measureBar(cell) {
     const bounds = track.getBoundingClientRect();
     const mark = bar.getBoundingClientRect();
     const barStyle = getComputedStyle(bar);
-    const tick = getComputedStyle(track, "::before");
+    const axis = getComputedStyle(track, "::after");
+    const perfect = getComputedStyle(track, "::before");
+    const cell = track.closest("td").getBoundingClientRect();
     const slash = getComputedStyle(bar, "::after");
     const pixel = document.createElement("canvas").getContext("2d");
     const channel = (color) => {
@@ -762,11 +717,26 @@ async function measureBar(cell) {
       pixel.fillRect(0, 0, 1, 1);
       return pixel.getImageData(0, 0, 1, 1).data[0];
     };
+    const channelAlpha = (color) => {
+      pixel.clearRect(0, 0, 1, 1);
+      pixel.fillStyle = color;
+      pixel.fillRect(0, 0, 1, 1);
+      return pixel.getImageData(0, 0, 1, 1).data[3] / 255;
+    };
     return {
       left: (mark.left - bounds.left) / bounds.width,
       right: (mark.right - bounds.left) / bounds.width,
-      center: parseFloat(tick.left) / bounds.width,
-      tickWidth: parseFloat(tick.width),
+      center: parseFloat(axis.left) / bounds.width,
+      perfect: parseFloat(perfect.left) / bounds.width,
+      axisWidth: parseFloat(axis.width),
+      perfectWidth: parseFloat(perfect.width),
+      axisHeight: parseFloat(axis.height),
+      perfectHeight: parseFloat(perfect.height),
+      trackHeight: bounds.height,
+      trackAlpha: channelAlpha(getComputedStyle(track).backgroundColor),
+      centerOffset: bounds.top + bounds.height / 2 - (cell.top + cell.height / 2),
+      leftInset: bounds.left - cell.left,
+      rightInset: cell.right - bounds.right,
       width: mark.width,
       trackWidth: bounds.width,
       contrast: Math.abs(channel(barStyle.color) - channel(getComputedStyle(document.body).backgroundColor)),
@@ -783,19 +753,16 @@ function expectPosition(mark, edge, fraction) {
 }
 
 function expectDirectionalBar(mark, direction, proportion) {
-  const inset = 1.5 / mark.trackWidth;
-  const width = Math.max(1.5 / mark.trackWidth, (0.5 - inset) * proportion);
-  if (direction === "better") {
-    expectPosition(mark, "left", 0.5 + inset);
-    expectPosition(mark, "right", 0.5 + inset + width);
-  } else {
-    expectPosition(mark, "left", 0.5 - inset - width);
-    expectPosition(mark, "right", 0.5 - inset);
-  }
+  const half = mark.trackWidth / 2;
+  const width = Math.min(half, Math.max(2.5, half * proportion)) / mark.trackWidth;
+  const better = direction === "better";
+  expectPosition(mark, "left", better ? 0.5 : 0.5 - width);
+  expectPosition(mark, "right", better ? 0.5 + width : 0.5);
 }
 
-test("the rendered bars encode both directions, fixed scales, clipping and every daily winner", async ({ page }) => {
+test("bars start at IFS ENS and reach both endpoints with the metric-specific knees and tails", async ({ page }) => {
   await useFixture(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
   const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
@@ -803,109 +770,118 @@ test("the rendered bars encode both directions, fixed scales, clipping and every
   const bias = comparison(page, "Precipitation", "Bias");
   const reference = /IFS ENS.*reference/i;
   await expectScores(rmse);
+
+  for (const [table, model, day, side, fraction] of [
+    [rmse, "GFS", 2, "better", 1],
+    [rmse, "GFS", 5, "worse", 1],
+    [rmse, "GEFS", 9, "worse", 0.8],
+    [rmse, "GEFS", 7, "better", 0.8 + 0.2 * 0.15 / 0.7],
+    [calibrated, "GFS", 0, "better", 0.8 + 0.2 * 0.2 / 0.7],
+    [ets, "GFS", 4, "better", 0.8],
+    [ets, "GEFS", 4, "worse", 0.8],
+    [ets, "GFS", 0, "worse", 0.8 + 0.2 * (0.29 / 1.01 - 0.15) / 0.85],
+    [ets, "GEFS", 0, "better", 0.8 * (0.07 / 1.01 / 0.15) ** 0.6],
+    [bias, "GFS", 1, "better", 0.8 + 0.2 * (0.003564 / 0.0108 - 0.3) / 0.7],
+    [comparison(page, "Precipitation", "Frequency Bias"), "GEFS", 0, "worse", 0.8 * (0.003 / 0.101 / 0.3) ** 0.6],
+    [comparison(page, "Precipitation", "FSS"), "HRRR", 1, "better", 0.8 * (0.075 / 0.6 / 0.15) ** 0.6],
+    [comparison(page, "Precipitation", "HSS"), "GFS", 0, "worse", 0.8 + 0.2 * (0.1 / 0.4 - 0.15) / 0.85],
+  ]) {
+    const mark = await measureBar(dayCell(table, model, day));
+    expectDirectionalBar(mark, side, fraction);
+    expect(mark.clipped).toBe(false);
+    expectPosition(mark, "center", 0.5);
+    expectPosition(mark, "perfect", 1);
+  }
+
+  const tied = await measureBar(dayCell(rmse, "GFS", 0));
+  expect((tied.left + tied.right) / 2).toBeCloseTo(0.5, 3);
+  expect(tied.outline).toBeGreaterThan(0);
+  expect(tied.round).toBe(true);
+  const biasTie = await measureBar(dayCell(comparison(page, "Precipitation", "Frequency Bias"), "GEFS", 1));
+  expect(biasTie.round).toBe(true);
+  expect((biasTie.left + biasTie.right) / 2).toBeCloseTo(0.5, 3);
+
   const worse = await measureBar(dayCell(ets, "GFS", 0));
   const better = await measureBar(dayCell(ets, "GEFS", 0));
   const best = await measureBar(dayCell(ets, "HRRR", 0));
   const tiedBest = await measureBar(dayCell(ets, "REFS", 0));
-  const uncappedWorse = await measureBar(dayCell(ets, "GFS", 1));
-  const tied = await measureBar(dayCell(rmse, "GFS", 0));
-  const cal = await measureBar(dayCell(calibrated, "GFS", 0));
-  const closerToZero = await measureBar(dayCell(bias, "GFS", 1));
-
-  for (const mark of [worse, better, best, tiedBest, uncappedWorse, tied, cal, closerToZero]) {
-    expectPosition(mark, "center", 0.5);
-  }
-  expectDirectionalBar(worse, "worse", 1);
-  expect(worse.clipped).toBe(true);
-  expectDirectionalBar(uncappedWorse, "worse", 0.5);
-  expect(uncappedWorse.clipped).toBe(false);
-  expectDirectionalBar(better, "better", 0.5);
-  expectDirectionalBar(best, "better", 1);
-  expect(best.clipped).toBe(false);
   expect(tiedBest).toEqual(best);
   expect(worse.contrast).toBeLessThan(better.contrast);
   expect(better.contrast).toBeLessThan(best.contrast);
-  expect((tied.left + tied.right) / 2).toBeCloseTo(0.5, 3);
-  expect(tied.outline).toBeGreaterThan(0);
-  expect(tied.round).toBe(true);
-  expectDirectionalBar(cal, "better", 1);
-  expect(cal.clipped).toBe(true);
-  expectDirectionalBar(closerToZero, "better", 0.003564 / 0.03);
-
-  await expect(rmse).toHaveAccessibleDescription(/Full bar 35%/);
-  await expect(calibrated).toHaveAccessibleDescription(/Full bar 35%/);
-  await expect(dayCell(ets, "GFS", 0).locator(":scope > :first-child")).toBeEmpty();
   await expect(dayCell(ets, "HRRR", 0)).toHaveAccessibleName(/0\.14 score points better.*best/i);
   await expect(dayCell(ets, "REFS", 0)).toHaveAccessibleName(/0\.14 score points better.*best/i);
   await expect(dayCell(rmse, reference, 5).locator(":scope > :first-child"))
     .toHaveCSS("text-decoration-line", "underline");
-  for (const [metric, model, day, amount] of [
-    ["FSS", "HRRR", 1, /0\.075 score points better/],
-    ["HSS", "GFS", 0, /0\.1 score points worse/],
-  ]) {
-    await expect(dayCell(comparison(page, "Precipitation", metric), model, day)).toHaveAccessibleName(amount);
-  }
   await expect(dayCell(comparison(page, "Precipitation", "FSS"), "HRRR", 0))
-    .toHaveAccessibleName(/^0\.000.*equal to IFS ENS.*best/i);
+    .toHaveAccessibleName(/^0\.000.*worse than IFS ENS.*best/i);
 });
 
-test("tiny gains and losses stay detached from the reference tick in phone and paired tables", async ({ page }) => {
+test("indistinguishable printed scores keep a visible direction on phone and in paired tables", async ({ page }) => {
   await useFixture(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
   const bias = comparison(page, "Precipitation", "Bias");
-  for (const width of [360, 1280]) {
+  for (const [width, theme] of [[360, "light"], [360, "dark"], [556, "light"], [1280, "light"]]) {
     await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ colorScheme: theme });
     for (const [table, model, day, direction] of [
       [rmse, "GFS", 7, "better"],
       [rmse, "GEFS", 0, "worse"],
-      [bias, "GFS", 2, "better"],
-      [bias, "GEFS", 0, "worse"],
+      [bias, "GFS", 9, "better"],
+      [bias, "GEFS", 9, "worse"],
     ]) {
       const mark = await measureBar(dayCell(table, model, day));
-      expect(mark.width, `${model}, Day ${day}, ${width}px`).toBeCloseTo(1.5, 1);
-      const nearEdge = direction === "better" ? mark.left : mark.right;
-      const separation = Math.abs(nearEdge - mark.center) * mark.trackWidth - mark.tickWidth / 2;
-      expect(separation).toBeGreaterThanOrEqual(0.95);
+      expect(mark.width, [model, day, width].join(", ")).toBeCloseTo(2.5, 1);
       expectDirectionalBar(mark, direction, 0);
+      expect(mark.round).toBe(false);
+      expect(mark.axisWidth).toBeCloseTo(0.875, 2);
+      expect(mark.perfectWidth).toBeCloseTo(0.75, 2);
+      expect(mark.trackAlpha).toBeCloseTo(0.06, 2);
+      expect(mark.axisHeight).toBeCloseTo(mark.trackHeight + 4, 1);
+      expect(mark.perfectHeight).toBeCloseTo(mark.trackHeight + 2, 1);
+      expect(Math.abs(mark.centerOffset)).toBeLessThan(0.6);
+      expect(Math.min(mark.leftInset, mark.rightInset)).toBeGreaterThanOrEqual(3.9);
     }
   }
+  await page.addStyleTag({ content: ".score-gap { inset-inline: 4px auto; width: 4px; }" });
+  expectDirectionalBar(await measureBar(dayCell(rmse, "GFS", 7)), "better", 0);
+  expectDirectionalBar(await measureBar(dayCell(rmse, "GEFS", 0)), "worse", 0);
 });
 
-test("the clip slash marks a gap just over the scale while a rounded exact-cap gap stays unmarked", async ({ page }) => {
+test("only distances beyond twice the reference get a slash at the left end", async ({ page }) => {
   await useFixture(page);
   await page.emulateMedia({ colorScheme: "dark" });
   await page.setViewportSize({ width: 360, height: 800 });
   await gotoScorecard(page, COUNTRY);
   const ets = comparison(page, "Precipitation", "ETS");
-  // 0.281 − 0.141 is mathematically 0.14 but is represented just above it.
+  // 1 − 0.6 is mathematically twice 1 − 0.8, despite floating-point rounding.
   const exact = dayCell(ets, "GFS", 2);
   const excess = dayCell(ets, "GEFS", 2);
   const atCap = await measureBar(exact);
   const clipped = await measureBar(excess);
   expect(atCap.clipped).toBe(false);
   expect(clipped.clipped).toBe(true);
-  expect(clipped.notchWidth).toBeGreaterThanOrEqual(2);
-  expect(clipped.width).toBeCloseTo(atCap.width, 2);
+  expect(clipped.notchWidth).toBeCloseTo(1.5, 2);
+  expectDirectionalBar(atCap, "worse", 1);
+  expectDirectionalBar(clipped, "worse", 1);
   await expect(exact).not.toHaveAccessibleName(/beyond the scale/i);
   await expect(excess).toHaveAccessibleName(/beyond the scale/i);
+  const perfect = await measureBar(dayCell(comparison(page, "Temperature", "RMSE"), "GFS", 2));
+  expectDirectionalBar(perfect, "better", 1);
+  expect(perfect.clipped).toBe(false);
 });
 
-test("station and aggregate temperature Bias use their own full-bar scales", async ({ page }) => {
+test("signed temperature Bias uses the same distance from zero for station and aggregate comparisons", async ({ page }) => {
   await useFixture(page);
   const bias = comparison(page, "Temperature", "Bias");
-  const better = dayCell(bias, "GFS", 1);
-  await gotoScorecard(page, COUNTRY);
-  await expect(bias).toHaveAccessibleDescription(/°C.*Full bar 0\.5 °C/);
-  await expect(better).toHaveAccessibleName(/0\.6 °C better.*beyond the scale/i);
-  expectDirectionalBar(await measureBar(better), "better", 1);
-
-  await gotoScorecard(page, YAKIMA);
-  await expect(bias).toHaveAccessibleDescription(/°C.*Full bar 2 °C/);
-  await expect(better).toHaveAccessibleName(/0\.6 °C better/i);
-  await expect(better).not.toHaveAccessibleName(/beyond the scale/i);
-  expectDirectionalBar(await measureBar(better), "better", 0.3);
+  for (const path of [COUNTRY, YAKIMA]) {
+    await gotoScorecard(page, path);
+    await expect(bias).toHaveAccessibleDescription(/twice as far from 0 °C.*right is perfect \(0 °C\)/i);
+    const better = dayCell(bias, "GFS", 1);
+    await expect(better).toHaveAccessibleName(/−0\.20 °C.*0\.6 °C better.*0\.2 °C from perfect/i);
+    expectDirectionalBar(await measureBar(better), "better", 0.8 + 0.2 * (0.75 - 0.3) / 0.7);
+  }
 });
 
 test("a late score or observation cannot replace the newer station lookback, and a current failure can recover", async ({ page }) => {
