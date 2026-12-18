@@ -234,6 +234,11 @@
     width: 0.75px;
     background: color-mix(in srgb, var(--text-color) 36%, var(--bg-color));
   }
+  .score-gap:has([data-perfect])::before {
+    inset-block: -2px;
+    z-index: 1;
+    background: var(--text-color);
+  }
   .score-gap::after {
     inset: -2px auto -2px 50%;
     width: 0.875px;
@@ -450,14 +455,14 @@
     </ul>
   </nav>
   <p class="small-note">
-    Day 0 covers the first 24 hours after initialization. Select a day heading to order every table by that day.
-    The underline or bold place column shows the active order. Places include all days in each range, including hidden days.
+    Tables start ordered by Days 0–1 because every model covers them. Select a day heading to order every table by that day.
+    The underlined day or bold place column shows the active order. Places include every day in the range, including hidden days.
   </p>
   <p class="small-note">
     The shaded row shows the IFS ENS scores. Right is better and left is worse than IFS ENS.
     Compare bar lengths within a day, since the scale depends on that day’s IFS ENS score. A ring is a tie.
     Tone is strongest for best scores, then other gains, then losses.
-    Slashes mark scores beyond the left end. A short rule above a score marks the best score for that day.
+    Slashes mark scores beyond the left end. A short rule above a score marks a daily winner, including ties.
   </p>
   <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 5, 6 and 9 at this width.</p>
   <h2 class="visually-hidden">Primary scores</h2>

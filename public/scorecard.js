@@ -403,20 +403,17 @@ function formatPerfectDistance(distance, { gapUnit, config }) {
   return `${amount} ${unit}`;
 }
 
-function scoresTie(a, b, minimumScale = 1) {
-  // Treat arithmetic noise around a target as equal. For percent gaps, use
-  // relative precision so distinct small, nonzero RMSE values still compare.
-  return Math.abs(a - b) <= 1e-12 * Math.max(minimumScale, Math.abs(a), Math.abs(b));
+function scoreGap(score, reference, { direction, perfect }) {
+  const gap = reference.rank - score.rank;
+  // Opposite Frequency Bias values such as 0.9 and 1.1 can differ by one
+  // rounding step after subtracting 1. Require a reflection across the target.
+  if (direction === "target" && perfect === 1 && Math.abs(gap) <= Number.EPSILON / 2 &&
+      Math.min(score.value, reference.value) < 1 && Math.max(score.value, reference.value) > 1 &&
+      (score.value === 2 - reference.value || reference.value === 2 - score.value)) return 0;
+  return gap;
 }
 
-function advantage(score, reference, { percent }) {
-  if (!score || !reference || (percent && reference.value === 0)) return null;
-  if (scoresTie(score.distance, reference.distance, percent ? 0 : 1)) return 0;
-  const gap = reference.distance - score.distance;
-  return percent ? 100 * (gap / reference.value) : gap;
-}
-
-function drawComparison(cell, fraction, knee, clipped, direction) {
+function drawComparison(cell, fraction, knee, clipped, direction, perfect) {
   const track = decorative(element("span"));
   track.className = "score-gap";
   const bar = element("span");
@@ -428,6 +425,7 @@ function drawComparison(cell, fraction, knee, clipped, direction) {
       : 0.8 + 0.2 * (magnitude - knee) / (1 - knee);
     bar.style.setProperty("--gap", width);
     if (clipped) bar.dataset.clipped = "";
+    if (perfect) bar.dataset.perfect = "";
   }
   track.append(bar);
   cell.append(track);
@@ -534,6 +532,7 @@ function prepareTimetables(variable, rows, region) {
   return COMPARISONS[variable].map(([metric, series]) => {
     const config = METRICS[metric];
     const rate = variable === PRECIPITATION && !config.unitless;
+    const displayScale = rate ? 3600 : 1;
     const signed = metric === "Bias";
     const decimals = variable === TEMPERATURE || metric === "FrequencyBias" ? 2 : signed ? 4 : 3;
     const format = (value) => formatScore(value, decimals, signed, config);
@@ -543,24 +542,26 @@ function prepareTimetables(variable, rows, region) {
     const scores = rows.filter((row) => row.metric === key && eligible.has(row.model) &&
       supportsMetric(modelInfo(row.model), metric));
     const byModel = new Map();
-    const best = Array(LEAD_DAYS).fill(Infinity);
+    const best = Array(LEAD_DAYS).fill(null);
     for (const row of scores) {
       if (row.lead < 0 || !Number.isInteger(row.lead) || row.lead >= LEAD_DAYS || !Number.isFinite(row.value)) continue;
       // Convert the aggregated rate at presentation time.
-      const value = rate ? row.value * 3600 : row.value;
+      const value = row.value * displayScale;
       const rank = scoreDistance(row.value, config);
-      const distance = scoreDistance(value, config);
       const perfectDistance = Math.abs(value - config.perfect);
-      if (!pastHorizon(modelInfo(row.model), row.lead)) best[row.lead] = Math.min(best[row.lead], rank);
+      const score = { value, text: format(value), rank, perfectDistance, stations: row.stations };
+      if (!pastHorizon(modelInfo(row.model), row.lead) && (!best[row.lead] || rank < best[row.lead].rank)) {
+        best[row.lead] = score;
+      }
       if (!byModel.has(row.model)) byModel.set(row.model, new Map());
-      byModel.get(row.model).set(row.lead, { value, text: format(value), rank, distance, perfectDistance, stations: row.stations });
+      byModel.get(row.model).set(row.lead, score);
     }
     const title = `${VAR_LABELS[variable]} ${config.label ?? metric}${series === "calibrated" ? " (model-calibrated)" : ""}`;
     const available = models.filter((model) => supportsMetric(model, metric) &&
       (model.type || byModel.has(model.name)));
     const reference = byModel.get(REFERENCE_MODEL);
     const places = placeModels(available, byModel, config);
-    return { title, unit, gapUnit, signed, config, hasScores: byModel.size > 0, places, reference, best };
+    return { title, unit, gapUnit, signed, config, displayScale, hasScores: byModel.size > 0, places, reference, best };
   });
 }
 
@@ -586,7 +587,7 @@ function pastHorizon(model, day) {
 }
 
 function gapCell(score, panel, model, day, aggregate) {
-  const { best, unit, gapUnit, config } = panel;
+  const { best, unit, gapUnit, config, displayScale } = panel;
   const cell = dayColumn(element("td"), day);
   const isReference = model.name === REFERENCE_MODEL;
   if (!score) {
@@ -595,9 +596,12 @@ function gapCell(score, panel, model, day, aggregate) {
       visuallyHidden(beyond ? "Beyond full-day forecast horizon" : "Score unavailable"));
     return cell;
   }
-  const leading = !pastHorizon(model, day) && score.rank === best[day];
-  if (leading) cell.dataset.best = "";
   const baseline = panel.reference?.get(day);
+  const relativeGap = baseline ? scoreGap(score, baseline, config) : 0;
+  // A Frequency Bias reflection can match the day's smallest computed distance
+  // even if the reference shares that distance through subtraction rounding.
+  const leading = !pastHorizon(model, day) && scoreGap(score, best[day], config) === 0 && relativeGap >= 0;
+  if (leading) cell.dataset.best = "";
   let comparison;
   if (isReference) {
     cell.append(decorative(element(leading ? "strong" : "span", score.text)));
@@ -606,9 +610,10 @@ function gapCell(score, panel, model, day, aggregate) {
     cell.append(decorative(element(leading ? "strong" : "span", "×")));
     comparison = "IFS ENS score unavailable";
   } else {
-    const gap = advantage(score, baseline, config);
-    const direction = gap === 0 ? "equal" : gap > 0 ? "better" : "worse";
     const referenceDistance = baseline.perfectDistance;
+    const difference = relativeGap * displayScale;
+    const gap = config.percent && referenceDistance > 0 ? 100 * (difference / referenceDistance) : difference;
+    const direction = gap === 0 ? "equal" : gap > 0 ? "better" : "worse";
     if (referenceDistance === 0) {
       cell.append(decorative(element(leading ? "strong" : "span", "×")));
       comparison = config.percent ? "IFS ENS is perfect, so no percent gap" : "IFS ENS is perfect";
@@ -616,12 +621,14 @@ function gapCell(score, panel, model, day, aggregate) {
       const fraction = config.percent ? gap / 100 : gap / referenceDistance;
       // Allow rounding through the target subtraction and division at the left endpoint.
       const clipped = fraction < -1 - 4 * Number.EPSILON;
-      drawComparison(cell, fraction, config.direction === "higher" ? 0.15 : 0.30, clipped, direction);
+      drawComparison(cell, fraction, config.direction === "higher" ? 0.15 : 0.30, clipped, direction, score.perfectDistance === 0);
       if (clipped) comparison = "beyond the scale";
     }
-    if (gap !== null) {
+    if (!config.percent || referenceDistance > 0) {
       const size = scoreMagnitude.format(Math.abs(gap));
-      const amount = config.percent ? `${size}%` : `${size} ${gapUnit}`;
+      const amount = config.percent
+        ? `${direction === "better" && size === "100" && score.perfectDistance > 0 ? "<" : ""}${size}%`
+        : `${size} ${gapUnit}`;
       const relative = gap === 0 ? "Equal to IFS ENS" : `${amount} ${direction} than IFS ENS`;
       comparison = comparison ? `${relative}, ${comparison}` : relative;
     }
