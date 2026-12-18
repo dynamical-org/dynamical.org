@@ -177,8 +177,9 @@
   const announcement = document.querySelector("#announcement");
   const source = document.querySelector("#source");
   const clock = seconds => new Date(Math.round(seconds) * 1000).toISOString().slice(11, 19);
-  const still = new URLSearchParams(location.search).get("still");
-  const stillIndex = labels.indexOf(still);
+  const params = new URLSearchParams(location.search);
+  const stillIndex = labels.indexOf(params.get("still"));
+  const slowLabel = "Slow · p95";
 
   let run;
   let grids;
@@ -230,7 +231,9 @@
     grids = Object.entries(run.families).map(([family, data]) => createGrid(family, data));
     const date = new Date(run.init_utc).toISOString().replace("T", " ").slice(0, 16);
     init.textContent = `${label} example · Initialized ${date} UTC · Full forecast ready after ${clock(run.full_completion_s)}`;
-    source.href = run.source_url;
+    source.href = label === slowLabel
+      ? "https://assets.dynamical.org/wxopticon/archive/external-noaa-rrfs-ens-aws/2026-12-07.jsonl"
+      : "https://assets.dynamical.org/wxopticon/archive/external-noaa-rrfs-ens-aws/2026-11-10.jsonl";
     slider.min = Math.floor(run.earliest_frame_s);
     slider.max = Math.ceil(run.full_completion_s);
     render(snapshot ? run.still_s : run.earliest_frame_s, true);
@@ -297,8 +300,14 @@
     render(slider.valueAsNumber, true);
   });
   chooser.addEventListener("change", () => select(chooser.value));
-  if (stillIndex >= 0) document.body.setAttribute("data-still", "");
-  select(labels[Math.max(0, stillIndex)], stillIndex >= 0);
+  if (stillIndex >= 0) {
+    document.body.setAttribute("data-still", "");
+    select(labels[stillIndex], true);
+  } else if (params.get("start") === "slow") {
+    select(slowLabel, true);
+  } else {
+    select(labels[0]);
+  }
 </script>
 </body>
 </html>
