@@ -1,10 +1,4 @@
 <style>
-  .scorecard.content {
-    max-width: 190rem;
-  }
-  .scorecard .content {
-    margin-inline: 0;
-  }
   .scorecard nav {
     max-width: none;
     margin: 1rem 0;
@@ -32,126 +26,208 @@
     max-width: 100ch;
     margin: 0.65rem 0;
   }
-  .scorecard-tables {
+  .scorecard-primary, .scorecard-tables {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 89.8rem), 1fr));
     align-items: start;
-    gap: 1.8rem 2.4rem;
+    gap: 2rem;
     margin: 1.8rem 0;
+  }
+  .scorecard-tables {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 35rem), 1fr));
+    gap: 1.8rem;
   }
   .scorecard-tables:empty {
     margin: 0;
   }
-  .scorecard-tables [role="status"] {
+  .scorecard-primary [role="status"] {
     margin: 0;
     padding: 1rem 0;
-    border-block: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+    border-block: 1px solid var(--border-muted-color);
   }
   .scorecard-table {
-    container-type: inline-size;
-    --rule: color-mix(in srgb, currentColor 16%, transparent);
+    container: scorecard-table / inline-size;
+    --rule: color-mix(in srgb, var(--text-color) 16%, transparent);
+    --tick: color-mix(in srgb, var(--text-color) 36%, var(--bg-color));
+    --worse: color-mix(in srgb, var(--text-color) 48%, var(--bg-color));
+    --better: color-mix(in srgb, var(--text-color) 74%, var(--bg-color));
+    --rank-width: 3.2rem;
     --model-width: 11rem;
-    --day-width: 6.9rem;
+    --sites-width: 6.7rem;
+    --row-height: 2.6rem;
+    --mark-height: 0.7rem;
+    font-size: 1.2rem;
   }
-  .scorecard-table [role="region"] {
-    overflow-x: auto;
-  }
-  .scorecard-table [role="region"]:focus-visible {
-    outline: 2px solid var(--link-color);
-    outline-offset: 2px;
+  .scorecard-tables .scorecard-table {
+    --rank-width: 2.3rem;
+    --model-width: 8rem;
+    --sites-width: 4rem;
+    --row-height: 2rem;
+    --mark-height: 0.5rem;
+    font-size: 1.05rem;
   }
   .scorecard-table table {
     width: 100%;
-    min-width: calc(var(--model-width) + var(--days) * var(--day-width) + var(--count-width, 0rem));
     table-layout: fixed;
-    border-collapse: separate;
-    border-spacing: 0;
-    font-size: 1.3rem;
     font-variant-numeric: tabular-nums;
+    line-height: 1.2;
   }
-  .scorecard-table caption {
-    position: sticky;
-    left: 0;
-    width: 100cqw;
-    padding: 0 0 0.65rem;
+  .scorecard-table :is(caption, h3) {
+    padding: 0 0 0.55rem;
+    margin: 0;
     text-align: start;
-    font-size: 1.7rem;
+    font-size: 1.65rem;
     font-weight: 600;
     line-height: 1.25;
   }
+  .scorecard-tables .scorecard-table :is(caption, h3) {
+    font-size: 1.35rem;
+  }
   .scorecard-table :is(th, td) {
     position: relative;
-    height: 3rem;
-    padding: 0.25rem 0.25rem;
-    border: 0;
+    height: var(--row-height);
+    padding: 0.25rem 0.2rem;
     border-bottom: 1px solid var(--rule);
     text-align: center;
-    line-height: 1.25;
   }
   .scorecard-table thead th {
-    height: auto;
-    padding-block: 0.5rem;
     border-top: 1px solid var(--rule);
     font-weight: 500;
+    color: var(--muted-text);
   }
-  .scorecard-table th:first-child {
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    width: var(--model-width);
-    padding-inline: 0.35rem 0.65rem;
-    border-right: 1px solid var(--rule);
-    background: var(--bg-color);
+  .scorecard-table tr > :first-child {
+    width: var(--rank-width);
+    color: var(--muted-text);
     text-align: start;
-    overflow-wrap: anywhere;
   }
-  .scorecard-table tbody th {
+  .scorecard-table tr > th:nth-child(2) {
+    width: var(--model-width);
+    text-align: start;
     font-weight: 500;
+    overflow-wrap: anywhere;
   }
   .scorecard-table th small {
     display: block;
     color: var(--muted-text);
-    font-size: 1.05rem;
+    font-size: 0.9em;
   }
-  .scorecard-table th[scope="col"]:last-child {
-    width: var(--count-width, auto);
+  .scorecard-table tr > :last-child:not([data-day]) {
+    width: var(--sites-width);
+    font-size: 0.9em;
+    color: var(--muted-text);
+    overflow-wrap: normal;
   }
-  .scorecard-table td:has(.score-track) {
-    vertical-align: top;
+  .scorecard-table [data-reference] {
+    background: var(--surface-muted);
   }
-  .scorecard-table .score-track {
+  .scorecard-table [data-reference] > th {
+    font-weight: 600;
+  }
+  .scorecard-table [data-reference] [data-day] > :first-child {
+    white-space: nowrap;
+  }
+  .scorecard-table [data-reference] strong {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .scorecard-table td[data-day] {
+    padding-inline: 0.1rem;
+  }
+  .scorecard-table td[data-day]:not([data-best]) {
+    color: var(--muted-text);
+  }
+  .scorecard-table .score-gap {
     display: block;
     position: relative;
-    margin: 0.45rem auto 0;
-    width: 78%;
-    height: 0.4rem;
-    color: var(--muted-text);
-    background: linear-gradient(var(--rule), var(--rule)) center / 100% 1px no-repeat;
+    height: calc(var(--mark-height) + 4px);
+    color: var(--worse);
   }
-  .score-track > span {
+  .score-gap::before {
+    content: "";
     position: absolute;
-    top: 50%;
-    transform: translate(-50%, -50%);
+    inset: 0 auto 0 50%;
+    width: 1px;
+    background: var(--tick);
+    transform: translateX(-50%);
+  }
+  .score-gap > span {
+    position: absolute;
+    top: 2px;
+    width: max(1px, var(--gap));
+    height: var(--mark-height);
     background: currentColor;
   }
-  .score-track > :first-child {
-    left: var(--perfect-position);
-    height: 0.5rem;
-    width: 1px;
+  .score-gap [data-direction="worse"] { right: 50%; }
+  .score-gap [data-direction="better"] { left: 50%; color: var(--better); }
+  .score-gap [data-direction="equal"] {
+    left: 50%;
+    width: 4px;
+    transform: translateX(-50%);
+    color: var(--better);
   }
-  .score-track > :last-child {
-    left: var(--score-position);
-    width: 0.39rem;
-    height: 0.39rem;
-    border-radius: 50%;
-  }
-  .scorecard-table strong ~ .score-track {
+  [data-best] .score-gap > span {
     color: var(--text-color);
   }
+  .score-gap [data-clipped]::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 1px;
+    width: 1px;
+    background: var(--bg-color);
+    transform: skew(-20deg);
+  }
+  .score-gap [data-clipped][data-direction="worse"]::after {
+    inset-inline: 1px auto;
+  }
   .scorecard-table p {
-    margin: 0.5rem 0 0;
+    margin: 0.45rem 0 0;
     color: var(--muted-text);
-    font-size: 1.2rem;
+    font-size: 1.1rem;
+  }
+  .scorecard-tables th[data-day] > span {
+    display: none;
+  }
+  @container scorecard-table (width < 52rem) {
+    .scorecard-table th[data-day] > span {
+      display: none;
+    }
+    .scorecard-table [data-reference] [data-day] > :first-child {
+      position: absolute;
+      top: 0.25rem;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 1.02rem;
+    }
+    .scorecard-primary [data-reference] [data-day]:nth-child(even) > :first-child {
+      top: auto;
+      bottom: 0.25rem;
+    }
+    .scorecard-table [data-reference] [data-day]:last-child > :first-child {
+      left: auto;
+      right: 0.1rem;
+      transform: none;
+    }
+    .scorecard-table [data-reference] > :first-child {
+      height: 3.2rem;
+    }
+  }
+  @container scorecard-table (38rem <= width < 52rem) {
+    .scorecard-tables [data-reference] [data-day] > :first-child {
+      font-size: 0.98rem;
+    }
+    .scorecard-tables [data-reference] [data-day]:nth-child(even) > :first-child {
+      top: auto;
+      bottom: 0.25rem;
+    }
+  }
+  @container scorecard-table (width < 38rem) {
+    .scorecard-tables [data-extra-day] {
+      display: none;
+    }
+    .scorecard-tables [data-reference] :nth-child(even of [data-day]:not([data-extra-day])) > :first-child {
+      top: auto;
+      bottom: 0.25rem;
+    }
   }
   #model-key dl {
     display: grid;
@@ -172,15 +248,13 @@
   }
   @media (max-width: 680px) {
     .scorecard-table {
-      --model-width: 10rem;
+      --rank-width: 2rem;
+      --model-width: 7.2rem;
+      --sites-width: 4.1rem;
+      font-size: 1.05rem;
     }
     #model-key dl {
       grid-template-columns: 9rem minmax(0, 1fr);
-    }
-  }
-  @media (min-width: 940px) {
-    .scorecard [data-scroll-hint] {
-      display: none;
     }
   }
 </style>
@@ -224,22 +298,23 @@
     </ul>
   </nav>
   <p class="small-note">
-    Day 0 covers the first 24 hours after forecast initialization. Each column adds 24 hours.
-    Bold marks each day’s best scores, including ties at the displayed precision.
-    <span data-scroll-hint>Scroll tables for later days.</span>
+    Day 0 is the first 24 hours after initialization. Rank averages the gaps on Days 0–1 and requires both. Ties share a rank.
+  </p>
+  <p class="small-note">
+    Bars show gaps from IFS ENS. Right is better, left is worse, center ties.
+    The strongest marks are best, then other gains, then losses. Slashed tips exceed the scale.
+    Underlined IFS ENS scores are best.
   </p>
   <h2 class="visually-hidden">Primary scores</h2>
-  <div class="scorecard-tables">
+  <div class="scorecard-primary">
     <div id="temperature-rmse"><p role="status">Loading…</p></div>
     <div id="precipitation-ets"><p role="status">Loading…</p></div>
   </div>
   <p class="small-note">
-    IFS ENS is the common model for comparison. Scores use the units shown below each table.
-    Dots use that linear scale, and a short tick marks the perfect score.
-    <span aria-hidden="true">·</span> Score unavailable &nbsp; <span aria-hidden="true">—</span> Beyond full-day forecast horizon
+    · Score unavailable &nbsp; — Beyond full-day forecast horizon &nbsp; × Gap unavailable because IFS ENS has no score or its RMSE is zero.
   </p>
   {% if not station %}
-    <p class="small-note">The Stations column shows the number of distinct sites with a finite score, or the range across scored days. Station sets can differ by model and day.</p>
+    <p class="small-note">Sites shows the count or range of contributing stations across scored days. Station sets can differ by model and day.</p>
   {% endif %}
   <p id="scorecard-coverage" class="small-note" hidden><a href="#model-key">See model domains</a>.</p>
   <p class="small-note">
@@ -248,6 +323,7 @@
     <a href="/scorecard/observation-data/">observation data details</a> and
     <a href="/scorecard/metrics/">how metrics are computed</a>.
   </p>
+  <p class="small-note">On narrow screens, the compact tables show Days 0, 1, 3, 5, 7 and 9.</p>
   <section aria-labelledby="temperature">
     <h2 id="temperature">More temperature scores</h2>
     <p class="small-note">Raw RMSE appears above, with model-calibrated RMSE below. Model calibration subtracts each model’s recent mean error at each station. Recent scores can share observations with the calibration period.

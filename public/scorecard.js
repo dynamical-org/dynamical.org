@@ -330,15 +330,17 @@ function element(tag, text) {
 // Metric names and series stay independent until the parquet boundary.
 const TEMPERATURE = "temperature_2m";
 const PRECIPITATION = "precipitation_surface";
+const LEAD_DAYS = 10;
+const COMPACT_DAYS = new Set([0, 1, 3, 5, 7, 9]);
 const METRICS = {
-  RMSE:          { perfect: 0, direction: "lower" },
-  MAE:           { perfect: 0, direction: "lower" },
-  Bias:          { perfect: 0, direction: "target" },
-  CRPS:          { perfect: 0, direction: "lower" },
-  ETS:           { perfect: 1, direction: "higher", unitless: true },
-  FrequencyBias: { perfect: 1, direction: "target", unitless: true, label: "Frequency Bias" },
-  HSS:           { perfect: 1, direction: "higher", unitless: true },
-  FSS:           { perfect: 1, direction: "higher", unitless: true },
+  RMSE:          { perfect: 0, direction: "lower", percent: true, cap: 35 },
+  MAE:           { perfect: 0, direction: "lower", cap: 0.65, rateCap: 0.04 },
+  Bias:          { perfect: 0, direction: "target", cap: 1, rateCap: 0.03 },
+  CRPS:          { perfect: 0, direction: "lower", cap: 0.5, rateCap: 0.03 },
+  ETS:           { perfect: 1, direction: "higher", unitless: true, cap: 0.14 },
+  FrequencyBias: { perfect: 1, direction: "target", unitless: true, cap: 4, label: "Frequency Bias" },
+  HSS:           { perfect: 1, direction: "higher", unitless: true, cap: 0.18 },
+  FSS:           { perfect: 1, direction: "higher", unitless: true, cap: 0.2 },
 };
 const COMPARISONS = {
   [TEMPERATURE]: [
@@ -378,29 +380,50 @@ export function formatScore(value, decimals, signed = false, { direction } = {})
   if (displayed === 0 && (signed ? value !== 0 : direction === "lower" && value > 0)) {
     const step = 10 ** -decimals;
     const sign = value < 0 ? "−" : signed ? "+" : "";
-    // All readings in this printed band tie, behind a true zero.
-    return { text: `${sign}<${step.toFixed(decimals)}`, displayed: Math.sign(value) * step / 2 };
+    return `${sign}<${step.toFixed(decimals)}`;
   }
-  return { text: (displayed === 0 ? (0).toFixed(decimals) : fixed).replace("-", "−"), displayed };
+  return (displayed === 0 ? (0).toFixed(decimals) : fixed).replace("-", "−");
 }
 
-// Compare the printed values so the highlighted cells agree with what readers
-// can see. Normalize error from subtraction around the Frequency Bias target.
-export function scoreDistance(value, { perfect, direction }) {
-  if (!Number.isFinite(value)) return Infinity;
-  if (direction === "target") return Number(Math.abs(value - perfect).toPrecision(12));
+function scoreDistance(value, { perfect, direction }) {
+  if (direction === "target") return Math.abs(value - perfect);
   return direction === "higher" ? -value : value;
 }
 
-export function scoreDomain(values, { perfect, direction }) {
-  let min = Math.min(0, perfect, ...values);
-  let max = Math.max(0, perfect, ...values);
-  if (direction === "target" && perfect === 0) {
-    max = Math.max(max, -min) || 1;
-    min = -max;
+function scoresTie(a, b, minimumScale = 1) {
+  // Treat arithmetic noise around a target as equal. For percent gaps, use
+  // relative precision so distinct small, nonzero RMSE values still compare.
+  return Math.abs(a - b) <= 1e-12 * Math.max(minimumScale, Math.abs(a), Math.abs(b));
+}
+
+function advantage(score, reference, { percent }) {
+  if (!score || !reference || (percent && reference.value === 0)) return null;
+  if (scoresTie(score.distance, reference.distance, percent ? 0 : 1)) return 0;
+  const gap = reference.distance - score.distance;
+  return percent ? 100 * (gap / reference.value) : gap;
+}
+
+// Rank on the two lead bins common to short and long forecasts.
+function rankModels(models, byModel, reference, config) {
+  const ranked = [];
+  const incomplete = [];
+  for (const [order, model] of models.entries()) {
+    const scores = byModel.get(model.name);
+    const first = advantage(scores?.get(0), reference?.get(0), config);
+    const second = advantage(scores?.get(1), reference?.get(1), config);
+    if (first === null || second === null) incomplete.push({ model, scores });
+    else ranked.push({ model, scores, order, mean: first / 2 + second / 2 });
   }
-  if (min === max) max = min + 1;
-  return [min, max];
+  ranked.sort((a, b) => b.mean - a.mean);
+  const ordered = [];
+  for (let start = 0; start < ranked.length;) {
+    let end = start + 1;
+    while (end < ranked.length && scoresTie(ranked[start].mean, ranked[end].mean)) end++;
+    const tied = ranked.slice(start, end).sort((a, b) => a.order - b.order);
+    ordered.push(...tied.map((row) => ({ ...row, rank: start + 1 })));
+    start = end;
+  }
+  return [...ordered, ...incomplete];
 }
 
 const MODEL_TYPES = {
@@ -460,7 +483,6 @@ function prepareTimetables(variable, rows, region) {
     (!model.temperatureOnly || variable === TEMPERATURE || present.has(model.name)),
   );
   const eligible = new Set(models.map(({ name }) => name));
-  const days = Math.max(10, ...rows.filter(({ model }) => eligible.has(model)).map(({ lead }) => lead + 1));
   return COMPARISONS[variable].map(([metric, series]) => {
     const config = METRICS[metric];
     const rate = variable === PRECIPITATION && !config.unitless;
@@ -468,27 +490,28 @@ function prepareTimetables(variable, rows, region) {
     const decimals = variable === TEMPERATURE || metric === "FrequencyBias" ? 2 : signed ? 4 : 3;
     const format = (value) => formatScore(value, decimals, signed, config);
     const unit = config.unitless ? "Unitless" : rate ? "mm/h" : "°C";
+    const cap = rate ? config.rateCap : config.cap;
+    const gapUnit = config.unitless ? "score points" : unit;
     const key = parquetMetric(metric, series);
     const scores = rows.filter((row) => row.metric === key && eligible.has(row.model) &&
       supportsMetric(modelInfo(row.model), metric));
     const byModel = new Map();
-    const best = Array(days).fill(Infinity);
-    const values = [];
+    const best = Array(LEAD_DAYS).fill(Infinity);
     for (const row of scores) {
-      if (!Number.isFinite(row.value)) continue;
+      if (row.lead < 0 || !Number.isInteger(row.lead) || row.lead >= LEAD_DAYS || !Number.isFinite(row.value)) continue;
       // Convert the aggregated rate at presentation time.
       const value = rate ? row.value * 3600 : row.value;
-      const { text, displayed } = format(value);
-      const distance = scoreDistance(displayed, config);
-      values.push(value);
+      const distance = scoreDistance(value, config);
       best[row.lead] = Math.min(best[row.lead], distance);
       if (!byModel.has(row.model)) byModel.set(row.model, new Map());
-      byModel.get(row.model).set(row.lead, { ...row, value, text, distance });
+      byModel.get(row.model).set(row.lead, { value, text: format(value), distance, stations: row.stations });
     }
     const title = `${VAR_LABELS[variable]} ${config.label ?? metric}${series === "calibrated" ? " (model-calibrated)" : ""}`;
     const available = models.filter((model) => supportsMetric(model, metric) &&
       (model.type || byModel.has(model.name)));
-    return { metric, title, unit, format, signed, config, values, days, models: available, byModel, best };
+    const reference = byModel.get(REFERENCE_MODEL);
+    const modelsByRank = rankModels(available, byModel, reference, config);
+    return { title, unit, gapUnit, cap, signed, config, hasScores: byModel.size > 0, modelsByRank, reference, best };
   });
 }
 
@@ -504,24 +527,54 @@ function header(text, scope) {
   return th;
 }
 
-function scoreCell(score, best, model, day, position) {
-  const cell = element("td");
+function decorative(node) {
+  node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
+function gapCell(score, panel, model, day, aggregate) {
+  const { best, unit, gapUnit, cap, config } = panel;
+  const cell = dayColumn(element("td"), day);
+  const isReference = model.name === REFERENCE_MODEL;
   if (!score) {
     const pastHorizon = (day + 1) * 24 > model.hours;
-    const glyph = element("span", pastHorizon ? "—" : "·");
-    glyph.setAttribute("aria-hidden", "true");
-    cell.append(glyph, visuallyHidden(pastHorizon ? "Beyond full-day forecast horizon" : "Score unavailable"));
+    cell.append(decorative(element("span", pastHorizon ? "—" : "·")),
+      visuallyHidden(pastHorizon ? "Beyond full-day forecast horizon" : "Score unavailable"));
     return cell;
   }
-  const leading = score.distance === best;
-  cell.append(element(leading ? "strong" : "span", score.text));
-  if (leading) cell.append(visuallyHidden("(best at this lead)"));
-  const track = element("span");
-  track.className = "score-track";
-  track.setAttribute("aria-hidden", "true");
-  track.style.setProperty("--score-position", position(score.value));
-  track.append(element("span"), element("span"));
-  cell.append(track);
+  const leading = scoresTie(score.distance, best[day], config.percent ? 0 : 1);
+  if (leading) cell.dataset.best = "";
+  const baseline = panel.reference?.get(day);
+  const gap = advantage(score, baseline, config);
+  let comparison;
+  if (isReference) {
+    cell.append(decorative(element(leading ? "strong" : "span", score.text)));
+    comparison = "IFS ENS reference";
+  } else if (gap === null) {
+    cell.append(decorative(element(leading ? "strong" : "span", "×")));
+    comparison = baseline ? "IFS ENS is zero, so no percent gap" : "IFS ENS score unavailable";
+  } else {
+    const clipped = Math.abs(gap) > cap && !scoresTie(Math.abs(gap), cap);
+    const track = decorative(element("span"));
+    track.className = "score-gap";
+    const bar = element("span");
+    bar.dataset.direction = gap === 0 ? "equal" : gap > 0 ? "better" : "worse";
+    bar.style.setProperty("--gap", `${Math.min(Math.abs(gap) / cap, 1) * 50}%`);
+    if (clipped) bar.dataset.clipped = "";
+    track.append(bar);
+    cell.append(track);
+    const size = Number(Math.abs(gap).toPrecision(4));
+    const amount = config.percent ? `${size}%` : `${size} ${gapUnit}`;
+    comparison = gap === 0 ? "Equal to IFS ENS" : `${amount} ${gap > 0 ? "better" : "worse"} than IFS ENS`;
+    if (clipped) comparison += ", beyond the scale";
+  }
+  const details = [
+    unit === "Unitless" ? score.text : `${score.text} ${unit}`,
+    comparison,
+    leading && "Best at this lead",
+    aggregate && `${score.stations} ${score.stations === 1 ? "station" : "stations"}`,
+  ];
+  cell.append(visuallyHidden(details.filter(Boolean).join(". ")));
   return cell;
 }
 
@@ -529,56 +582,68 @@ function countCell(scores) {
   const counts = Array.from(scores?.values() ?? [], ({ stations }) => stations);
   if (!counts.length) return element("td", "—");
   const [min, max] = [Math.min(...counts), Math.max(...counts)];
-  return element("td", min === max ? String(min) : `${min}–${max}`);
+  const cell = element("td", String(min));
+  if (min !== max) cell.append("–", element("wbr"), String(max));
+  return cell;
 }
 
-function timetable(panel, values, aggregate, windowDays) {
-  const { title, unit, format, signed, config, days, models, byModel, best } = panel;
-  const [min, max] = scoreDomain(values, config);
-  const position = (value) => `${100 * ((value - min) / (max - min))}%`;
-  const number = (value) => format(value).text;
-  const id = title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
-  const caption = element("caption", title);
-  caption.id = `${id}-caption`;
-  const table = element("table");
-  table.setAttribute("aria-describedby", `${id}-scale`);
-  table.append(caption);
-  const columns = table.createTHead().insertRow();
-  columns.append(header("Model", "col"));
-  for (let day = 0; day < days; day++) columns.append(header(`Day ${day}`, "col"));
-  if (aggregate) columns.append(header("Stations", "col"));
-  const body = table.createTBody();
-  for (const model of models) {
-    const row = body.insertRow();
-    const name = header(model.short, "row");
-    if (model.name === REFERENCE_MODEL) name.append(element("small", "reference"));
-    row.append(name);
-    const scores = byModel.get(model.name);
-    for (let day = 0; day < days; day++) {
-      row.append(scoreCell(scores?.get(day), best[day], model, day, position));
-    }
-    if (aggregate) row.append(countCell(scores));
-  }
-  const scroll = element("div");
-  scroll.setAttribute("role", "region");
-  scroll.setAttribute("aria-labelledby", caption.id);
-  scroll.tabIndex = 0;
-  scroll.style.setProperty("--days", days);
-  scroll.style.setProperty("--perfect-position", position(config.perfect));
-  if (aggregate) scroll.style.setProperty("--count-width", "9.6rem");
-  scroll.append(table);
+function dayColumn(cell, day) {
+  cell.dataset.day = day;
+  if (!COMPACT_DAYS.has(day)) cell.dataset.extraDay = "";
+  return cell;
+}
 
-  const direction = { lower: "Lower is better", higher: "Higher is better", target: `Closer to ${config.perfect} is better` };
-  const scale = element("p", panel.values.length
-    ? `${unit} · ${direction[config.direction]} · Dot scale ${number(min)} to ${number(max)}, perfect at ${config.perfect}`
-    : `No ${title} scores for the last ${windowDays} days.`);
-  if (signed && panel.values.length) {
-    scale.append(". A sign before the less-than bound marks a nonzero bias smaller in magnitude than the displayed step.");
-  }
-  scale.id = `${id}-scale`;
+function timetable(panel, aggregate, windowDays) {
+  const { title, unit, gapUnit, cap, signed, config, hasScores, modelsByRank } = panel;
   const wrapper = element("div");
   wrapper.className = "scorecard-table";
-  wrapper.append(scroll, scale);
+  if (!hasScores) {
+    wrapper.append(element("h3", title));
+    const status = element("p", `No ${title} scores for the last ${windowDays} days.`);
+    status.setAttribute("role", "status");
+    wrapper.append(status);
+    return wrapper;
+  }
+  const id = title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
+  const table = element("table");
+  table.setAttribute("aria-describedby", `${id}-scale`);
+  table.append(element("caption", title));
+  const columns = table.createTHead().insertRow();
+  const rankHeader = header("#", "col");
+  rankHeader.setAttribute("aria-label", "Rank");
+  columns.append(rankHeader, header("Model", "col"));
+  for (let day = 0; day < LEAD_DAYS; day++) {
+    const head = dayColumn(header(String(day), "col"), day);
+    head.prepend(element("span", "Day "));
+    head.setAttribute("aria-label", `Day ${day}`);
+    columns.append(head);
+  }
+  if (aggregate) {
+    const sites = header("Sites", "col");
+    sites.setAttribute("aria-label", "Stations");
+    columns.append(sites);
+  }
+  const body = table.createTBody();
+  for (const { model, rank, scores } of modelsByRank) {
+    const row = body.insertRow();
+    const rankCell = element("td");
+    if (rank === undefined) rankCell.append(decorative(element("span", "—")), visuallyHidden("Unranked"));
+    else rankCell.textContent = String(rank);
+    const name = header(model.short, "row");
+    if (model.name === REFERENCE_MODEL) {
+      row.dataset.reference = "";
+      name.append(element("small", "reference"));
+    }
+    row.append(rankCell, name);
+    for (let day = 0; day < LEAD_DAYS; day++) row.append(gapCell(scores?.get(day), panel, model, day, aggregate));
+    if (aggregate) row.append(countCell(scores));
+  }
+  const direction = { lower: "Lower is better", higher: "Higher is better", target: `Closer to ${config.perfect} is better` };
+  const fullBar = config.percent ? `${cap}% of the IFS ENS score` : `${cap} ${gapUnit}`;
+  const scale = element("p", `${unit} · ${direction[config.direction]} · Full bar ${fullBar}`);
+  if (signed) scale.append(". A sign before < marks a small nonzero bias.");
+  scale.id = `${id}-scale`;
+  wrapper.append(table, scale);
   return wrapper;
 }
 
@@ -627,12 +692,7 @@ export async function renderTimetables(root, { variables = [TEMPERATURE, PRECIPI
         continue;
       }
       const panels = prepareTimetables(variable, local, region);
-      // Raw and calibrated readings use the same endpoints in this window.
-      const scales = new Map();
-      for (const { metric, values } of panels) {
-        scales.set(metric, [...(scales.get(metric) ?? []), ...values]);
-      }
-      const render = (panel) => timetable(panel, scales.get(panel.metric), scope !== "station", windowDays);
+      const render = (panel) => timetable(panel, scope !== "station", windowDays);
       primary.replaceChildren(render(panels[0]));
       comparisons.push({ primary, others, tables: panels.slice(1), render });
     }

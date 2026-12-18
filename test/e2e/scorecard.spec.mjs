@@ -18,7 +18,7 @@ function comparison(page, variable, metric, series = "raw") {
 }
 
 function firstScore(table) {
-  return table.locator("tbody td:has(> .score-track) > :first-child")
+  return table.locator("tbody [data-reference] td[data-day] > [aria-hidden]")
     .filter({ hasText: /^[+−-]?<?\d+(?:\.\d+)?$/ }).first();
 }
 
@@ -26,7 +26,7 @@ async function expectScores(table) {
   await expect(firstScore(table)).toBeVisible({ timeout: 90_000 });
 }
 
-test("read the two main comparisons and both temperature series without choosing a metric", async ({ page }) => {
+test("primary comparisons stack at article width while secondary scores fit side by side", async ({ page }) => {
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
   const ets = comparison(page, "Precipitation", "ETS");
@@ -40,13 +40,18 @@ test("read the two main comparisons and both temperature series without choosing
   await expect(rmse.getByRole("rowheader", { name: /IFS ENS.*reference/i })).toBeVisible();
   await expect(rmse.getByRole("columnheader", { name: "Day 0", exact: true })).toBeAttached();
   await expect(rmse.getByRole("columnheader", { name: "Day 9" })).toBeAttached();
-  await expect(page.getByRole("heading", { name: "Primary scores", level: 2 })).toBeAttached();
-  expect((await ets.boundingBox()).y).toBeGreaterThan((await rmse.boundingBox()).y);
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await expect.poll(async () => (await ets.boundingBox()).y).toBeCloseTo((await rmse.boundingBox()).y, 0);
-  const regions = page.getByRole("region", { name: /^(Temperature RMSE|Precipitation ETS)$/ });
-  expect(await regions.evaluateAll((elements) => elements.every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
-  const { x } = await rmse.boundingBox();
+  const [primary, next, compact, beside] = await Promise.all([
+    rmse.boundingBox(), ets.boundingBox(), calibrated.boundingBox(), comparison(page, "Temperature", "Bias").boundingBox(),
+  ]);
+  expect(primary.width).toBeCloseTo(780, 0);
+  expect(next.width).toBeCloseTo(primary.width, 0);
+  expect(next.y).toBeGreaterThanOrEqual(primary.y + primary.height);
+  expect(compact.width).toBeLessThan(primary.width * 0.52);
+  expect(beside.y).toBeCloseTo(compact.y, 0);
+  expect(beside.x).toBeGreaterThan(compact.x + compact.width);
+  await expect(calibrated.getByRole("columnheader", { name: "Day 9", exact: true })).toBeVisible();
+  const { x } = primary;
   for (const heading of ["Models", "Stations by state"]) {
     expect((await page.getByRole("heading", { name: heading, exact: true }).boundingBox()).x).toBeCloseTo(x, 0);
   }
@@ -64,23 +69,26 @@ test("read the two main comparisons and both temperature series without choosing
   await expect(page).toHaveURL(/#precipitation$/);
 });
 
-test("a phone reader scrolls to day nine by keyboard with the model still in view", async ({ page }) => {
+test("a phone reader sees every primary lead and both ends of the secondary horizon", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await gotoScorecard(page, WASHINGTON);
   const rmse = comparison(page, "Temperature", "RMSE");
   await expectScores(rmse);
-  const scroller = page.getByRole("region", { name: "Temperature RMSE", exact: true });
-  const model = rmse.getByRole("rowheader", { name: "GFS", exact: true });
-  const dayNine = rmse.getByRole("columnheader", { name: "Day 9" });
-  await scroller.focus();
-  const before = await model.boundingBox();
-  await expect(scroller).toBeFocused();
-  for (let i = 0; i < 18; i++) await page.keyboard.press("ArrowRight");
-  await expect.poll(async () => {
-    const [box, day] = await Promise.all([scroller.boundingBox(), dayNine.boundingBox()]);
-    return day.x + day.width <= box.x + box.width + 1;
-  }).toBe(true);
-  expect((await model.boundingBox()).x).toBeCloseTo(before.x, 0);
+  const ets = comparison(page, "Precipitation", "ETS");
+  const compact = comparison(page, "Precipitation", "Bias");
+  for (const table of [rmse, ets, compact]) {
+    await expectScores(table);
+    const bounds = await table.boundingBox();
+    const dayNine = await table.getByRole("columnheader", { name: "Day 9", exact: true }).boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(360);
+    expect(dayNine.x + dayNine.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+  }
+  await expect(rmse.getByRole("columnheader", { name: /^Day / })).toHaveCount(10);
+  await expect(ets.getByRole("columnheader", { name: /^Day / })).toHaveCount(10);
+  const days = await compact.getByRole("columnheader", { name: /^Day / }).all();
+  expect(await Promise.all(days.map((day) => day.getAttribute("aria-label"))))
+    .toEqual([0, 1, 3, 5, 7, 9].map((day) => `Day ${day}`));
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
@@ -101,8 +109,30 @@ function modelRow(table, model) {
 }
 
 function dayCell(table, model, day) {
-  return modelRow(table, model).getByRole("cell").nth(day);
+  return modelRow(table, model).locator("td").nth(day + 1);
 }
+
+test("the first two days rank equal uncapped gaps together, with incomplete forecasts below", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const table = comparison(page, "Temperature", "RMSE");
+  const rows = table.locator("tbody tr");
+  const reference = /IFS ENS.*reference/i;
+  await expectScores(table);
+  const ranked = await rows.evaluateAll((items) => items.slice(0, 6).map((row) =>
+    [row.querySelector("th").firstChild.textContent, row.cells[0].firstChild.textContent]));
+  expect(ranked).toEqual([
+    ["RRFS", "1"], ["REFS", "1"], ["HRRR", "3"], ["GFS", "4"], ["IFS ENS", "5"], ["GEFS", "—"],
+  ]);
+  await expect(dayCell(table, "RRFS", 0)).toHaveAccessibleName(/90% better.*beyond the scale/i);
+  await expect(dayCell(table, "GFS", 0)).toHaveAccessibleName(/4\.00 °C.*equal to IFS ENS.*2 stations/i);
+  await expect(dayCell(table, "GFS", 2)).toHaveAccessibleName(/0\.00 °C.*100% better.*best/i);
+  await expect(dayCell(table, "GFS", 3)).toHaveAccessibleName(/0\.10 °C.*IFS ENS is zero/i);
+  await expect(dayCell(table, "GFS", 4)).toHaveAccessibleName(/1\.00 °C.*IFS ENS score unavailable/i);
+  await expect(dayCell(table, "GEFS", 1)).toHaveAccessibleName("Score unavailable");
+  await expect(dayCell(table, "HRRR", 2)).toHaveAccessibleName("Beyond full-day forecast horizon");
+  await expect(dayCell(table, reference, 5)).toHaveAccessibleName(/1\.00 °C.*IFS ENS reference.*best/i);
+});
 
 async function publishedRows(page, url, sql) {
   return page.evaluate(async ({ url, sql }) => {
@@ -141,8 +171,7 @@ test("all published series render after changing each country lookback", async (
   expect(publishedModels.filter((model) => !catalogNames.includes(model.replace(/, virtual$/, ""))),
     "published models without scorecard metadata").toEqual([]);
 
-  // A different independent score for each lookback catches a stale timetable,
-  // even when it has the right caption and plenty of real values.
+  // A different independent score for each lookback catches a stale result.
   const rows = await publishedRows(page, module, `
     SELECT "window" AS duration, value FROM ${STATS}
     WHERE model = 'NOAA GFS' AND variable = '${TEMP}' AND metric = 'RMSE' AND lead_time = 0
@@ -155,12 +184,17 @@ test("all published series render after changing each country lookback", async (
     expect(values.length).toBeGreaterThan(0);
     const rmse = values.reduce((sum, value) => sum + value, 0) / values.length;
     await expect(dayCell(comparison(page, "Temperature", "RMSE"), "GFS", 0))
-      .toHaveText(new RegExp(`^${rmse.toFixed(2).replace(".", "\\.")}\\b`), { timeout: 90_000 });
-    for (const [variable, metric, series] of METRICS) await expectScores(comparison(page, variable, metric, series));
+      .toHaveAccessibleName(new RegExp(`^${rmse.toFixed(2).replace(".", "\\.")} °C`), { timeout: 90_000 });
+    for (const [variable, metric, series] of METRICS) {
+      const table = comparison(page, variable, metric, series);
+      await expect(table).toBeVisible({ timeout: 90_000 });
+      await expect(firstScore(table)).toBeVisible();
+      await expect(table.locator(".score-gap [data-direction]:not([data-direction=equal])").first()).toBeVisible();
+    }
   }
 });
 
-test("Washington averages the finite station rows and counts contributing stations for those scores", async ({ page }) => {
+test("Washington station means, coverage and first-48-hour ranks agree with independent calculations", async ({ page }) => {
   const module = await gotoScorecard(page, WASHINGTON);
   await expectScores(comparison(page, "Temperature", "RMSE"));
   const stations = new Set(await page.locator("#station-list a").evaluateAll((links) =>
@@ -182,16 +216,14 @@ test("Washington averages the finite station rows and counts contributing statio
     const table = comparison(page, variable, metric, series);
     await expectScores(table);
     const rate = variable === "Precipitation" && metric === "MAE";
-    if (rate) await expect(table).toHaveAccessibleDescription(/^mm\/h · Lower is better · Dot scale/);
+    if (rate) await expect(table).toHaveAccessibleDescription(/^mm\/h · Lower is better · Full bar/);
     const decimals = variable === "Temperature" ? 2 : 3;
     const counts = [];
     const ref = /IFS ENS.*reference/i;
     for (let day = 0; day < 10; day++) {
       const bin = raw.filter((row) => row.variable === dataVariable && row.metric === key &&
         row.lead_time === day * DAY && stations.has(row.station_id) && Number.isFinite(row.value));
-      const header = table.getByRole("columnheader", { name: `Day ${day}`, exact: true });
-      const index = await header.evaluate((th) => th.cellIndex);
-      const cell = modelRow(table, ref).getByRole("cell").nth(index - 1);
+      const cell = dayCell(table, ref, day);
       expect(bin.length, `${metric}, day ${day} independent station data`).toBeGreaterThan(0);
       const numbers = bin.map(({ value }) => value);
       const average = numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
@@ -200,12 +232,42 @@ test("Washington averages the finite station rows and counts contributing statio
       const displayed = Number(rounded) !== 0 ? rounded.replace("-", "−")
         : metric !== "ETS" && score > 0 ? "<" + (10 ** -decimals).toFixed(decimals)
         : (0).toFixed(decimals);
-      expect((await cell.textContent()).split("(")[0], `${metric}, day ${day}`).toBe(displayed);
-      counts.push(new Set(bin.map(({ station_id }) => station_id)).size);
+      await expect(cell.locator("[aria-hidden]"), `${metric}, day ${day}`).toHaveText(displayed);
+      const count = new Set(bin.map(({ station_id }) => station_id)).size;
+      await expect(cell).toHaveAccessibleName(new RegExp(`\\b${count} stations?$`));
+      counts.push(count);
     }
     const min = Math.min(...counts);
     const max = Math.max(...counts);
     await expect(modelRow(table, ref).getByRole("cell").last()).toHaveText(min === max ? String(min) : `${min}–${max}`);
+  }
+
+  const stateStations = [...stations].map((station) => `'${station.replaceAll("'", "''")}'`).join(",");
+  const means = await publishedRows(page, module, `
+    SELECT model, lead_time, avg(value) AS score
+    FROM ${STATS}
+    WHERE isfinite(value) AND "window" IN (${180 * DAY}, ${180 * DAY / 1000})
+      AND variable = '${TEMP}' AND metric = 'RMSE' AND lead_time IN (0, ${DAY})
+      AND station_id IN (${stateStations})
+    GROUP BY model, lead_time
+  `);
+  const scores = new Map();
+  for (const { model, lead_time, score } of means) {
+    if (!scores.has(model)) scores.set(model, []);
+    scores.get(model)[lead_time / DAY] = score;
+  }
+  const baseline = scores.get("ECMWF IFS ENS");
+  const advantages = new Map();
+  for (const [model, [first, second]] of scores) {
+    if (first !== undefined && second !== undefined) {
+      advantages.set(model, (1 - (first / baseline[0] + second / baseline[1]) / 2) * 100);
+    }
+  }
+  const table = comparison(page, "Temperature", "RMSE");
+  for (const [model, rowHeader] of [["NOAA GFS", "GFS"], ["ECMWF IFS ENS", /IFS ENS.*reference/i]]) {
+    expect(advantages.has(model)).toBe(true);
+    const rank = 1 + [...advantages.values()].filter((value) => value > advantages.get(model) + 1e-10).length;
+    await expect(modelRow(table, rowHeader).getByRole("cell").first()).toHaveText(String(rank));
   }
 });
 
@@ -295,11 +357,27 @@ async function useFixture(page) {
     ["CCC", TEMP, "RMSE", "NOAA GFS", 0, 180, "Infinity"],
     ["DDD", TEMP, "RMSE", "NOAA GFS", 0, 180, "-Infinity"],
     ["EEE", TEMP, "RMSE", "NOAA GFS", 0, 180, null],
-    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 0, 180, 4.004],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 0, 180, 4],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 1, 180, 2],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 2, 180, 1],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 3, 180, 0],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 5, 180, 1],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 9, 180, 1],
     ["YKM", TEMP, "RMSE", "NOAA GEFS", 0, 180, 4.02],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 1, 180, 0],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 2, 180, 0],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 3, 180, 0.1],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 4, 180, 1],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 5, 180, 2],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 9, 180, 0],
     ["YKM", TEMP, "RMSE", "NOAA GEFS", 1, 180, null],
+    ["YKM", TEMP, "RMSE", "NOAA HRRR", 0, 180, 0.8],
     ["YKM", TEMP, "RMSE", "NOAA HRRR", 1, 180, 0.8],
+    ["YKM", TEMP, "RMSE", "NOAA RRFS, virtual", 0, 180, 0.4],
+    ["YKM", TEMP, "RMSE", "NOAA RRFS, virtual", 1, 180, 0.8],
+    ["YKM", TEMP, "RMSE", "NOAA RRFS, virtual", 2, 180, 4],
+    ["YKM", TEMP, "RMSE", "NOAA REFS, virtual", 0, 180, 0.2],
+    ["YKM", TEMP, "RMSE", "NOAA REFS, virtual", 1, 180, 0.9],
     ["YKM", TEMP, "RMSE", "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual", 0, 180, 4.5],
     ["YKM", TEMP, "RMSE", "Fixture Forecast", 9, 180, 15],
     ["YKM", TEMP, "RMSE_bc", "NOAA GFS", 0, 180, 1],
@@ -313,8 +391,19 @@ async function useFixture(page) {
     ["YKM", PRECIP, "CRPS", "ECMWF IFS ENS", 0, 180, 0.0001],
     ["YKM", PRECIP, "ETS", "NOAA GFS", 0, 180, -0.3],
     ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 0, 180, -0.01],
+    ["YKM", PRECIP, "ETS", "NOAA GEFS", 0, 180, 0.06],
+    ["YKM", PRECIP, "ETS", "NOAA HRRR", 0, 180, 0.13],
+    ["YKM", PRECIP, "ETS", "NOAA REFS, virtual", 0, 180, 0.13],
+    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 1, 180, 0.25],
+    ["YKM", PRECIP, "ETS", "NOAA GFS", 1, 180, 0.18],
+    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 9, 180, -0.000445],
     ["YKM", PRECIP, "ETS", "NOAA GFS", 9, 180, -0.000445],
     ["YKM", PRECIP, "FSS", "NOAA HRRR", 0, 180, -2.220446e-16],
+    ["YKM", PRECIP, "FSS", "ECMWF IFS ENS", 0, 180, 0],
+    ["YKM", PRECIP, "FSS", "NOAA HRRR", 1, 180, 0.475],
+    ["YKM", PRECIP, "FSS", "ECMWF IFS ENS", 1, 180, 0.4],
+    ["YKM", PRECIP, "HSS", "NOAA GFS", 0, 180, 0.5],
+    ["YKM", PRECIP, "HSS", "ECMWF IFS ENS", 0, 180, 0.6],
     ["YKM", PRECIP, "MAE", "NOAA GFS", 0, 180, 0.0000314],
     ["YKM", PRECIP, "MAE", "NOAA GFS", 1, 180, 0.00000001],
     ["YKM", PRECIP, "MAE", "NOAA GEFS", 1, 180, 0.0000001],
@@ -329,12 +418,17 @@ async function useFixture(page) {
     ["YKM", PRECIP, "Bias", "NOAA GFS", 1, 180, -0.00000201],
     ["YKM", PRECIP, "Bias", "NOAA GEFS", 1, 180, 0.000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 1, 180, 0.000003],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 3, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 5, 180, 0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 7, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 9, 180, 0.0000000001],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 0, 180, 567],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 0, 180, 1.104],
     ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 0, 180, 0.899],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 1, 180, 1.014],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 1, 180, 1.004],
     ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 1, 180, 0.996],
+    ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 3, 180, 567],
     ["YKM", PRECIP, "ETS", "NOAA GFS", 0, 30, 0.25],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 90, 9],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 14, 1.4],
@@ -370,39 +464,18 @@ async function useFixture(page) {
   }));
 }
 
-test("finite station rows, displayed ties and genuine zeros remain readable in the timetable", async ({ page }) => {
+test("eligible forecasts keep finite station counts and CRPS excludes models without published members", async ({ page }) => {
   await useFixture(page);
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
-  const cal = comparison(page, "Temperature", "RMSE", "calibrated");
   const reference = /IFS ENS.*reference/i;
   await expectScores(rmse);
-  await expectScores(cal);
-  const first = dayCell(rmse, "GFS", 0);
-  const zero = dayCell(rmse, "GFS", 1);
-  const missing = dayCell(rmse, "GEFS", 1);
-  const expired = dayCell(rmse, "HRRR", 2);
-  await expect(first).toHaveAccessibleName(/^4\.00.*best/);
-  await expect(dayCell(rmse, reference, 0)).toHaveAccessibleName(/^4\.00.*best/);
-  await expect(dayCell(rmse, "GEFS", 0)).toHaveAccessibleName("4.02");
   await expect(modelRow(rmse, "GFS").getByRole("cell").last()).toHaveText("1–2");
-  await expect(zero).toHaveAccessibleName(/^0\.00.*best/);
-  await expect(missing).toHaveAccessibleName("Score unavailable");
-  await expect(dayCell(rmse, "HRRR", 1)).toHaveAccessibleName("0.80");
-  await expect(expired).toHaveAccessibleName("Beyond full-day forecast horizon");
-  await expect(zero.locator(".score-track")).toBeVisible();
-  await expect(missing.locator(".score-track")).toHaveCount(0);
-  await expect(expired.locator(".score-track")).toHaveCount(0);
-  await expect(dayCell(rmse, "Fixture Forecast", 9)).toHaveText(/^15\.00/);
+  await expect(dayCell(rmse, "Fixture Forecast", 9)).toHaveAccessibleName(/^15\.00 °C.*1400% worse.*1 station/);
   await expect(page.locator("#model-key")).toContainText("Fixture Forecast");
   await expect(rmse.getByRole("rowheader", { name: "HRDPS", exact: true })).toHaveCount(0);
   await expect(page.locator("#scorecard-coverage")).toContainText("HRDPS");
-  await expect(cal).toHaveAccessibleDescription(/0\.00 to 15\.00/);
-  await expect(rmse).toHaveAccessibleDescription(/0\.00 to 15\.00/);
   expect(await page.evaluate(() => window.fixture.calls.filter(({ kind }) => kind === "score").length)).toBe(1);
-  const headers = await rmse.locator("thead th").evaluateAll((elements) => elements.map((el) => el.scope));
-  expect(headers.every((scope) => scope === "col")).toBe(true);
-  await expect(rmse.getByRole("rowheader", { name: "GFS", exact: true })).toHaveAttribute("scope", "row");
 
   for (const [variable, series] of [["Temperature", "raw"], ["Temperature", "calibrated"], ["Precipitation", "raw"]]) {
     const crps = comparison(page, variable, "CRPS", series);
@@ -410,92 +483,107 @@ test("finite station rows, displayed ties and genuine zeros remain readable in t
     await expect(crps.getByRole("rowheader", { name: /^(GFS|REFS)$/ })).toHaveCount(0);
     await expect(crps.getByRole("rowheader", { name: reference })).toBeVisible();
   }
-
-  const ets = comparison(page, "Precipitation", "ETS");
-  await expect(ets).toHaveAccessibleDescription(/Higher is better.*perfect at 1/);
-  await expect(dayCell(ets, reference, 0)).toHaveAccessibleName(/best/);
   await expect(rmse.getByRole("rowheader", { name: "WN3 stn", exact: true })).toBeVisible();
-  await expect(ets.getByRole("rowheader", { name: "WN3 stn", exact: true })).toHaveCount(0);
+  await expect(comparison(page, "Precipitation", "ETS").getByRole("rowheader", { name: "WN3 stn", exact: true }))
+    .toHaveCount(0);
 });
 
-test("tiny positive errors share the scale bound and rank between zero and a full step", async ({ page }) => {
+test("errors printed below the same decimal step still compare to a genuine zero and to one another", async ({ page }) => {
   await useFixture(page);
   await gotoScorecard(page, YAKIMA);
   const mae = comparison(page, "Precipitation", "MAE");
   const reference = /IFS ENS.*reference/i;
   const lookback = page.getByRole("combobox", { name: "Precipitation lookback" });
   await lookback.selectOption("30");
-  await expect(mae).toHaveAccessibleDescription(/Dot scale 0\.000 to <0\.001, perfect at 0/);
-  await expect(firstScore(mae)).toHaveText("<0.001");
-  for (const model of ["GFS", "GEFS"]) {
-    await expect(dayCell(mae, model, 9)).toHaveAccessibleName("<0.001");
-  }
-  await expect(dayCell(mae, reference, 9)).toHaveAccessibleName(/^0\.000.*best/);
+  await expect(firstScore(mae)).toHaveText("0.000", { timeout: 90_000 });
+  await expect(dayCell(mae, "GFS", 9)).toHaveAccessibleName(/^<0\.001 mm\/h.*0\.000036 mm\/h worse/);
+  await expect(dayCell(mae, "GEFS", 9)).toHaveAccessibleName(/^<0\.001 mm\/h.*0\.00036 mm\/h worse/);
+  await expect(dayCell(mae, reference, 9)).toHaveAccessibleName(/^0\.000 mm\/h.*best/i);
   await lookback.selectOption("180");
-  for (const model of ["GFS", "GEFS"]) {
-    await expect(dayCell(mae, model, 1)).toHaveAccessibleName(/^<0\.001.*best/);
-  }
-  await expect(dayCell(mae, reference, 1)).toHaveAccessibleName("0.001");
+  await expect(dayCell(mae, "GFS", 1)).toHaveAccessibleName(/^<0\.001 .*0\.001044 mm\/h better.*best/i);
+  await expect(dayCell(mae, "GEFS", 1)).toHaveAccessibleName(/^<0\.001 .*0\.00072 mm\/h better/);
+  await expect(dayCell(mae, reference, 1)).not.toHaveAccessibleName(/best/i);
 });
 
-test("fixed precipitation decimals preserve small signed rates, true zeros and displayed target ties", async ({ page }) => {
+test("rates and target distances preserve their signs and long reference labels fit at 360 pixels", async ({ page }) => {
   await useFixture(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await gotoScorecard(page, COUNTRY);
   const reference = /IFS ENS.*reference/i;
   const ets = comparison(page, "Precipitation", "ETS");
-  const fss = comparison(page, "Precipitation", "FSS");
-  await expect(dayCell(ets, "GFS", 0)).toHaveAccessibleName("−0.300");
-  await expect(dayCell(ets, reference, 0)).toHaveAccessibleName(/^−0\.010.*best/);
-  await expect(dayCell(ets, "GFS", 9)).toHaveAccessibleName(/^0\.000.*best/);
-  await expect(dayCell(fss, "HRRR", 0)).toHaveAccessibleName(/^0\.000.*best/);
-
-  const mae = comparison(page, "Precipitation", "MAE");
-  await expect(mae).toHaveAccessibleDescription(/^mm\/h · Lower is better · Dot scale 0\.000 to 0\.113/);
-  await expect(dayCell(mae, "GFS", 0)).toHaveAccessibleName(/^0\.113.*best/);
-  const crps = comparison(page, "Precipitation", "CRPS");
-  await expect(crps).toHaveAccessibleDescription(/^mm\/h · Lower is better/);
-  await expect(dayCell(crps, reference, 0)).toHaveAccessibleName(/^0\.360.*best/);
+  await expectScores(ets);
+  await expect(dayCell(ets, reference, 0)).toHaveAccessibleName(/^−0\.010.*IFS ENS reference/);
+  await expect(dayCell(ets, "GFS", 9)).toHaveAccessibleName(/^0\.000.*equal to IFS ENS.*best/i);
 
   const frequency = comparison(page, "Precipitation", "Frequency Bias");
-  await expect(frequency).toHaveAccessibleDescription(/0\.00 to 567\.00.*perfect at 1/);
-  await expect(dayCell(frequency, "GEFS", 0)).toHaveAccessibleName(/^1\.10.*best/);
-  await expect(dayCell(frequency, reference, 0)).toHaveAccessibleName(/^0\.90.*best/);
-  await expect(dayCell(frequency, "GEFS", 1)).toHaveAccessibleName(/^1\.00.*best/);
-  await expect(dayCell(frequency, reference, 1)).toHaveAccessibleName(/^1\.00.*best/);
-  await expect(dayCell(frequency, "GFS", 1)).toHaveAccessibleName("1.01");
-  const wideScore = dayCell(frequency, "GFS", 0);
-  await expect(wideScore).toHaveText("567.00");
+  await expect(frequency).toHaveAccessibleDescription(/Closer to 1 is better.*Full bar 4 score points/);
+  await expect(dayCell(frequency, "GFS", 0)).toHaveAccessibleName(/^567\.00.*565\.9 score points worse.*beyond the scale/);
+  await expect(dayCell(frequency, "GEFS", 0)).toHaveAccessibleName(/^1\.10.*0\.003 score points worse/);
+  await expect(dayCell(frequency, reference, 0)).toHaveAccessibleName(/^0\.90.*best/i);
+  await expect(dayCell(frequency, "GEFS", 1)).toHaveAccessibleName(/^1\.00.*equal to IFS ENS.*best/i);
+  await expect(dayCell(frequency, reference, 1)).toHaveAccessibleName(/^1\.00.*best/i);
+  await expect(dayCell(frequency, reference, 3).locator("[aria-hidden]")).toHaveText("567.00");
+
   const bias = comparison(page, "Precipitation", "Bias");
-  const smallScore = dayCell(bias, "GFS", 0);
-  const positiveSmall = dayCell(bias, "GEFS", 0);
-  await expect(bias).toHaveAccessibleDescription(/^mm\/h.*Closer to 0 is better.*−0\.0108 to 0\.0108.*sign.*less-than/i);
-  await expect(comparison(page, "Temperature", "Bias"))
-    .toHaveAccessibleDescription(/^°C.*Closer to 0 is better.*sign.*less-than/i);
-  await expect(smallScore).toHaveAccessibleName("−<0.0001");
-  await expect(positiveSmall).toHaveAccessibleName("+<0.0001");
-  await expect(dayCell(bias, reference, 0)).toHaveAccessibleName(/^0\.0000.*best/);
-  await expect(dayCell(bias, "GFS", 1)).toHaveAccessibleName("−0.0072");
-  await expect(dayCell(bias, "GEFS", 1)).toHaveAccessibleName(/^0\.0036.*best/);
-  await expect(dayCell(bias, reference, 1)).toHaveAccessibleName("0.0108");
-  for (const cell of [wideScore, smallScore, positiveSmall]) {
-    const boxes = await cell.evaluate((element) => {
-      const label = element.firstElementChild;
-      const value = label.getBoundingClientRect();
-      const track = element.querySelector(".score-track").getBoundingClientRect();
-      const boundary = element.getBoundingClientRect();
+  await expect(bias).toHaveAccessibleDescription(/^mm\/h.*Closer to 0 is better.*Full bar 0\.03 mm\/h/);
+  await expect(dayCell(bias, "GFS", 0)).toHaveAccessibleName(/^−<0\.0001 mm\/h.*worse/);
+  await expect(dayCell(bias, "GEFS", 0)).toHaveAccessibleName(/^\+<0\.0001 mm\/h.*worse/);
+  await expect(dayCell(bias, reference, 0)).toHaveAccessibleName(/^0\.0000.*best/i);
+  await expect(dayCell(bias, "GFS", 1)).toHaveAccessibleName(/^−0\.0072.*0\.003564 mm\/h better/);
+  await expect(dayCell(bias, "GEFS", 1)).toHaveAccessibleName(/^0\.0036.*0\.0072 mm\/h better.*best/i);
+  await expect(dayCell(bias, reference, 3).locator("[aria-hidden]")).toHaveText("−<0.0001");
+  await expect(dayCell(bias, reference, 9).locator("[aria-hidden]")).toHaveText("+<0.0001");
+
+  for (const table of [ets, frequency, bias]) {
+    const measured = await modelRow(table, reference).evaluate((row) => {
+      const { left, right } = row.getBoundingClientRect();
+      const labels = [...row.querySelectorAll("td[data-day] > [aria-hidden]")]
+        .filter((label) => label.getClientRects().length)
+        .map((label) => label.getBoundingClientRect().toJSON());
       return {
-        lines: label.getClientRects().length, valueWidth: value.width, cellWidth: boundary.width,
-        valueBottom: value.bottom, trackTop: track.top,
+        labels: labels.length,
+        within: labels.every((label) => label.left >= left && label.right <= right),
+        overlaps: labels.some((a, i) => labels.slice(i + 1)
+          .some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)),
       };
     });
-    expect(boxes.lines).toBe(1);
-    expect(boxes.valueWidth).toBeLessThan(boxes.cellWidth);
-    expect(boxes.valueBottom).toBeLessThan(boxes.trackTop);
+    expect(measured.labels).toBe(table === ets ? 10 : 6);
+    expect(measured.within).toBe(true);
+    expect(measured.overlaps).toBe(false);
   }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
-test("score dots and perfect ticks occupy their measured positions on shared linear scales", async ({ page }) => {
+async function measureBar(cell) {
+  const track = cell.locator(".score-gap");
+  await expect(track).toBeVisible();
+  return track.evaluate((track) => {
+    const bar = track.firstElementChild;
+    const bounds = track.getBoundingClientRect();
+    const mark = bar.getBoundingClientRect();
+    const pixel = document.createElement("canvas").getContext("2d");
+    const channel = (color) => {
+      pixel.fillStyle = color;
+      pixel.fillRect(0, 0, 1, 1);
+      return pixel.getImageData(0, 0, 1, 1).data[0];
+    };
+    return {
+      left: (mark.left - bounds.left) / bounds.width,
+      right: (mark.right - bounds.left) / bounds.width,
+      center: parseFloat(getComputedStyle(track, "::before").left) / bounds.width,
+      width: mark.width,
+      trackWidth: bounds.width,
+      contrast: Math.abs(channel(getComputedStyle(bar).color) - channel(getComputedStyle(document.body).backgroundColor)),
+      clipped: getComputedStyle(bar, "::after").content !== "none",
+    };
+  });
+}
+
+function expectPosition(mark, edge, fraction) {
+  expect(Math.abs(mark[edge] - fraction) * mark.trackWidth).toBeLessThan(0.1);
+}
+
+test("the rendered bars encode both directions, fixed scales, clipping and every daily winner", async ({ page }) => {
   await useFixture(page);
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
@@ -503,27 +591,53 @@ test("score dots and perfect ticks occupy their measured positions on shared lin
   const ets = comparison(page, "Precipitation", "ETS");
   const bias = comparison(page, "Precipitation", "Bias");
   const reference = /IFS ENS.*reference/i;
-  for (const [cell, dot, perfect] of [
-    [dayCell(rmse, "GFS", 0), 4 / 15, 0],
-    [dayCell(rmse, reference, 0), 4.004 / 15, 0],
-    [dayCell(rmse, "Fixture Forecast", 9), 1, 0],
-    [dayCell(calibrated, "GFS", 0), 1 / 15, 0],
-    [dayCell(ets, reference, 0), 0.29 / 1.3, 1],
-    [dayCell(bias, "GFS", 1), (0.0108 - 0.00000201 * 3600) / 0.0216, 0.5],
-    [dayCell(bias, "GEFS", 1), 2 / 3, 0.5],
-  ]) {
-    const track = cell.locator(".score-track");
-    await expect(track).toBeVisible();
-    const positions = await track.evaluate((element) => {
-      const { left, width } = element.getBoundingClientRect();
-      return Array.from(element.children, (mark) => {
-        const box = mark.getBoundingClientRect();
-        return (box.left + box.width / 2 - left) / width;
-      });
-    });
-    expect(positions[0]).toBeCloseTo(perfect, 3);
-    expect(positions[1]).toBeCloseTo(dot, 3);
+  await expectScores(rmse);
+  const worse = await measureBar(dayCell(ets, "GFS", 0));
+  const better = await measureBar(dayCell(ets, "GEFS", 0));
+  const best = await measureBar(dayCell(ets, "HRRR", 0));
+  const tiedBest = await measureBar(dayCell(ets, "REFS", 0));
+  const uncappedWorse = await measureBar(dayCell(ets, "GFS", 1));
+  const tied = await measureBar(dayCell(rmse, "GFS", 0));
+  const cal = await measureBar(dayCell(calibrated, "GFS", 0));
+  const closerToZero = await measureBar(dayCell(bias, "GFS", 1));
+
+  for (const mark of [worse, better, best, tiedBest, uncappedWorse, tied, cal, closerToZero]) {
+    expectPosition(mark, "center", 0.5);
   }
+  expectPosition(worse, "left", 0);
+  expectPosition(worse, "right", 0.5);
+  expect(worse.clipped).toBe(true);
+  expectPosition(uncappedWorse, "left", 0.25);
+  expect(uncappedWorse.clipped).toBe(false);
+  expectPosition(better, "left", 0.5);
+  expectPosition(better, "right", 0.75);
+  expectPosition(best, "right", 1);
+  expect(best.clipped).toBe(false);
+  expect(tiedBest).toEqual(best);
+  expect(worse.contrast).toBeLessThan(better.contrast);
+  expect(better.contrast).toBeLessThan(best.contrast);
+  expect((tied.left + tied.right) / 2).toBeCloseTo(0.5, 3);
+  expect(tied.width).toBeLessThan(better.width);
+  expectPosition(cal, "right", 1);
+  expect(cal.clipped).toBe(true);
+  expectPosition(closerToZero, "right", 0.5 + (0.003564 / 0.03) / 2);
+
+  await expect(rmse).toHaveAccessibleDescription(/Full bar 35%/);
+  await expect(calibrated).toHaveAccessibleDescription(/Full bar 35%/);
+  await expect(dayCell(ets, "GFS", 0).locator("[aria-hidden]")).toBeEmpty();
+  await expect(dayCell(ets, "HRRR", 0)).toHaveAccessibleName(/0\.14 score points better.*best/i);
+  await expect(dayCell(ets, "REFS", 0)).toHaveAccessibleName(/0\.14 score points better.*best/i);
+  await expect(dayCell(rmse, reference, 5).locator("[aria-hidden]"))
+    .toHaveCSS("text-decoration-line", "underline");
+  for (const [metric, model, day, amount] of [
+    ["FSS", "HRRR", 1, /0\.075 score points better/],
+    ["HSS", "GFS", 0, /0\.1 score points worse/],
+    ["Bias", "GEFS", 0, /3\.6e-7 mm\/h worse/],
+  ]) {
+    await expect(dayCell(comparison(page, "Precipitation", metric), model, day)).toHaveAccessibleName(amount);
+  }
+  await expect(dayCell(comparison(page, "Precipitation", "FSS"), "HRRR", 0))
+    .toHaveAccessibleName(/^0\.000.*equal to IFS ENS.*best/i);
 });
 
 test("a late score or observation cannot replace the newer station lookback, and a current failure can recover", async ({ page }) => {
@@ -568,11 +682,11 @@ test("the station precipitation lookback changes the score and observations toge
   const precip = comparison(page, "Precipitation", "ETS");
   const observation = page.locator("#precipitation_surface-obs");
   const svg = observation.locator("svg");
-  await expect(dayCell(precip, "GFS", 0)).toHaveAccessibleName("−0.300", { timeout: 90_000 });
+  await expect(dayCell(precip, "GFS", 0)).toHaveAccessibleName(/^−0\.300.*0\.29 score points worse/, { timeout: 90_000 });
   await expect(svg.getByText("180", { exact: true })).toBeVisible({ timeout: 90_000 });
   const oldPlot = await svg.elementHandle();
   await page.getByRole("combobox", { name: "Precipitation lookback" }).selectOption("30");
-  await expect(dayCell(precip, "GFS", 0)).toHaveAccessibleName(/^0\.250.*best/);
+  await expect(dayCell(precip, "GFS", 0)).toHaveAccessibleName(/^0\.250.*IFS ENS score unavailable.*best/i);
   await expect(svg.getByText("30", { exact: true })).toBeVisible();
   expect(await oldPlot.evaluate((element) => element.isConnected)).toBe(false);
   await page.getByRole("combobox", { name: "Precipitation lookback" }).selectOption("14");
