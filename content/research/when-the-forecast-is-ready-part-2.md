@@ -18,20 +18,20 @@ summary: >-
 
 *Prose to come. When a job can start with the first 18 hours.*
 
-In 210 of 365 virtual HRRR runs, hour 18 arrived with earlier gaps. Waiting for every hour through 18 still saved a median 33 minutes over waiting for the full run.
+In 210 of 365 virtual HRRR runs, hour 18 arrived while earlier hours were still missing. Waiting for every hour through 18 still saved a median 33 minutes over waiting for the full run.
 
-{% figure "/assets/notes/forecast-readiness-part-two/hrrr-virtual-readiness.png", "Four HRRR cycles show similar waits to fill early gaps and about half an hour saved by using all hours through 18." %}
-<a href="/assets/notes/forecast-readiness-part-two/hrrr-virtual-readiness.png">Open full-size HRRR start times</a>. The August 13–December 16 study window includes 365 matched, directly observed virtual runs from September 16 at 06 UTC through December 16 at 06 UTC, 2026. The median wait to fill earlier gaps was 4m 30s in the 210 affected runs. The median time saved by starting with hours 0–18 instead of 0–48 was 32m 48s. Some interior marker times are upper bounds.
+{% figure "/assets/notes/forecast-readiness-part-two/hrrr-virtual-readiness.png", "Four HRRR cycles show similar waits for missing earlier hours and about half an hour saved by using all hours through 18." %}
+<a href="/assets/notes/forecast-readiness-part-two/hrrr-virtual-readiness.png">Open full-size HRRR start times</a>. The August 13–December 16 study window includes 365 matched, directly observed virtual runs from September 16 at 06 UTC through December 16 at 06 UTC, 2026. In the chart, “holes” are earlier hours still missing when hour 18 arrived. The median wait for those hours was 4m 30s in the 210 affected runs. The median time saved by starting with hours 0–18 instead of 0–48 was 32m 48s. Some interior marker times are upper bounds.
 {% endfigure %}
 
 ## How can hour 24 be ready before hour 22?
 
 *Prose to come. How out-of-order arrivals can hold up continuous coverage.*
 
-Two RRFS members trade places, then the slow run stays ready through hour 21 for 104 minutes. At 21:38:59 UTC, 24 later hours are already complete.
+Two RRFS members trade places, then the slow run stays ready through hour 21 for 104 minutes. At 21:38:59 UTC, 24 later hours are ready.
 
 {% figure "/assets/notes/forecast-readiness-part-two/rrfs-detail.png", "RRFS member paths cross between hours 18 and 19. A teal step stays at hour 21 for 104 minutes before advancing to hour 30." %}
-<a href="/assets/notes/forecast-readiness-part-two/rrfs-detail.png">Open full-size RRFS detail</a>. A crossing shows the members trading places on November 10 (00 UTC run). A line folding left shows a later hour arriving first. On December 7 (18 UTC run), the teal step stays flat from 19:55:05 to 21:39:01 UTC. Hour 24 was complete at 20:00:08. Hours 23, 25 and 27 also became ready in the final 11 seconds. The hour 22 pressure file arrived at 21:38:58, three seconds before its index arrived and the run became ready through hour 30. The chart shows elapsed time since initialization.
+<a href="/assets/notes/forecast-readiness-part-two/rrfs-detail.png">Open full-size RRFS detail</a>. A crossing shows the members trading places on November 10 (00 UTC run). A line folding left shows a later hour arriving first. On December 7 (18 UTC run), the teal step stays flat from 19:55:05 to 21:39:01 UTC. Hour 24 was ready at 20:00:08, early in the stall. Hours 23, 25 and 27 became ready in the final 11 seconds of the stall. The hour 22 pressure file arrived at 21:38:58, three seconds before its index arrived and the run became ready through hour 30. The chart shows elapsed time since initialization.
 {% endfigure %}
 
 [Open the interactive RRFS arrival replay](/assets/notes/forecast-readiness-part-two/rrfs-arrivals.html) or [jump to 21:38:59 UTC in the slow run](/assets/notes/forecast-readiness-part-two/rrfs-arrivals.html?start=slow). At that moment, 362/366 2D field pairs and 351/366 pressure pairs are ready, and the run is ready through hour 21.
@@ -50,10 +50,10 @@ The ledger groups files and indexes by forecast hour, family and member. For RRF
 
 *Prose to come. What remained after July’s readiness signal.*
 
-In July, wxopticon used HRRR pressure data files and GEFS control pgrb2a data files as readiness signals. On AWS, the median remaining wait was 42 seconds for HRRR through hour 18 and at least 32m 48s for GEFS through hour 384. [Part 1](/research/when-the-forecast-is-ready/) describes how wxopticon tracks readiness milestones.
+For July’s readiness signal, wxopticon used HRRR pressure data files and GEFS control pgrb2a data files. On AWS, the median remaining wait was 42 seconds for HRRR through hour 18 and at least 32m 48s for GEFS through hour 384. [Part 1](/research/when-the-forecast-is-ready/) describes how wxopticon tracks readiness milestones.
 
-{% figure "/assets/notes/forecast-readiness-part-two/aws-proxy-gaps.png", "Remaining waits after July’s proxy, grouped by the last required index or batch, are longest for GEFS." %}
-<a href="/assets/notes/forecast-readiness-part-two/aws-proxy-gaps.png">Open full-size AWS proxy comparison</a>. August 13–December 16, 2026 UTC. July’s pressure-file probe fired before HRRR was ready through hours 18 and 48 in all 502 recorded runs out of 504 scheduled. The median remaining wait through hour 48 was 40 seconds. A perturbed batch finished last in all 125 recorded GEFS runs out of 126 scheduled. The GEFS comparison starts the clock at the observed control batch, which includes indexes, so it gives a lower bound on the wait from the control data files alone. It covers GEFS through hour 384, excluding the 35-day extension’s later hours.
+{% figure "/assets/notes/forecast-readiness-part-two/aws-proxy-gaps.png", "Remaining waits after July’s readiness signal, grouped by the last required index or batch, are longest for GEFS." %}
+<a href="/assets/notes/forecast-readiness-part-two/aws-proxy-gaps.png">Open full-size AWS comparison</a>. August 13–December 16, 2026 UTC. July’s readiness signal fired before HRRR was ready through hours 18 and 48 in all 502 recorded runs out of 504 scheduled. The median remaining wait through hour 48 was 40 seconds. A perturbed batch finished last in all 125 recorded GEFS runs out of 126 scheduled. The GEFS comparison starts the clock at the observed control batch, which includes indexes, so it gives a lower bound on the wait from the control data files alone. It covers GEFS through hour 384, excluding the 35-day extension’s later hours.
 {% endfigure %}
 
 ## Could we have seen December 1 coming?
@@ -91,6 +91,6 @@ At NOAA’s first post, HRRR had zero recorded file-pair receipts against 133–
 
 - The comparisons use complete, directly observed runs in the December 17, 2026 snapshot of the public wxopticon archives. Reconstructed history, missing records and cycles whose archive windows were still open are excluded from the plotted comparisons. An absent record alone cannot establish a failed forecast.
 - All dates and clock times are UTC. File pairs are ready at the later recorded availability time of their data and index. An hour is ready when all required pairs or virtual markers for that hour are present. Ready through an hour means continuous coverage, with every required hour up to and including it ready.
-- Virtual HRRR uses native, pressure and surface markers. Subhourly files count only in the HRRR portion of the AWS proxy comparison in “What July’s shortcut missed.” The AWS plots and replay use recorded availability. The December case compares receipt times (when wxopticon recorded a pair) with NOAA’s posting times. Subscriber delivery, decoding and individual pressure-level timing are outside these measurements.
+- Virtual HRRR uses native, pressure and surface markers. Subhourly files count only for the AWS HRRR comparison with July’s readiness signal, shown in “What July’s shortcut missed.” The AWS plots and replay use recorded availability. The December case compares receipt times (when wxopticon recorded a pair) with NOAA’s posting times. Subscriber delivery, decoding and individual pressure-level timing are outside these measurements.
 
 </details>
