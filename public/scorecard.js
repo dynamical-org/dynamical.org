@@ -155,9 +155,7 @@ export function encodedWindowValues(windowDays) {
   ];
 }
 
-// Loading, empty, and error states all render as a message sized to the chart's
-// own footprint (styled by `.scorecard-chart > p` in main.css) so a chart that
-// never arrives leaves a labelled gap instead of a single line of text.
+// Keep the observation chart's footprint during loading, empty and error states.
 function showStatus(container, height, message) {
   container.style.setProperty("--chart-height", `${height}px`);
   const p = document.createElement("p");
@@ -374,13 +372,16 @@ async function scoreRows(variables, { stationIds, windowDays }) {
   `);
 }
 
-export function formatScore(value, unit) {
-  const magnitude = Math.abs(value);
-  if (magnitude >= 1000 || (magnitude > 0 && magnitude < 0.001)) {
-    return value.toExponential(2).replace("e+", "e");
+export function formatScore(value, decimals, showSmall = false) {
+  const fixed = value.toFixed(decimals);
+  const displayed = Number(fixed) || 0;
+  if (displayed === 0 && value !== 0 && showSmall) {
+    const step = 10 ** -decimals;
+    const sign = value < 0 ? "−" : "+";
+    // All readings in this printed band tie, behind a true zero.
+    return { text: `${sign}<${step.toFixed(decimals)}`, displayed: Math.sign(value) * step / 2 };
   }
-  if (unit === "mm/s" || (magnitude > 0 && magnitude < 0.1)) return value.toPrecision(3);
-  return value.toFixed(2);
+  return { text: (displayed === 0 ? (0).toFixed(decimals) : fixed).replace("-", "−"), displayed };
 }
 
 // Compare the printed values so the highlighted cells agree with what readers
@@ -462,7 +463,10 @@ function prepareTimetables(variable, rows, region) {
   const days = Math.max(10, ...rows.filter(({ model }) => eligible.has(model)).map(({ lead }) => lead + 1));
   return COMPARISONS[variable].map(([metric, series]) => {
     const config = METRICS[metric];
-    const unit = config.unitless ? "" : variable === TEMPERATURE ? "°C" : "mm/s";
+    const rate = variable === PRECIPITATION && !config.unitless;
+    const signed = metric === "Bias";
+    const decimals = variable === TEMPERATURE || metric === "FrequencyBias" ? 2 : signed ? 4 : 3;
+    const unit = config.unitless ? "Unitless" : rate ? "mm/h" : "°C";
     const key = parquetMetric(metric, series);
     const scores = rows.filter((row) => row.metric === key && eligible.has(row.model) &&
       supportsMetric(modelInfo(row.model), metric));
@@ -471,17 +475,19 @@ function prepareTimetables(variable, rows, region) {
     const values = [];
     for (const row of scores) {
       if (!Number.isFinite(row.value)) continue;
-      const text = formatScore(row.value, unit);
-      const distance = scoreDistance(Number(text), config);
-      values.push(row.value);
+      // Convert the aggregated rate at presentation time.
+      const value = rate ? row.value * 3600 : row.value;
+      const { text, displayed } = formatScore(value, decimals, signed);
+      const distance = scoreDistance(displayed, config);
+      values.push(value);
       best[row.lead] = Math.min(best[row.lead], distance);
       if (!byModel.has(row.model)) byModel.set(row.model, new Map());
-      byModel.get(row.model).set(row.lead, { ...row, text, distance });
+      byModel.get(row.model).set(row.lead, { ...row, value, text, distance });
     }
     const title = `${VAR_LABELS[variable]} ${config.label ?? metric}${series === "calibrated" ? " (model-calibrated)" : ""}`;
     const available = models.filter((model) => supportsMetric(model, metric) &&
       (model.type || byModel.has(model.name)));
-    return { metric, series, title, unit, config, values, days, models: available, byModel, best };
+    return { metric, title, unit, decimals, signed, config, values, days, models: available, byModel, best };
   });
 }
 
@@ -500,18 +506,20 @@ function header(text, scope) {
 function scoreCell(score, best, model, day, position) {
   const cell = element("td");
   if (!score) {
-    const pastHorizon = day * 24 > model.hours;
+    const pastHorizon = (day + 1) * 24 > model.hours;
     const glyph = element("span", pastHorizon ? "—" : "·");
     glyph.setAttribute("aria-hidden", "true");
     cell.append(glyph, visuallyHidden(pastHorizon ? "Beyond full-day forecast horizon" : "Score unavailable"));
     return cell;
   }
   const leading = score.distance === best;
-  cell.append(element(leading ? "strong" : "span", score.text.replaceAll("-", "−")));
+  cell.append(element(leading ? "strong" : "span", score.text));
   if (leading) cell.append(visuallyHidden("(best at this lead)"));
-  const track = element("i");
+  const track = element("span");
+  track.className = "score-track";
   track.setAttribute("aria-hidden", "true");
   track.style.setProperty("--score-position", position(score.value));
+  track.append(element("span"), element("span"));
   cell.append(track);
   return cell;
 }
@@ -524,10 +532,10 @@ function countCell(scores) {
 }
 
 function timetable(panel, values, aggregate, windowDays) {
-  const { title, unit, config, days, models, byModel, best } = panel;
+  const { title, unit, decimals, signed, config, days, models, byModel, best } = panel;
   const [min, max] = scoreDomain(values, config);
   const position = (value) => `${100 * ((value - min) / (max - min))}%`;
-  const number = (value) => String(Number(value.toPrecision(3))).replaceAll("-", "−");
+  const number = (value) => formatScore(value, decimals, signed || config.direction === "lower").text;
   const id = title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
   const caption = element("caption", title);
   caption.id = `${id}-caption`;
@@ -536,7 +544,7 @@ function timetable(panel, values, aggregate, windowDays) {
   table.append(caption);
   const columns = table.createTHead().insertRow();
   columns.append(header("Model", "col"));
-  for (let day = 1; day <= days; day++) columns.append(header(`Day ${day}`, "col"));
+  for (let day = 0; day < days; day++) columns.append(header(`Day ${day}`, "col"));
   if (aggregate) columns.append(header("Stations", "col"));
   const body = table.createTBody();
   for (const model of models) {
@@ -545,8 +553,8 @@ function timetable(panel, values, aggregate, windowDays) {
     if (model.name === REFERENCE_MODEL) name.append(element("small", "reference"));
     row.append(name);
     const scores = byModel.get(model.name);
-    for (let day = 1; day <= days; day++) {
-      row.append(scoreCell(scores?.get(day - 1), best[day - 1], model, day, position));
+    for (let day = 0; day < days; day++) {
+      row.append(scoreCell(scores?.get(day), best[day], model, day, position));
     }
     if (aggregate) row.append(countCell(scores));
   }
@@ -561,7 +569,7 @@ function timetable(panel, values, aggregate, windowDays) {
 
   const direction = { lower: "Lower is better", higher: "Higher is better", target: `Closer to ${config.perfect} is better` };
   const scale = element("p", panel.values.length
-    ? `${unit || "Unitless"} · ${direction[config.direction]} · Dot scale ${number(min)} to ${number(max)}, perfect at ${config.perfect}`
+    ? `${unit} · ${direction[config.direction]} · Dot scale ${number(min)} to ${number(max)}, perfect at ${config.perfect}`
     : `No ${title} scores for the last ${windowDays} days.`);
   scale.id = `${id}-scale`;
   const wrapper = element("div");

@@ -23,12 +23,13 @@ test("whole-state HRDPS coverage and individual stations use different boundarie
   assert.equal(modelCoversRegion("NOAA GFS", { scope: "state", stateAbbr: "AK" }), true);
 });
 
-test("tiny signed rates and temperatures keep their sign without becoming zero", () => {
-  for (const [value, unit] of [[-0.00000000062, "mm/s"], [0.0000314, "mm/s"], [-0.004, "°C"]]) {
-    assert.equal(Math.sign(Number(formatScore(value, unit))), Math.sign(value));
-  }
-  assert.equal(Number(formatScore(0, "mm/s")), 0);
-  assert.equal(Number(formatScore(567, "")), 567);
+test("subprecision biases tie each other behind zero and ahead of a full displayed step", () => {
+  const bias = { direction: "target", perfect: 0 };
+  const distance = (value) => scoreDistance(formatScore(value, 4, true).displayed, bias);
+  assert.equal(distance(-0.000000002), distance(0.000049));
+  assert.ok(distance(0) < distance(-0.000000002));
+  assert.ok(distance(0.000049) < distance(0.0001));
+  assert.equal(formatScore(-0, 4, true).text, "0.0000");
 });
 
 test("opposite sides of a displayed target tie even with floating point subtraction", () => {

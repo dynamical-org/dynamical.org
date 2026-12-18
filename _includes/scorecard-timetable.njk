@@ -2,12 +2,23 @@
   .scorecard.content {
     max-width: 190rem;
   }
+  .scorecard .content {
+    margin-inline: 0;
+  }
   .scorecard nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem 1.6rem;
     max-width: none;
     margin: 1rem 0;
+  }
+  .scorecard nav ul {
+    column-gap: 1.6rem;
+  }
+  .scorecard nav li + li {
+    margin-top: 0;
+  }
+  .scorecard nav li:first-child {
+    flex-basis: auto;
+    margin-right: 0;
+    font-weight: inherit;
   }
   .scorecard fieldset {
     display: flex;
@@ -105,11 +116,10 @@
   .scorecard-table th[scope="col"]:last-child {
     width: var(--count-width, auto);
   }
-  .scorecard-table td:has(i) {
-    padding-bottom: 0.25rem;
+  .scorecard-table td:has(.score-track) {
     vertical-align: top;
   }
-  .scorecard-table i {
+  .scorecard-table .score-track {
     display: block;
     position: relative;
     margin: 0.45rem auto 0;
@@ -118,27 +128,24 @@
     color: var(--muted-text);
     background: linear-gradient(var(--rule), var(--rule)) center / 100% 1px no-repeat;
   }
-  .scorecard-table i::before,
-  .scorecard-table i::after {
+  .score-track > span {
     position: absolute;
     top: 50%;
     transform: translate(-50%, -50%);
-    content: "";
+    background: currentColor;
   }
-  .scorecard-table i::before {
+  .score-track > :first-child {
     left: var(--perfect-position);
     height: 0.5rem;
     width: 1px;
-    background: currentColor;
   }
-  .scorecard-table i::after {
+  .score-track > :last-child {
     left: var(--score-position);
     width: 0.39rem;
     height: 0.39rem;
     border-radius: 50%;
-    background: currentColor;
   }
-  .scorecard-table strong ~ i {
+  .scorecard-table strong ~ .score-track {
     color: var(--text-color);
   }
   .scorecard-table p {
@@ -202,27 +209,34 @@
     {% endif %}
   </fieldset>
   <nav aria-label="On this scorecard">
-    <a href="#temperature-rmse">Temperature</a>
-    <a href="#precipitation-ets">Precipitation</a>
-    <a href="#temperature">More scores</a>
-    <a href="#model-key">Models</a>
-    {% if station %}
-      <a href="#station-observations">Observations</a>
-      <a href="#station-details">Station details</a>
-    {% else %}
-      <a href="#scorecard-stations">Stations</a>
-    {% endif %}
+    <ul>
+      <li><a href="#temperature-rmse">Temperature</a></li>
+      <li><a href="#precipitation-ets">Precipitation</a></li>
+      <li><a href="#temperature">More temperature scores</a></li>
+      <li><a href="#precipitation">More precipitation scores</a></li>
+      <li><a href="#model-key">Models</a></li>
+      {% if station %}
+        <li><a href="#station-observations">Observations</a></li>
+        <li><a href="#station-details">Station details</a></li>
+      {% else %}
+        <li><a href="#scorecard-stations">Stations</a></li>
+      {% endif %}
+    </ul>
   </nav>
   <p class="small-note">
-    Day 1 covers the first 24 hours after forecast initialization. Each column adds 24 hours.
-    Bold marks the best scores for each day. <span data-scroll-hint>Scroll tables for later days.</span>
+    Day 0 covers the first 24 hours after forecast initialization. Each column adds 24 hours.
+    Bold marks each day’s best scores, including ties at the displayed precision.
+    <span data-scroll-hint>Scroll tables for later days.</span>
   </p>
+  <h2 class="visually-hidden">Primary scores</h2>
   <div class="scorecard-tables">
     <div id="temperature-rmse"><p role="status">Loading…</p></div>
     <div id="precipitation-ets"><p role="status">Loading…</p></div>
   </div>
   <p class="small-note">
-    Dots use the linear scale below each table. A short tick marks the perfect score.
+    IFS ENS is the common model for comparison. Scores use the units shown below each table.
+    Dots use that linear scale, and a short tick marks the perfect score.
+    A sign before &lt; marks a nonzero value smaller than the displayed step.
     <span aria-hidden="true">·</span> Score unavailable &nbsp; <span aria-hidden="true">—</span> Beyond full-day forecast horizon
   </p>
   {% if not station %}
@@ -237,7 +251,7 @@
   </p>
   <section aria-labelledby="temperature">
     <h2 id="temperature">More temperature scores</h2>
-    <p class="small-note">Raw scores appear first. Model calibration subtracts each model’s recent mean error at each station. Recent scores can share observations with the calibration period.
+    <p class="small-note">Raw RMSE appears above, with model-calibrated RMSE below. Model calibration subtracts each model’s recent mean error at each station. Recent scores can share observations with the calibration period.
       <a href="/scorecard/metrics/">How calibration works</a>.
     </p>
     <div id="temperature-tables" class="scorecard-tables"></div>
@@ -246,6 +260,7 @@
     <h2 id="precipitation">More precipitation scores</h2>
     <p class="small-note">
       ETS measures forecasts of a 6-hour mean precipitation rate of 0.1 mm/h or higher.
+      Precipitation MAE, Bias and CRPS are shown in mm/h.
       CRPS uses only ensembles with individual members. Other metrics use the ensemble mean or the point forecast.
     </p>
     <div id="precipitation-tables" class="scorecard-tables"></div>
