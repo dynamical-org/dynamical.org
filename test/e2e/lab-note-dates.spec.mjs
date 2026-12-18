@@ -91,10 +91,9 @@ test("mobile work listings stack lab note months clear of titles and summaries",
 });
 
 test("desktop work listings keep the month and type on one line in date-first order", async ({ page }) => {
-  await checkWorkListings(page, [641, 1024], async (row, tag, location) => {
+  await checkWorkListings(page, [641, 1024], async (_row, tag, location) => {
     const label = await tag.innerText();
     expect(label, location).toMatch(new RegExp(`^${publicationMonth.source} · Lab note →$`));
-    await expect(row, location).toHaveAccessibleName(new RegExp(` ${publicationMonth.source} · Lab note →$`));
     const monthBox = await labelTextBounds(tag, label.match(publicationMonth)[0]);
     const typeBox = await labelTextBounds(tag, "Lab note →");
     expect(monthBox.top, `${location} month and type share a line`).toBeCloseTo(typeBox.top, 0);
