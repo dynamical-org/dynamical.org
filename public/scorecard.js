@@ -393,8 +393,12 @@ function scoreDistance(value, { perfect, direction }) {
 
 function roundExtent(max) {
   if (max === 0) return 0;
-  const step = 10 ** Math.floor(Math.log10(max));
-  const rounded = Math.ceil(max / step) * step;
+  const step = 10 ** (Math.floor(Math.log10(max)) - 1);
+  const scaled = max / step;
+  const nearest = Math.round(scaled);
+  // Keep a value on its decimal step when scaling or subtraction adds floating-point noise.
+  const steps = Math.abs(scaled - nearest) <= Number.EPSILON * scaled ? nearest : Math.ceil(scaled);
+  const rounded = steps * step;
   return Number.isFinite(rounded) ? Math.max(rounded, max) : max;
 }
 
@@ -598,10 +602,12 @@ function gapCell(score, panel, model, day, aggregate) {
     offset.append(line);
   }
   cell.append(offset);
+  const scoreText = unit === "Unitless" ? score.text : `${score.text} ${unit}`;
+  const combineDistance = config.direction === "lower" && config.perfect === 0 && score.value > 0;
   const details = [
-    unit === "Unitless" ? score.text : `${score.text} ${unit}`,
+    combineDistance ? `${scoreText} from perfect` : scoreText,
     comparison,
-    perfectDistance === 0 ? "Perfect score" : `${formatPerfectDistance(perfectDistance, panel)} from perfect`,
+    !combineDistance && (perfectDistance === 0 ? "Perfect score" : `${formatPerfectDistance(perfectDistance, panel)} from perfect`),
     leading && "Best at this lead",
     aggregate && `${score.stations} ${score.stations === 1 ? "station" : "stations"}`,
   ];

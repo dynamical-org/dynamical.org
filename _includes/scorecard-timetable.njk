@@ -61,6 +61,8 @@
     --sites-width: 6.7rem;
     --row-height: 2.6rem;
     --mark-height: 0.7rem;
+    --cell-padding-block: 0.25rem;
+    --score-padding-bottom: 1rem;
     font-size: 1.2rem;
   }
   .scorecard-tables .scorecard-table {
@@ -91,7 +93,7 @@
   .scorecard-table :is(th, td) {
     position: relative;
     height: var(--row-height);
-    padding: 0.25rem 0.2rem;
+    padding: var(--cell-padding-block) 0.2rem;
     border-bottom: 1px solid var(--rule);
     text-align: center;
   }
@@ -139,7 +141,11 @@
     padding-inline: 0.1rem;
   }
   .scorecard-table td:has(.score-offset) {
-    padding-bottom: 1rem;
+    padding-bottom: var(--score-padding-bottom);
+  }
+  .scorecard-table :where(tr:has(.score-offset) > td[data-day]:not(:has(.score-offset))) > :first-child {
+    position: relative;
+    top: calc((var(--cell-padding-block) - var(--score-padding-bottom)) / 2);
   }
   .scorecard-table td[data-day]:not([data-best]) {
     color: var(--muted-text);
