@@ -403,14 +403,28 @@ function formatPerfectDistance(distance, { gapUnit, config }) {
   return `${amount} ${unit}`;
 }
 
-function scoreGap(score, reference, { direction, perfect }) {
-  const gap = reference.rank - score.rank;
-  // Opposite Frequency Bias values such as 0.9 and 1.1 can differ by one
-  // rounding step after subtracting 1. Require a reflection across the target.
-  if (direction === "target" && perfect === 1 && Math.abs(gap) <= Number.EPSILON / 2 &&
-      Math.min(score.value, reference.value) < 1 && Math.max(score.value, reference.value) > 1 &&
-      (score.value === 2 - reference.value || reference.value === 2 - score.value)) return 0;
-  return gap;
+const dayRank = (score) => score.tiedRank ?? score.rank;
+
+function groupFrequencyBiasTies(scores) {
+  const byDistance = new Map();
+  for (const score of scores) {
+    if (!byDistance.has(score.rank)) byDistance.set(score.rank, []);
+    byDistance.get(score.rank).push(score);
+  }
+  let group = [];
+  for (const [distance, bucket] of [...byDistance].sort(([a], [b]) => a - b)) {
+    // Keep equal distances together. A new distance can join only if every
+    // pair reflects across 1, so a third score cannot chain two distinct
+    // same-side distances into a tie.
+    if (group.length && distance - group[0].rank <= Number.EPSILON / 2 &&
+        bucket.every((a) => group.every((b) =>
+          Math.min(a.value, b.value) < 1 && Math.max(a.value, b.value) > 1 && a.value + b.value === 2))) {
+      for (const score of bucket) score.tiedRank = group[0].rank;
+      group.push(...bucket);
+    } else {
+      group = bucket;
+    }
+  }
 }
 
 function drawComparison(cell, fraction, knee, clipped, direction, perfect) {
@@ -468,7 +482,7 @@ function placeModels(models, byModel, { direction }) {
   ];
   const byDay = (day) => rows
     .filter(({ model, scores }) => !pastHorizon(model, day) && scores?.has(day))
-    .sort((a, b) => a.scores.get(day).rank - b.scores.get(day).rank);
+    .sort((a, b) => dayRank(a.scores.get(day)) - dayRank(b.scores.get(day)));
   return { defaultRows, byRange, byDay };
 }
 
@@ -542,7 +556,7 @@ function prepareTimetables(variable, rows, region) {
     const scores = rows.filter((row) => row.metric === key && eligible.has(row.model) &&
       supportsMetric(modelInfo(row.model), metric));
     const byModel = new Map();
-    const best = Array(LEAD_DAYS).fill(null);
+    const scoredDays = Array.from({ length: LEAD_DAYS }, () => []);
     for (const row of scores) {
       if (row.lead < 0 || !Number.isInteger(row.lead) || row.lead >= LEAD_DAYS || !Number.isFinite(row.value)) continue;
       // Convert the aggregated rate at presentation time.
@@ -550,12 +564,14 @@ function prepareTimetables(variable, rows, region) {
       const rank = scoreDistance(row.value, config);
       const perfectDistance = Math.abs(value - config.perfect);
       const score = { value, text: format(value), rank, perfectDistance, stations: row.stations };
-      if (!pastHorizon(modelInfo(row.model), row.lead) && (!best[row.lead] || rank < best[row.lead].rank)) {
-        best[row.lead] = score;
-      }
+      if (!pastHorizon(modelInfo(row.model), row.lead)) scoredDays[row.lead].push(score);
       if (!byModel.has(row.model)) byModel.set(row.model, new Map());
       byModel.get(row.model).set(row.lead, score);
     }
+    const best = scoredDays.map((scores) => {
+      if (metric === "FrequencyBias") groupFrequencyBiasTies(scores);
+      return scores.reduce((best, score) => !best || dayRank(score) < dayRank(best) ? score : best, null);
+    });
     const title = `${VAR_LABELS[variable]} ${config.label ?? metric}${series === "calibrated" ? " (model-calibrated)" : ""}`;
     const available = models.filter((model) => supportsMetric(model, metric) &&
       (model.type || byModel.has(model.name)));
@@ -597,10 +613,8 @@ function gapCell(score, panel, model, day, aggregate) {
     return cell;
   }
   const baseline = panel.reference?.get(day);
-  const relativeGap = baseline ? scoreGap(score, baseline, config) : 0;
-  // A Frequency Bias reflection can match the day's smallest computed distance
-  // even if the reference shares that distance through subtraction rounding.
-  const leading = !pastHorizon(model, day) && scoreGap(score, best[day], config) === 0 && relativeGap >= 0;
+  const relativeGap = baseline && dayRank(score) !== dayRank(baseline) ? baseline.rank - score.rank : 0;
+  const leading = !pastHorizon(model, day) && dayRank(score) === dayRank(best[day]);
   if (leading) cell.dataset.best = "";
   let comparison;
   if (isReference) {

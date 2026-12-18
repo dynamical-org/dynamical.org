@@ -182,6 +182,7 @@
     color: var(--text-color);
   }
   .scorecard-table th[data-day] button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--link-color) 24%, var(--bg-color));
     font-weight: 650;
     text-decoration: underline 0.2rem;
     text-underline-offset: 0.2em;
@@ -194,10 +195,6 @@
   }
   .scorecard-table [data-reference] [data-day] > :first-child {
     white-space: nowrap;
-  }
-  .scorecard-table [data-reference] strong {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
   }
   .scorecard-table td[data-day] {
     padding-inline: 0.1rem;
@@ -397,8 +394,8 @@
     color: var(--muted-text);
   }
   @media (max-width: 680px) {
-    .scorecard-table {
-      --place-width: 2.3rem;
+    .scorecard .scorecard-table {
+      --place-width: 2.2rem;
       --model-width: 7.2rem;
       --sites-width: 4.1rem;
       font-size: 1.05rem;
@@ -455,8 +452,9 @@
     </ul>
   </nav>
   <p class="small-note">
-    Tables start ordered by Days 0–1 because every model covers them. Select a day heading to order every table by that day.
-    The underlined day or bold place column shows the active order. Places include every day in the range, including hidden days.
+    Day 0 is the first 24 hours after initialization. Tables start in Days 0–1 order because every model covers them.
+    Select a day heading to order all tables by that day. Shading and an underline mark the active day.
+    A bold place column marks a range order. Places include all days in the range, even hidden days.
   </p>
   <p class="small-note">
     The shaded row shows the IFS ENS scores. Right is better and left is worse than IFS ENS.
