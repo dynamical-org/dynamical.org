@@ -66,6 +66,8 @@ At NOAA’s first post, HRRR had zero recorded file-pair receipts against 133–
 <a href="/assets/notes/forecast-readiness-part-two/timeline.png">Open full-size December 1 timeline</a>. December 1, 2026, 12 UTC runs on AWS, compared with the preceding 28 daily 12 UTC cycles. NOAA first posted at 13:39:47 UTC. At the 16:01:58 UTC update, GFS still had zero receipts against 152–232 on prior days. The first HRRR and GFS pairs were available at 14:28 and 16:59 UTC, 98 and 86 minutes after their respective medians. These milestones use recorded file availability. The counts at the advisory times use receipt times. The AWS timings cannot attribute individual delays to a cause.
 {% endfigure %}
 
+*Prose to come. A question for a possible part 3. If a more accurate forecast arrives hours later, how much of its advantage is left when you have to make a decision?*
+
 <details>
 <summary>Timetable comparisons</summary>
 
