@@ -372,12 +372,12 @@ async function scoreRows(variables, { stationIds, windowDays }) {
   `);
 }
 
-export function formatScore(value, decimals, showSmall = false) {
+export function formatScore(value, decimals, signed = false, { direction } = {}) {
   const fixed = value.toFixed(decimals);
   const displayed = Number(fixed) || 0;
-  if (displayed === 0 && value !== 0 && showSmall) {
+  if (displayed === 0 && (signed ? value !== 0 : direction === "lower" && value > 0)) {
     const step = 10 ** -decimals;
-    const sign = value < 0 ? "−" : "+";
+    const sign = value < 0 ? "−" : signed ? "+" : "";
     // All readings in this printed band tie, behind a true zero.
     return { text: `${sign}<${step.toFixed(decimals)}`, displayed: Math.sign(value) * step / 2 };
   }
@@ -466,6 +466,7 @@ function prepareTimetables(variable, rows, region) {
     const rate = variable === PRECIPITATION && !config.unitless;
     const signed = metric === "Bias";
     const decimals = variable === TEMPERATURE || metric === "FrequencyBias" ? 2 : signed ? 4 : 3;
+    const format = (value) => formatScore(value, decimals, signed, config);
     const unit = config.unitless ? "Unitless" : rate ? "mm/h" : "°C";
     const key = parquetMetric(metric, series);
     const scores = rows.filter((row) => row.metric === key && eligible.has(row.model) &&
@@ -477,7 +478,7 @@ function prepareTimetables(variable, rows, region) {
       if (!Number.isFinite(row.value)) continue;
       // Convert the aggregated rate at presentation time.
       const value = rate ? row.value * 3600 : row.value;
-      const { text, displayed } = formatScore(value, decimals, signed);
+      const { text, displayed } = format(value);
       const distance = scoreDistance(displayed, config);
       values.push(value);
       best[row.lead] = Math.min(best[row.lead], distance);
@@ -487,7 +488,7 @@ function prepareTimetables(variable, rows, region) {
     const title = `${VAR_LABELS[variable]} ${config.label ?? metric}${series === "calibrated" ? " (model-calibrated)" : ""}`;
     const available = models.filter((model) => supportsMetric(model, metric) &&
       (model.type || byModel.has(model.name)));
-    return { metric, title, unit, decimals, signed, config, values, days, models: available, byModel, best };
+    return { metric, title, unit, format, signed, config, values, days, models: available, byModel, best };
   });
 }
 
@@ -532,10 +533,10 @@ function countCell(scores) {
 }
 
 function timetable(panel, values, aggregate, windowDays) {
-  const { title, unit, decimals, signed, config, days, models, byModel, best } = panel;
+  const { title, unit, format, signed, config, days, models, byModel, best } = panel;
   const [min, max] = scoreDomain(values, config);
   const position = (value) => `${100 * ((value - min) / (max - min))}%`;
-  const number = (value) => formatScore(value, decimals, signed || config.direction === "lower").text;
+  const number = (value) => format(value).text;
   const id = title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
   const caption = element("caption", title);
   caption.id = `${id}-caption`;
@@ -571,6 +572,9 @@ function timetable(panel, values, aggregate, windowDays) {
   const scale = element("p", panel.values.length
     ? `${unit} · ${direction[config.direction]} · Dot scale ${number(min)} to ${number(max)}, perfect at ${config.perfect}`
     : `No ${title} scores for the last ${windowDays} days.`);
+  if (signed && panel.values.length) {
+    scale.append(". A sign before the less-than bound marks a nonzero bias smaller in magnitude than the displayed step.");
+  }
   scale.id = `${id}-scale`;
   const wrapper = element("div");
   wrapper.className = "scorecard-table";

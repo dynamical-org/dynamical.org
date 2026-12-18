@@ -18,7 +18,8 @@ function comparison(page, variable, metric, series = "raw") {
 }
 
 function firstScore(table) {
-  return table.locator("tbody td").filter({ hasText: /^[+−-]?<?\d/ }).first();
+  return table.locator("tbody td:has(> .score-track) > :first-child")
+    .filter({ hasText: /^[+−-]?<?\d+(?:\.\d+)?$/ }).first();
 }
 
 async function expectScores(table) {
@@ -194,8 +195,11 @@ test("Washington averages the finite station rows and counts contributing statio
       expect(bin.length, `${metric}, day ${day} independent station data`).toBeGreaterThan(0);
       const numbers = bin.map(({ value }) => value);
       const average = numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
-      const rounded = (average * (rate ? 3600 : 1)).toFixed(decimals);
-      const displayed = Number(rounded) === 0 ? (0).toFixed(decimals) : rounded.replace("-", "−");
+      const score = average * (rate ? 3600 : 1);
+      const rounded = score.toFixed(decimals);
+      const displayed = Number(rounded) !== 0 ? rounded.replace("-", "−")
+        : metric !== "ETS" && score > 0 ? "<" + (10 ** -decimals).toFixed(decimals)
+        : (0).toFixed(decimals);
       expect((await cell.textContent()).split("(")[0], `${metric}, day ${day}`).toBe(displayed);
       counts.push(new Set(bin.map(({ station_id }) => station_id)).size);
     }
@@ -312,6 +316,13 @@ async function useFixture(page) {
     ["YKM", PRECIP, "ETS", "NOAA GFS", 9, 180, -0.000445],
     ["YKM", PRECIP, "FSS", "NOAA HRRR", 0, 180, -2.220446e-16],
     ["YKM", PRECIP, "MAE", "NOAA GFS", 0, 180, 0.0000314],
+    ["YKM", PRECIP, "MAE", "NOAA GFS", 1, 180, 0.00000001],
+    ["YKM", PRECIP, "MAE", "NOAA GEFS", 1, 180, 0.0000001],
+    ["YKM", PRECIP, "MAE", "ECMWF IFS ENS", 1, 180, 0.0000003],
+    ["YKM", PRECIP, "MAE", "NOAA GFS", 9, 30, 0.00000001],
+    ["YKM", PRECIP, "MAE", "NOAA GEFS", 9, 30, 0.0000001],
+    ["YKM", PRECIP, "MAE", "ECMWF IFS ENS", 9, 30, 0],
+    ["YKM", TEMP, "Bias", "NOAA GFS", 0, 180, -0.004],
     ["YKM", PRECIP, "Bias", "NOAA GFS", 0, 180, -0.0000000001],
     ["YKM", PRECIP, "Bias", "NOAA GEFS", 0, 180, 0.0000000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 0, 180, 0],
@@ -407,6 +418,26 @@ test("finite station rows, displayed ties and genuine zeros remain readable in t
   await expect(ets.getByRole("rowheader", { name: "WN3 stn", exact: true })).toHaveCount(0);
 });
 
+test("tiny positive errors share the scale bound and rank between zero and a full step", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, YAKIMA);
+  const mae = comparison(page, "Precipitation", "MAE");
+  const reference = /IFS ENS.*reference/i;
+  const lookback = page.getByRole("combobox", { name: "Precipitation lookback" });
+  await lookback.selectOption("30");
+  await expect(mae).toHaveAccessibleDescription(/Dot scale 0\.000 to <0\.001, perfect at 0/);
+  await expect(firstScore(mae)).toHaveText("<0.001");
+  for (const model of ["GFS", "GEFS"]) {
+    await expect(dayCell(mae, model, 9)).toHaveAccessibleName("<0.001");
+  }
+  await expect(dayCell(mae, reference, 9)).toHaveAccessibleName(/^0\.000.*best/);
+  await lookback.selectOption("180");
+  for (const model of ["GFS", "GEFS"]) {
+    await expect(dayCell(mae, model, 1)).toHaveAccessibleName(/^<0\.001.*best/);
+  }
+  await expect(dayCell(mae, reference, 1)).toHaveAccessibleName("0.001");
+});
+
 test("fixed precipitation decimals preserve small signed rates, true zeros and displayed target ties", async ({ page }) => {
   await useFixture(page);
   await page.setViewportSize({ width: 360, height: 800 });
@@ -438,7 +469,9 @@ test("fixed precipitation decimals preserve small signed rates, true zeros and d
   const bias = comparison(page, "Precipitation", "Bias");
   const smallScore = dayCell(bias, "GFS", 0);
   const positiveSmall = dayCell(bias, "GEFS", 0);
-  await expect(bias).toHaveAccessibleDescription(/^mm\/h.*Closer to 0 is better.*−0\.0108 to 0\.0108/);
+  await expect(bias).toHaveAccessibleDescription(/^mm\/h.*Closer to 0 is better.*−0\.0108 to 0\.0108.*sign.*less-than/i);
+  await expect(comparison(page, "Temperature", "Bias"))
+    .toHaveAccessibleDescription(/^°C.*Closer to 0 is better.*sign.*less-than/i);
   await expect(smallScore).toHaveAccessibleName("−<0.0001");
   await expect(positiveSmall).toHaveAccessibleName("+<0.0001");
   await expect(dayCell(bias, reference, 0)).toHaveAccessibleName(/^0\.0000.*best/);
