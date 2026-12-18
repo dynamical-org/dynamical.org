@@ -268,9 +268,10 @@ test("Washington station means, coverage and first-48-hour ranks agree with inde
       await expect(cell).toHaveAccessibleName(new RegExp(`\\b${count} stations?$`));
       counts.push(count);
     }
-    const min = Math.min(...counts);
-    const max = Math.max(...counts);
-    await expect(modelRow(table, ref).getByRole("cell").last()).toHaveText(min === max ? String(min) : `${min}–${max}`);
+    const sites = modelRow(table, ref).getByRole("cell").last();
+    await expect.soft(sites, `${metric} fewest contributing stations`).toHaveText(String(Math.min(...counts)), { timeout: 2_000 });
+    await expect.soft(sites, `${metric} contributing stations by lead day`)
+      .toHaveAttribute("title", counts.map((count, day) => `Day ${day}: ${count}`).join(", "), { timeout: 2_000 });
   }
 
   const stateStations = [...stations].map((station) => `'${station.replaceAll("'", "''")}'`).join(",");
@@ -395,6 +396,8 @@ async function useFixture(page) {
     ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 5, 180, 1],
     ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 9, 180, 1],
     ["YKM", TEMP, "RMSE", "NOAA GEFS", 0, 180, 4.02],
+    ["AAA", TEMP, "RMSE", "NOAA GEFS", 0, 180, 4.02],
+    ["YKM", TEMP, "RMSE", "NOAA GEFS", 3, 180, 0.2],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 1, 180, 0],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 2, 180, 0],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 3, 180, 0.1],
@@ -403,8 +406,10 @@ async function useFixture(page) {
     ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 7, 180, 2],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 7, 180, 1.99],
     ["YKM", TEMP, "RMSE", "NOAA GEFS", 7, 180, 1.1],
+    ["AAA", TEMP, "RMSE", "NOAA GEFS", 7, 180, 1.1],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 9, 180, 0],
     ["YKM", TEMP, "RMSE", "NOAA GEFS", 9, 180, 1.3],
+    ["AAA", TEMP, "RMSE", "NOAA GEFS", 9, 180, 1.3],
     ["YKM", TEMP, "RMSE", "NOAA GEFS", 1, 180, null],
     ["YKM", TEMP, "RMSE", "NOAA HRRR", 0, 180, 0.8],
     ["YKM", TEMP, "RMSE", "NOAA HRRR", 1, 180, 0.8],
@@ -526,13 +531,32 @@ async function useFixture(page) {
   }));
 }
 
-test("eligible forecasts keep finite station counts and CRPS excludes models without published members", async ({ page }) => {
+test("phone Sites includes hidden scored days and omits coverage gaps from its detail", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  await expectScores(rmse);
+  await expect(dayCell(rmse, "GEFS", 3)).toBeHidden();
+  await expect(dayCell(rmse, "GEFS", 1)).toHaveAccessibleName("Score unavailable");
+  await expect(dayCell(rmse, "GEFS", 7)).toHaveAccessibleName(/2 stations$/);
+  const sites = (model) => modelRow(rmse, model).getByRole("cell").last();
+  const detail = expect.configure({ soft: true, timeout: 2_000 });
+  await detail(sites("GEFS")).toHaveText("1");
+  await detail(sites("GEFS")).toHaveAttribute("title", "Day 0: 2, Day 3: 1, Day 7: 2, Day 9: 2");
+  await detail(sites("HRRR")).toHaveText("1");
+  await detail(sites("HRRR")).toHaveAttribute("title", "Day 0: 1, Day 1: 1");
+  await detail(sites("AIFS")).toHaveText("—");
+  await detail(sites("AIFS")).not.toHaveAttribute("title", /.+/);
+});
+
+test("eligible forecasts count finite stations and CRPS excludes models without published members", async ({ page }) => {
   await useFixture(page);
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
   const reference = /IFS ENS.*reference/i;
   await expectScores(rmse);
-  await expect(modelRow(rmse, "GFS").getByRole("cell").last()).toHaveText("1–2");
+  await expect(dayCell(rmse, "GFS", 0)).toHaveAccessibleName(/2 stations$/);
   await expect(dayCell(rmse, "Fixture Forecast", 9)).toHaveAccessibleName(/^15\.00 °C.*1400% worse.*1 station/);
   await expect(page.locator("#model-key")).toContainText("Fixture Forecast");
   await expect(rmse.getByRole("rowheader", { name: "HRDPS", exact: true })).toHaveCount(0);

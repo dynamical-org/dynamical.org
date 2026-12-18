@@ -612,11 +612,11 @@ function gapCell(score, panel, model, day, aggregate) {
 }
 
 function countCell(scores) {
-  const counts = Array.from(scores?.values() ?? [], ({ stations }) => stations);
-  if (!counts.length) return element("td", "—");
-  const [min, max] = [Math.min(...counts), Math.max(...counts)];
-  const cell = element("td", String(min));
-  if (min !== max) cell.append("–", element("wbr"), String(max));
+  if (!scores?.size) return element("td", "—");
+  const days = [...scores].sort(([a], [b]) => a - b);
+  const minimum = Math.min(...days.map(([, { stations }]) => stations));
+  const cell = element("td", String(minimum));
+  cell.title = days.map(([day, { stations }]) => `Day ${day}: ${stations}`).join(", ");
   return cell;
 }
 
