@@ -34,6 +34,7 @@ async function checkMobileNote(row, tag, location) {
   const label = await tag.innerText();
   expect(label, location).toMatch(publicationMonth);
   expect(label, location).not.toContain("·");
+  await expect(row, location).toHaveAccessibleName(new RegExp(` ${publicationMonth.source} Lab note →$`));
   const monthBox = await labelTextBounds(tag, label.match(publicationMonth)[0]);
   const typeBox = await labelTextBounds(tag, "Lab note →");
   expect(monthBox.top, `${location} month sits below the type`).toBeGreaterThanOrEqual(typeBox.bottom);
@@ -42,6 +43,8 @@ async function checkMobileNote(row, tag, location) {
   if (await summary.count()) {
     const summaryBox = await summary.boundingBox();
     expect(summaryBox.y, `${location} summary clears the month`).toBeGreaterThanOrEqual(monthBox.bottom);
+    const rowBox = await row.boundingBox();
+    expect(summaryBox.width, `${location} summary spans the row`).toBeCloseTo(rowBox.width, 0);
   }
 }
 
@@ -88,9 +91,10 @@ test("mobile work listings stack lab note months clear of titles and summaries",
 });
 
 test("desktop work listings keep the month and type on one line in date-first order", async ({ page }) => {
-  await checkWorkListings(page, [641, 1024], async (_row, tag, location) => {
+  await checkWorkListings(page, [641, 1024], async (row, tag, location) => {
     const label = await tag.innerText();
     expect(label, location).toMatch(new RegExp(`^${publicationMonth.source} · Lab note →$`));
+    await expect(row, location).toHaveAccessibleName(new RegExp(` ${publicationMonth.source} · Lab note →$`));
     const monthBox = await labelTextBounds(tag, label.match(publicationMonth)[0]);
     const typeBox = await labelTextBounds(tag, "Lab note →");
     expect(monthBox.top, `${location} month and type share a line`).toBeCloseTo(typeBox.top, 0);

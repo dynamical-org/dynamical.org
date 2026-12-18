@@ -12,12 +12,12 @@
 {%-   if dateLabel and not showPublicationMonth %}{% set meta = dateLabel ~ " · " ~ meta %}{% endif %}
 {%- endif %}
 <li>
-  <a class="work-item{% if showPublicationMonth %} with-publication-month{% endif %}" href="{{ item.data.url if isProject else item.url }}">
+  <a class="work-item" href="{{ item.data.url if isProject else item.url }}">
     <div class="work-main">
       <h3>{{ item.data.title }}</h3>
       {%- if isProject %}{{ item.templateContent | safe }}{% elif item.data.summary %}<p>{{ item.data.summary }}</p>{% endif %}
     </div>
-    <span>{% if showPublicationMonth %}<time datetime="{{ dateLabel }}">{{ dateLabel }}</time><span> · </span><span>{{ meta }} →</span>{% else %}{{ meta }} →{% endif %}</span>
+    <span>{% if showPublicationMonth %}<time datetime="{{ dateLabel }}">{{ dateLabel }}</time><span> · </span>{% endif %}{{ meta }} →</span>
   </a>
 </li>
 {% endmacro %}

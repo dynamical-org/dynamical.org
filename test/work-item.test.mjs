@@ -24,7 +24,7 @@ test("lab note labels use the UTC publication month and honor an explicit year",
   const render = (year) => env.renderString(
     '{% from "work-item.njk" import workItem %}{{ workItem(item) }}',
     { item: { date, data: { type: "Lab note", title: "Example", year } } },
-  ).replace(/<[^>]*>/g, "");
+  ).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
   assert.match(render(), /\b2026-08 · Lab note\b/);
   assert.match(render(2024), /\b2024 · Lab note\b/);

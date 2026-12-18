@@ -808,7 +808,7 @@ a.work-item:hover h3 { text-decoration: underline; }
 /* Reserve room on the title line for the absolutely-positioned meta so a long
    title wraps before it; the blurb below spans the full width. */
 .work-main h3 { margin: 0 0 0.4rem; padding-right: 13rem; }
-.work-item.with-publication-month h3 { padding-right: 15rem; }
+.work-item:has(> span > time) h3 { padding-right: 15rem; }
 .work-main p { margin: 0; color: var(--muted-text); }
 .work-item > span {
   position: absolute;
@@ -842,24 +842,23 @@ a.work-item:hover h3 { text-decoration: underline; }
 
   /* The title and label share the first row so the full-width blurb clears
      both, even when the title is only one line. */
-  .work-item.with-publication-month {
+  .work-item:has(> span > time) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.4rem 1rem;
   }
-  .with-publication-month .work-main { display: contents; }
-  .work-item.with-publication-month h3 { margin: 0; padding-right: 0; }
-  .with-publication-month p { grid-column: 1 / -1; }
-  .with-publication-month > span {
+  .work-item:has(> span > time) .work-main { display: contents; }
+  .work-item:has(> span > time) h3 { margin: 0; padding-right: 0; }
+  .work-item:has(> span > time) p { grid-column: 1 / -1; }
+  .work-item > span:has(> time) {
     grid-area: 1 / 2;
     position: static;
-    align-self: start;
     display: flex;
     flex-direction: column;
     text-align: right;
   }
-  .with-publication-month time { order: 1; }
-  .with-publication-month time + span { display: none; }
+  .work-item > span > time { order: 1; }
+  .work-item > span > time + span { display: none; }
 }
 
 /* Supported by (_includes/supported-by.njk, home and about): one credit per
