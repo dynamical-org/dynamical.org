@@ -331,11 +331,12 @@ function element(tag, text) {
 const TEMPERATURE = "temperature_2m";
 const PRECIPITATION = "precipitation_surface";
 const LEAD_DAYS = 10;
-const COMPACT_DAYS = new Set([0, 1, 3, 5, 7, 9]);
+const COMPACT_DAYS = new Set([0, 1, 2, 4, 7, 9]);
+const gapMagnitude = new Intl.NumberFormat("en", { maximumSignificantDigits: 4, useGrouping: false });
 const METRICS = {
   RMSE:          { perfect: 0, direction: "lower", percent: true, cap: 35 },
   MAE:           { perfect: 0, direction: "lower", cap: 0.65, rateCap: 0.04 },
-  Bias:          { perfect: 0, direction: "target", cap: 1, rateCap: 0.03 },
+  Bias:          { perfect: 0, direction: "target", cap: 0.5, stationCap: 2, rateCap: 0.03 },
   CRPS:          { perfect: 0, direction: "lower", cap: 0.5, rateCap: 0.03 },
   ETS:           { perfect: 1, direction: "higher", unitless: true, cap: 0.14 },
   FrequencyBias: { perfect: 1, direction: "target", unitless: true, cap: 4, label: "Frequency Bias" },
@@ -490,7 +491,7 @@ function prepareTimetables(variable, rows, region) {
     const decimals = variable === TEMPERATURE || metric === "FrequencyBias" ? 2 : signed ? 4 : 3;
     const format = (value) => formatScore(value, decimals, signed, config);
     const unit = config.unitless ? "Unitless" : rate ? "mm/h" : "°C";
-    const cap = rate ? config.rateCap : config.cap;
+    const cap = rate ? config.rateCap : (region.scope === "station" ? config.stationCap ?? config.cap : config.cap);
     const gapUnit = config.unitless ? "score points" : unit;
     const key = parquetMetric(metric, series);
     const scores = rows.filter((row) => row.metric === key && eligible.has(row.model) &&
@@ -559,11 +560,11 @@ function gapCell(score, panel, model, day, aggregate) {
     track.className = "score-gap";
     const bar = element("span");
     bar.dataset.direction = gap === 0 ? "equal" : gap > 0 ? "better" : "worse";
-    bar.style.setProperty("--gap", `${Math.min(Math.abs(gap) / cap, 1) * 50}%`);
+    bar.style.setProperty("--gap", Math.min(Math.abs(gap) / cap, 1));
     if (clipped) bar.dataset.clipped = "";
     track.append(bar);
     cell.append(track);
-    const size = Number(Math.abs(gap).toPrecision(4));
+    const size = gapMagnitude.format(Math.abs(gap));
     const amount = config.percent ? `${size}%` : `${size} ${gapUnit}`;
     comparison = gap === 0 ? "Equal to IFS ENS" : `${amount} ${gap > 0 ? "better" : "worse"} than IFS ENS`;
     if (clipped) comparison += ", beyond the scale";

@@ -1,4 +1,7 @@
 <style>
+  #forecast-comparison {
+    container: scorecard / inline-size;
+  }
   .scorecard nav {
     max-width: none;
     margin: 1rem 0;
@@ -26,6 +29,9 @@
     max-width: 100ch;
     margin: 0.65rem 0;
   }
+  .scorecard [data-compact-days] {
+    display: none;
+  }
   .scorecard-primary, .scorecard-tables {
     display: grid;
     align-items: start;
@@ -33,7 +39,7 @@
     margin: 1.8rem 0;
   }
   .scorecard-tables {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 35rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 36rem), 1fr));
     gap: 1.8rem;
   }
   .scorecard-tables:empty {
@@ -136,6 +142,7 @@
     color: var(--muted-text);
   }
   .scorecard-table .score-gap {
+    --tick-space: 1.5px;
     display: block;
     position: relative;
     height: calc(var(--mark-height) + 4px);
@@ -152,16 +159,22 @@
   .score-gap > span {
     position: absolute;
     top: 2px;
-    width: max(1px, var(--gap));
+    width: max(1.5px, calc((50% - var(--tick-space)) * var(--gap)));
     height: var(--mark-height);
     background: currentColor;
   }
-  .score-gap [data-direction="worse"] { right: 50%; }
-  .score-gap [data-direction="better"] { left: 50%; color: var(--better); }
+  .score-gap [data-direction="worse"] { right: calc(50% + var(--tick-space)); }
+  .score-gap [data-direction="better"] { left: calc(50% + var(--tick-space)); color: var(--better); }
   .score-gap [data-direction="equal"] {
+    top: 50%;
     left: 50%;
-    width: 4px;
-    transform: translateX(-50%);
+    box-sizing: border-box;
+    width: 5px;
+    height: 5px;
+    transform: translate(-50%, -50%);
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    background: var(--bg-color);
     color: var(--better);
   }
   [data-best] .score-gap > span {
@@ -171,13 +184,13 @@
     content: "";
     position: absolute;
     inset-block: 0;
-    inset-inline-end: 1px;
-    width: 1px;
+    inset-inline-end: 2px;
+    width: 2px;
     background: var(--bg-color);
-    transform: skew(-20deg);
+    transform: skewX(-28deg);
   }
   .score-gap [data-clipped][data-direction="worse"]::after {
-    inset-inline: 1px auto;
+    inset-inline: 2px auto;
   }
   .scorecard-table p {
     margin: 0.45rem 0 0;
@@ -191,18 +204,24 @@
     .scorecard-table th[data-day] > span {
       display: none;
     }
+  }
+  @container scorecard-table (width < 72rem) {
     .scorecard-table [data-reference] [data-day] > :first-child {
       position: absolute;
-      top: 0.25rem;
+      top: calc(0.25rem + var(--label-line, 0) * 1.3rem);
       left: 50%;
       transform: translateX(-50%);
-      font-size: 1.02rem;
+      font-size: 1rem;
+      line-height: 1.1;
     }
-    .scorecard-primary [data-reference] [data-day]:nth-child(even) > :first-child {
-      top: auto;
-      bottom: 0.25rem;
+    .scorecard-table [data-reference] :nth-child(even of [data-day]) {
+      --label-line: 1;
     }
-    .scorecard-table [data-reference] [data-day]:last-child > :first-child {
+    .scorecard-table [data-reference] :nth-child(1 of [data-day]) > :first-child {
+      left: 0.1rem;
+      transform: none;
+    }
+    .scorecard-table [data-reference] :nth-last-child(1 of [data-day]) > :first-child {
       left: auto;
       right: 0.1rem;
       transform: none;
@@ -211,22 +230,48 @@
       height: 3.2rem;
     }
   }
-  @container scorecard-table (38rem <= width < 52rem) {
-    .scorecard-tables [data-reference] [data-day] > :first-child {
-      font-size: 0.98rem;
+  @container scorecard (width < 48rem) {
+    .scorecard [data-compact-days] {
+      display: block;
     }
-    .scorecard-tables [data-reference] [data-day]:nth-child(even) > :first-child {
-      top: auto;
-      bottom: 0.25rem;
-    }
-  }
-  @container scorecard-table (width < 38rem) {
-    .scorecard-tables [data-extra-day] {
+    .scorecard-table [data-extra-day] {
       display: none;
     }
-    .scorecard-tables [data-reference] :nth-child(even of [data-day]:not([data-extra-day])) > :first-child {
-      top: auto;
-      bottom: 0.25rem;
+    .scorecard-table [data-reference] :nth-child(odd of [data-day]:not([data-extra-day])) {
+      --label-line: 0;
+    }
+    .scorecard-table [data-reference] :nth-child(even of [data-day]:not([data-extra-day])) {
+      --label-line: 1;
+    }
+  }
+  /* At the narrowest widths and in paired panels, leave two clear days between labels on each line. */
+  @container scorecard (width < 32.4rem) {
+    .scorecard-table [data-reference] > :first-child {
+      height: 4.2rem;
+    }
+    .scorecard-table [data-reference] :nth-child(3n + 1 of [data-day]:not([data-extra-day])) {
+      --label-line: 0;
+    }
+    .scorecard-table [data-reference] :nth-child(3n + 2 of [data-day]:not([data-extra-day])) {
+      --label-line: 1;
+    }
+    .scorecard-table [data-reference] :nth-child(3n of [data-day]:not([data-extra-day])) {
+      --label-line: 2;
+    }
+  }
+  /* Two 36rem panels and their 1.8rem gutter. */
+  @container scorecard (width >= 73.8rem) {
+    .scorecard-tables [data-reference] > :first-child {
+      height: 4.2rem;
+    }
+    .scorecard-tables [data-reference] :nth-child(3n + 1 of [data-day]) {
+      --label-line: 0;
+    }
+    .scorecard-tables [data-reference] :nth-child(3n + 2 of [data-day]) {
+      --label-line: 1;
+    }
+    .scorecard-tables [data-reference] :nth-child(3n of [data-day]) {
+      --label-line: 2;
     }
   }
   #model-key dl {
@@ -298,20 +343,23 @@
     </ul>
   </nav>
   <p class="small-note">
-    Day 0 is the first 24 hours after initialization. Rank averages the gaps on Days 0–1 and requires both. Ties share a rank.
+    Day 0 is the first 24 hours after initialization. Rank averages the gaps on Days 0 and 1 and requires both.
+    Ties share a rank.
   </p>
   <p class="small-note">
-    Bars show gaps from IFS ENS. Right is better, left is worse, center ties.
-    The strongest marks are best, then other gains, then losses. Slashed tips exceed the scale.
-    Underlined IFS ENS scores are best.
+    Center ticks mark the IFS ENS scores in the shaded row. Longer bars show larger gaps.
+    Right is better, left is worse, and a ring is a tie. Tone is strongest for best scores, then other gains, then losses.
+    Slashes mark gaps beyond the scale. Underlined IFS ENS scores are best.
   </p>
+  <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 4, 7 and 9 at this width.</p>
   <h2 class="visually-hidden">Primary scores</h2>
   <div class="scorecard-primary">
     <div id="temperature-rmse"><p role="status">Loading…</p></div>
     <div id="precipitation-ets"><p role="status">Loading…</p></div>
   </div>
   <p class="small-note">
-    · Score unavailable &nbsp; — Beyond full-day forecast horizon &nbsp; × Gap unavailable because IFS ENS has no score or its RMSE is zero.
+    — in the rank column means unranked. In day columns, — means beyond the full-day forecast horizon,
+    · means score unavailable, and × means the IFS ENS score is missing or its RMSE is zero.
   </p>
   {% if not station %}
     <p class="small-note">Sites shows the count or range of contributing stations across scored days. Station sets can differ by model and day.</p>
@@ -323,7 +371,6 @@
     <a href="/scorecard/observation-data/">observation data details</a> and
     <a href="/scorecard/metrics/">how metrics are computed</a>.
   </p>
-  <p class="small-note">On narrow screens, the compact tables show Days 0, 1, 3, 5, 7 and 9.</p>
   <section aria-labelledby="temperature">
     <h2 id="temperature">More temperature scores</h2>
     <p class="small-note">Raw RMSE appears above, with model-calibrated RMSE below. Model calibration subtracts each model’s recent mean error at each station. Recent scores can share observations with the calibration period.

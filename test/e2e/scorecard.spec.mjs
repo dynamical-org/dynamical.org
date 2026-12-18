@@ -69,7 +69,7 @@ test("primary comparisons stack at article width while secondary scores fit side
   await expect(page).toHaveURL(/#precipitation$/);
 });
 
-test("a phone reader sees every primary lead and both ends of the secondary horizon", async ({ page }) => {
+test("phone tables show a shared set of days through Day 9, including the last RRFS day", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await gotoScorecard(page, WASHINGTON);
   const rmse = comparison(page, "Temperature", "RMSE");
@@ -83,13 +83,20 @@ test("a phone reader sees every primary lead and both ends of the secondary hori
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(360);
     expect(dayNine.x + dayNine.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    const days = await table.getByRole("columnheader", { name: /^Day / }).all();
+    const labels = await Promise.all(days.map((day) => day.getAttribute("aria-label")));
+    expect(labels).toEqual([0, 1, 2, 4, 7, 9].map((day) => `Day ${day}`));
   }
-  await expect(rmse.getByRole("columnheader", { name: /^Day / })).toHaveCount(10);
-  await expect(ets.getByRole("columnheader", { name: /^Day / })).toHaveCount(10);
-  const days = await compact.getByRole("columnheader", { name: /^Day / }).all();
-  expect(await Promise.all(days.map((day) => day.getAttribute("aria-label"))))
-    .toEqual([0, 1, 3, 5, 7, 9].map((day) => `Day ${day}`));
+  await expect(dayCell(rmse, "RRFS", 2)).toBeVisible();
+  const note = page.getByText(/show Days 0, 1, 2, 4, 7 and 9/);
+  await expect(note).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const table of [rmse, ets, compact]) {
+    await expect(table.getByRole("columnheader", { name: /^Day / })).toHaveCount(10);
+  }
+  await expect(note).toBeHidden();
 });
 
 const TEMP = "temperature_2m";
@@ -130,8 +137,30 @@ test("the first two days rank equal uncapped gaps together, with incomplete fore
   await expect(dayCell(table, "GFS", 3)).toHaveAccessibleName(/0\.10 °C.*IFS ENS is zero/i);
   await expect(dayCell(table, "GFS", 4)).toHaveAccessibleName(/1\.00 °C.*IFS ENS score unavailable/i);
   await expect(dayCell(table, "GEFS", 1)).toHaveAccessibleName("Score unavailable");
+  await expect(modelRow(table, "GEFS").getByRole("cell").first()).toHaveAccessibleName("Unranked");
   await expect(dayCell(table, "HRRR", 2)).toHaveAccessibleName("Beyond full-day forecast horizon");
   await expect(dayCell(table, reference, 5)).toHaveAccessibleName(/1\.00 °C.*IFS ENS reference.*best/i);
+});
+
+test("a forecast with both scores stays unranked when a required IFS ENS comparison is missing or undefined", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const expectUnranked = async (table, day, reason) => {
+    await expect(dayCell(table, "GFS", day).locator("[aria-hidden]")).toHaveText("×");
+    await expect(dayCell(table, "GFS", day)).toHaveAccessibleName(reason);
+    const rows = table.locator("tbody").getByRole("row");
+    await expect.soft(rows.getByRole("cell", { name: "Unranked", exact: true }), `unranked rows when Day ${day} cannot be compared`)
+      .toHaveCount(await rows.count(), { timeout: 2_000 });
+  };
+
+  const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
+  await expect(dayCell(calibrated, "GFS", 0)).toHaveAccessibleName(/^1\.00 °C.*50% better/i);
+  await expectUnranked(calibrated, 1, /^1\.50 °C.*IFS ENS score unavailable/i);
+
+  await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
+  const raw = comparison(page, "Temperature", "RMSE");
+  await expect(dayCell(raw, "GFS", 1)).toHaveAccessibleName(/^1\.00 °C.*50% better/i);
+  await expectUnranked(raw, 0, /^9\.00 °C.*IFS ENS is zero.*no percent gap/i);
 });
 
 async function publishedRows(page, url, sql) {
@@ -369,6 +398,8 @@ async function useFixture(page) {
     ["YKM", TEMP, "RMSE", "NOAA GFS", 3, 180, 0.1],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 4, 180, 1],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 5, 180, 2],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 7, 180, 2],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 7, 180, 1.99],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 9, 180, 0],
     ["YKM", TEMP, "RMSE", "NOAA GEFS", 1, 180, null],
     ["YKM", TEMP, "RMSE", "NOAA HRRR", 0, 180, 0.8],
@@ -382,6 +413,7 @@ async function useFixture(page) {
     ["YKM", TEMP, "RMSE", "Fixture Forecast", 9, 180, 15],
     ["YKM", TEMP, "RMSE_bc", "NOAA GFS", 0, 180, 1],
     ["YKM", TEMP, "RMSE_bc", "ECMWF IFS ENS", 0, 180, 2],
+    ["YKM", TEMP, "RMSE_bc", "NOAA GFS", 1, 180, 1.5],
     ["YKM", TEMP, "CRPS", "NOAA GFS", 0, 180, 0],
     ["YKM", TEMP, "CRPS_bc", "NOAA GFS", 0, 180, 0],
     ["YKM", TEMP, "CRPS", "NOAA REFS, virtual", 0, 180, 0],
@@ -396,6 +428,9 @@ async function useFixture(page) {
     ["YKM", PRECIP, "ETS", "NOAA REFS, virtual", 0, 180, 0.13],
     ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 1, 180, 0.25],
     ["YKM", PRECIP, "ETS", "NOAA GFS", 1, 180, 0.18],
+    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 2, 180, 0.141],
+    ["YKM", PRECIP, "ETS", "NOAA GFS", 2, 180, 0.281],
+    ["YKM", PRECIP, "ETS", "NOAA GEFS", 2, 180, 0.2811],
     ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 9, 180, -0.000445],
     ["YKM", PRECIP, "ETS", "NOAA GFS", 9, 180, -0.000445],
     ["YKM", PRECIP, "FSS", "NOAA HRRR", 0, 180, -2.220446e-16],
@@ -412,15 +447,22 @@ async function useFixture(page) {
     ["YKM", PRECIP, "MAE", "NOAA GEFS", 9, 30, 0.0000001],
     ["YKM", PRECIP, "MAE", "ECMWF IFS ENS", 9, 30, 0],
     ["YKM", TEMP, "Bias", "NOAA GFS", 0, 180, -0.004],
+    ["YKM", TEMP, "Bias", "ECMWF IFS ENS", 1, 180, -0.8],
+    ["YKM", TEMP, "Bias", "NOAA GFS", 1, 180, -0.2],
     ["YKM", PRECIP, "Bias", "NOAA GFS", 0, 180, -0.0000000001],
     ["YKM", PRECIP, "Bias", "NOAA GEFS", 0, 180, 0.0000000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 0, 180, 0],
     ["YKM", PRECIP, "Bias", "NOAA GFS", 1, 180, -0.00000201],
     ["YKM", PRECIP, "Bias", "NOAA GEFS", 1, 180, 0.000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 1, 180, 0.000003],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 2, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "NOAA GFS", 2, 180, 0],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 3, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 4, 180, -0.0000000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 5, 180, 0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 6, 180, -0.0000000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 7, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 8, 180, -0.0000000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 9, 180, 0.0000000001],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 0, 180, 567],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 0, 180, 1.104],
@@ -431,6 +473,9 @@ async function useFixture(page) {
     ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 3, 180, 567],
     ["YKM", PRECIP, "ETS", "NOAA GFS", 0, 30, 0.25],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 90, 9],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 0, 90, 0],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 1, 90, 1],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 1, 90, 2],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 14, 1.4],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 30, 3],
   ];
@@ -505,9 +550,8 @@ test("errors printed below the same decimal step still compare to a genuine zero
   await expect(dayCell(mae, reference, 1)).not.toHaveAccessibleName(/best/i);
 });
 
-test("rates and target distances preserve their signs and long reference labels fit at 360 pixels", async ({ page }) => {
+test("rate conversion and distance from a target preserve the signed scores and directions", async ({ page }) => {
   await useFixture(page);
-  await page.setViewportSize({ width: 360, height: 800 });
   await gotoScorecard(page, COUNTRY);
   const reference = /IFS ENS.*reference/i;
   const ets = comparison(page, "Precipitation", "ETS");
@@ -533,25 +577,53 @@ test("rates and target distances preserve their signs and long reference labels 
   await expect(dayCell(bias, "GEFS", 1)).toHaveAccessibleName(/^0\.0036.*0\.0072 mm\/h better.*best/i);
   await expect(dayCell(bias, reference, 3).locator("[aria-hidden]")).toHaveText("−<0.0001");
   await expect(dayCell(bias, reference, 9).locator("[aria-hidden]")).toHaveText("+<0.0001");
+  const tiny = dayCell(bias, "GEFS", 0);
+  await expect(tiny).toHaveAccessibleName(/mm\/h worse than IFS ENS/i);
+  const amount = await tiny.getByText(/worse than IFS ENS/i).textContent();
+  const decimal = amount.match(/\b(\d+\.\d+) mm\/h worse/i);
+  expect(decimal, amount).not.toBeNull();
+  expect(Number(decimal[1]) / 3.6e-7).toBeCloseTo(1, 3);
+});
 
-  for (const table of [ets, frequency, bias]) {
-    const measured = await modelRow(table, reference).evaluate((row) => {
-      const { left, right } = row.getBoundingClientRect();
-      const labels = [...row.querySelectorAll("td[data-day] > [aria-hidden]")]
-        .filter((label) => label.getClientRects().length)
-        .map((label) => label.getBoundingClientRect().toJSON());
-      return {
-        labels: labels.length,
-        within: labels.every((label) => label.left >= left && label.right <= right),
-        overlaps: labels.some((a, i) => labels.slice(i + 1)
-          .some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)),
-      };
-    });
-    expect(measured.labels).toBe(table === ets ? 10 : 6);
-    expect(measured.within).toBe(true);
-    expect(measured.overlaps).toBe(false);
+test("signed reference values have room between neighboring values, model names and Sites through layout changes", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const bias = comparison(page, "Precipitation", "Bias");
+  const ets = comparison(page, "Precipitation", "ETS");
+  const frequency = comparison(page, "Precipitation", "Frequency Bias");
+  await expectScores(bias);
+  await expectScores(ets);
+  await expectScores(frequency);
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const width of [556, 600, 355, 359, 360, 515, 516, 555, 680, 681, 755, 756, 773, 774, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [table, title] of [[bias, "Bias"], [ets, "ETS"], [frequency, "Frequency Bias"]]) {
+      const measured = await modelRow(table, /IFS ENS.*reference/i).evaluate((row) => {
+        const { left, right } = row.getBoundingClientRect();
+        const labels = [...row.querySelectorAll("td[data-day] > [aria-hidden]")]
+          .filter((label) => label.getClientRects().length)
+          .map((label) => ({ text: label.textContent, box: label.getBoundingClientRect() }));
+        const neighbors = [row.querySelector("th"), row.lastElementChild].flatMap((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          return Array.from(range.getClientRects(), (box) => ({ text: cell.textContent, box }));
+        });
+        const gap = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+        return {
+          labels: labels.length,
+          outside: labels.filter(({ box }) => box.left < left || box.right > right).map(({ text }) => text),
+          crowded: labels.flatMap((a, i) => [...labels.slice(i + 1), ...neighbors]
+            .filter((b) => gap(a.box, b.box) < 1)
+            .map((b) => [a.text, b.text, gap(a.box, b.box)])),
+        };
+      });
+      expect(measured.labels, `${title} at ${width}px`).toBeGreaterThanOrEqual(6);
+      expect(measured.outside, `${title} at ${width}px`).toEqual([]);
+      expect(measured.crowded, `${title} at ${width}px`).toEqual([]);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px`).toBe(width);
   }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 });
 
 async function measureBar(cell) {
@@ -561,6 +633,9 @@ async function measureBar(cell) {
     const bar = track.firstElementChild;
     const bounds = track.getBoundingClientRect();
     const mark = bar.getBoundingClientRect();
+    const barStyle = getComputedStyle(bar);
+    const tick = getComputedStyle(track, "::before");
+    const slash = getComputedStyle(bar, "::after");
     const pixel = document.createElement("canvas").getContext("2d");
     const channel = (color) => {
       pixel.fillStyle = color;
@@ -570,17 +645,33 @@ async function measureBar(cell) {
     return {
       left: (mark.left - bounds.left) / bounds.width,
       right: (mark.right - bounds.left) / bounds.width,
-      center: parseFloat(getComputedStyle(track, "::before").left) / bounds.width,
+      center: parseFloat(tick.left) / bounds.width,
+      tickWidth: parseFloat(tick.width),
       width: mark.width,
       trackWidth: bounds.width,
-      contrast: Math.abs(channel(getComputedStyle(bar).color) - channel(getComputedStyle(document.body).backgroundColor)),
-      clipped: getComputedStyle(bar, "::after").content !== "none",
+      contrast: Math.abs(channel(barStyle.color) - channel(getComputedStyle(document.body).backgroundColor)),
+      outline: parseFloat(barStyle.borderTopWidth),
+      round: parseFloat(barStyle.borderTopLeftRadius) > 0,
+      clipped: slash.content !== "none",
+      notchWidth: slash.content === "none" ? 0 : parseFloat(slash.width),
     };
   });
 }
 
 function expectPosition(mark, edge, fraction) {
   expect(Math.abs(mark[edge] - fraction) * mark.trackWidth).toBeLessThan(0.1);
+}
+
+function expectDirectionalBar(mark, direction, proportion) {
+  const inset = 1.5 / mark.trackWidth;
+  const width = Math.max(1.5 / mark.trackWidth, (0.5 - inset) * proportion);
+  if (direction === "better") {
+    expectPosition(mark, "left", 0.5 + inset);
+    expectPosition(mark, "right", 0.5 + inset + width);
+  } else {
+    expectPosition(mark, "left", 0.5 - inset - width);
+    expectPosition(mark, "right", 0.5 - inset);
+  }
 }
 
 test("the rendered bars encode both directions, fixed scales, clipping and every daily winner", async ({ page }) => {
@@ -604,23 +695,22 @@ test("the rendered bars encode both directions, fixed scales, clipping and every
   for (const mark of [worse, better, best, tiedBest, uncappedWorse, tied, cal, closerToZero]) {
     expectPosition(mark, "center", 0.5);
   }
-  expectPosition(worse, "left", 0);
-  expectPosition(worse, "right", 0.5);
+  expectDirectionalBar(worse, "worse", 1);
   expect(worse.clipped).toBe(true);
-  expectPosition(uncappedWorse, "left", 0.25);
+  expectDirectionalBar(uncappedWorse, "worse", 0.5);
   expect(uncappedWorse.clipped).toBe(false);
-  expectPosition(better, "left", 0.5);
-  expectPosition(better, "right", 0.75);
-  expectPosition(best, "right", 1);
+  expectDirectionalBar(better, "better", 0.5);
+  expectDirectionalBar(best, "better", 1);
   expect(best.clipped).toBe(false);
   expect(tiedBest).toEqual(best);
   expect(worse.contrast).toBeLessThan(better.contrast);
   expect(better.contrast).toBeLessThan(best.contrast);
   expect((tied.left + tied.right) / 2).toBeCloseTo(0.5, 3);
-  expect(tied.width).toBeLessThan(better.width);
-  expectPosition(cal, "right", 1);
+  expect(tied.outline).toBeGreaterThan(0);
+  expect(tied.round).toBe(true);
+  expectDirectionalBar(cal, "better", 1);
   expect(cal.clipped).toBe(true);
-  expectPosition(closerToZero, "right", 0.5 + (0.003564 / 0.03) / 2);
+  expectDirectionalBar(closerToZero, "better", 0.003564 / 0.03);
 
   await expect(rmse).toHaveAccessibleDescription(/Full bar 35%/);
   await expect(calibrated).toHaveAccessibleDescription(/Full bar 35%/);
@@ -632,12 +722,70 @@ test("the rendered bars encode both directions, fixed scales, clipping and every
   for (const [metric, model, day, amount] of [
     ["FSS", "HRRR", 1, /0\.075 score points better/],
     ["HSS", "GFS", 0, /0\.1 score points worse/],
-    ["Bias", "GEFS", 0, /3\.6e-7 mm\/h worse/],
   ]) {
     await expect(dayCell(comparison(page, "Precipitation", metric), model, day)).toHaveAccessibleName(amount);
   }
   await expect(dayCell(comparison(page, "Precipitation", "FSS"), "HRRR", 0))
     .toHaveAccessibleName(/^0\.000.*equal to IFS ENS.*best/i);
+});
+
+test("tiny gains and losses stay detached from the reference tick in phone and paired tables", async ({ page }) => {
+  await useFixture(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const bias = comparison(page, "Precipitation", "Bias");
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [table, model, day, direction] of [
+      [rmse, "GFS", 7, "better"],
+      [rmse, "GEFS", 0, "worse"],
+      [bias, "GFS", 2, "better"],
+      [bias, "GEFS", 0, "worse"],
+    ]) {
+      const mark = await measureBar(dayCell(table, model, day));
+      expect(mark.width, `${model}, Day ${day}, ${width}px`).toBeCloseTo(1.5, 1);
+      const nearEdge = direction === "better" ? mark.left : mark.right;
+      const separation = Math.abs(nearEdge - mark.center) * mark.trackWidth - mark.tickWidth / 2;
+      expect(separation).toBeGreaterThanOrEqual(0.95);
+      expectDirectionalBar(mark, direction, 0);
+    }
+  }
+});
+
+test("the clip slash marks a gap just over the scale while a rounded exact-cap gap stays unmarked", async ({ page }) => {
+  await useFixture(page);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await gotoScorecard(page, COUNTRY);
+  const ets = comparison(page, "Precipitation", "ETS");
+  // 0.281 − 0.141 is mathematically 0.14 but is represented just above it.
+  const exact = dayCell(ets, "GFS", 2);
+  const excess = dayCell(ets, "GEFS", 2);
+  const atCap = await measureBar(exact);
+  const clipped = await measureBar(excess);
+  expect(atCap.clipped).toBe(false);
+  expect(clipped.clipped).toBe(true);
+  expect(clipped.notchWidth).toBeGreaterThanOrEqual(2);
+  expect(clipped.width).toBeCloseTo(atCap.width, 2);
+  await expect(exact).not.toHaveAccessibleName(/beyond the scale/i);
+  await expect(excess).toHaveAccessibleName(/beyond the scale/i);
+});
+
+test("station and aggregate temperature Bias use their own full-bar scales", async ({ page }) => {
+  await useFixture(page);
+  const bias = comparison(page, "Temperature", "Bias");
+  const better = dayCell(bias, "GFS", 1);
+  await gotoScorecard(page, COUNTRY);
+  await expect(bias).toHaveAccessibleDescription(/°C.*Full bar 0\.5 °C/);
+  await expect(better).toHaveAccessibleName(/0\.6 °C better.*beyond the scale/i);
+  expectDirectionalBar(await measureBar(better), "better", 1);
+
+  await gotoScorecard(page, YAKIMA);
+  await expect(bias).toHaveAccessibleDescription(/°C.*Full bar 2 °C/);
+  await expect(better).toHaveAccessibleName(/0\.6 °C better/i);
+  await expect(better).not.toHaveAccessibleName(/beyond the scale/i);
+  expectDirectionalBar(await measureBar(better), "better", 0.3);
 });
 
 test("a late score or observation cannot replace the newer station lookback, and a current failure can recover", async ({ page }) => {
