@@ -653,7 +653,7 @@ function timetable(panel, aggregate, windowDays) {
   }
   if (aggregate) {
     const sites = header("Sites", "col");
-    sites.setAttribute("aria-label", "Stations");
+    sites.setAttribute("aria-label", "Sites, fewest stations on any scored day");
     columns.append(sites);
   }
   const body = table.createTBody();

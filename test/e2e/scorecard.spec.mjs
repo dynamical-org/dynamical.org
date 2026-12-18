@@ -342,7 +342,7 @@ test("Yakima's independent lookbacks redraw the station observations and the mat
   expect(await firstPrecip.evaluate((element) => element.isConnected)).toBe(false);
   expect(await firstPrecipTable.evaluate((element) => element.isConnected)).toBe(false);
   await expect(page.getByRole("combobox", { name: "Temperature lookback" })).toHaveValue("14");
-  await expect(temp.getByRole("columnheader", { name: "Stations" })).toHaveCount(0);
+  await expect(temp.getByRole("columnheader", { name: /^Sites\b/ })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -351,7 +351,7 @@ test("Yakima's independent lookbacks redraw the station observations and the mat
 const DUCKDB = "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.28.0/+esm";
 const FIXTURE_DATE = "2026-12-17T16:00:00Z";
 
-function fixtureConnection(connection, stored, stats, date, microsecondsPerDay) {
+function fixtureConnection(connection, stored, stats, date, microsecondsPerDay, descendingLeads) {
   return {
     close: () => connection.close(),
     async query(sql) {
@@ -373,14 +373,16 @@ function fixtureConnection(connection, stored, stats, date, microsecondsPerDay) 
         (TIMESTAMP '${since}' + INTERVAL '1 day', 'YKM', ${days + 3})
       ) AS observation(t, station, value)
       ${days === 14 && sql.includes("p01m AS value") ? "WHERE false" : ""}`;
-      const result = await connection.query(observation ? observations : sql.replaceAll(stats, stored));
+      // Give the Sites test a deterministic score order without changing inventory queries.
+      const order = descendingLeads && duration ? " ORDER BY lead DESC" : "";
+      const result = await connection.query(observation ? observations : sql.replaceAll(stats, stored) + order);
       fixture.completed.push({ kind, days });
       return result;
     },
   };
 }
 
-async function useFixture(page) {
+async function useFixture(page, { descendingLeads = false } = {}) {
   const rows = [
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 180, 2],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 180, 4],
@@ -523,7 +525,7 @@ async function useFixture(page) {
         async connect() {
           return (${fixtureConnection.toString()})(
             await super.connect(), ${JSON.stringify(stored)}, ${JSON.stringify(STATS)},
-            ${JSON.stringify(FIXTURE_DATE)}, ${DAY / 1000}
+            ${JSON.stringify(FIXTURE_DATE)}, ${DAY / 1000}, ${descendingLeads}
           );
         }
       }
@@ -533,7 +535,7 @@ async function useFixture(page) {
 
 test("phone Sites includes hidden scored days and omits coverage gaps from its detail", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await useFixture(page);
+  await useFixture(page, { descendingLeads: true });
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
   await expectScores(rmse);
@@ -542,6 +544,7 @@ test("phone Sites includes hidden scored days and omits coverage gaps from its d
   await expect(dayCell(rmse, "GEFS", 7)).toHaveAccessibleName(/2 stations$/);
   const sites = (model) => modelRow(rmse, model).getByRole("cell").last();
   const detail = expect.configure({ soft: true, timeout: 2_000 });
+  await detail(rmse.getByRole("columnheader", { name: /^Sites\b.*fewest stations on any scored day/i })).toBeVisible();
   await detail(sites("GEFS")).toHaveText("1");
   await detail(sites("GEFS")).toHaveAttribute("title", "Day 0: 2, Day 3: 1, Day 7: 2, Day 9: 2");
   await detail(sites("HRRR")).toHaveText("1");
