@@ -40,6 +40,13 @@
   #scorecard-order input {
     margin: 0;
   }
+  #scorecard-day-order {
+    display: block;
+    font-weight: 650;
+  }
+  #scorecard-day-order:not(:empty) {
+    margin-top: 0.45rem;
+  }
   .scorecard .small-note {
     max-width: 100ch;
     margin: 0.65rem 0;
@@ -102,6 +109,12 @@
   .scorecard-tables .scorecard-table :is(caption, h3) {
     font-size: 1.35rem;
   }
+  .scorecard-table caption small {
+    display: none;
+    margin-inline-start: 0.65rem;
+    color: var(--muted-text);
+    font-weight: 500;
+  }
   .scorecard-table :is(th, td) {
     position: relative;
     height: var(--row-height);
@@ -151,14 +164,27 @@
     color: var(--text-color);
     font-weight: 650;
   }
-  .scorecard-table th[scope="rowgroup"] {
-    border-block: 1px solid var(--border-muted-color);
-    color: var(--muted-text);
-    font-weight: 500;
-    text-align: start;
+  .scorecard-table th[data-day] button {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
   }
-  .scorecard-table th[scope="rowgroup"]:first-child {
-    display: none;
+  .scorecard-table th[data-day] button:focus-visible {
+    outline: 2px solid var(--link-color);
+    outline-offset: -2px;
+  }
+  .scorecard-table th[data-day] button:is(:hover, [aria-pressed="true"]) {
+    color: var(--text-color);
+  }
+  .scorecard-table th[data-day] button[aria-pressed="true"] {
+    font-weight: 650;
+    text-decoration: underline 0.2rem;
+    text-underline-offset: 0.2em;
   }
   .scorecard-table [data-reference] {
     background: var(--surface-muted);
@@ -178,6 +204,16 @@
   }
   .scorecard-table td[data-day]:not([data-best]) {
     color: var(--muted-text);
+  }
+  .scorecard-table td[data-best]::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: min(40%, 1.2rem);
+    height: 2px;
+    transform: translateX(-50%);
+    background: var(--text-color);
   }
   .scorecard-table .score-gap {
     position: absolute;
@@ -241,11 +277,11 @@
     color: var(--muted-text);
     font-size: 1.1rem;
   }
-  .scorecard-tables th[data-day] > span {
+  .scorecard-tables th[data-day] button span {
     display: none;
   }
   @container scorecard-table (width < 52rem) {
-    .scorecard-table th[data-day] > span {
+    .scorecard-table th[data-day] button span {
       display: none;
     }
   }
@@ -281,11 +317,8 @@
     .scorecard-table [data-extra-day] {
       display: none;
     }
-    .scorecard-table th[scope="rowgroup"]:first-child {
-      display: table-cell;
-    }
-    .scorecard-table th[scope="rowgroup"]:last-child {
-      display: none;
+    .scorecard-table caption small:not(:empty) {
+      display: inline;
     }
     .scorecard-table [data-reference] :nth-child(odd of [data-day]:not([data-extra-day])) {
       --label-line: 0;
@@ -400,6 +433,7 @@
     <label><input type="radio" name="order" value="2-5"> Days 2–5</label>
     <label><input type="radio" name="order" value="6-9"> Days 6–9</label>
   </fieldset>
+  <output id="scorecard-day-order"></output>
   <nav aria-label="On this scorecard">
     <ul>
       <li><a href="#temperature-rmse">Temperature</a></li>
@@ -416,14 +450,14 @@
     </ul>
   </nav>
   <p class="small-note">
-    Day 0 covers the first 24 hours after initialization. The bold place column orders models by average distance
-    from perfect across all days in its range, including hidden days. Days 0–1 is the default because all models reach Day 1.
+    Day 0 covers the first 24 hours after initialization. Select a day heading to order every table by that day.
+    The underline or bold place column shows the active order. Places include all days in each range, including hidden days.
   </p>
   <p class="small-note">
     The shaded row shows the IFS ENS scores. Right is better and left is worse than IFS ENS.
     Compare bar lengths within a day, since the scale depends on that day’s IFS ENS score. A ring is a tie.
     Tone is strongest for best scores, then other gains, then losses.
-    Slashes mark scores beyond the left end. Underlined IFS ENS scores are best.
+    Slashes mark scores beyond the left end. A short rule above a score marks the best score for that day.
   </p>
   <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 5, 6 and 9 at this width.</p>
   <h2 class="visually-hidden">Primary scores</h2>
@@ -432,8 +466,9 @@
     <div id="precipitation-ets"><p role="status">Loading…</p></div>
   </div>
   <p class="small-note">
-    For display, models share a place if they tie or their average distance from perfect is less than 1% higher than
-    the first model’s in that place. Near zero, ETS scores that share a place can differ substantially in relative terms.
+    Places use average scores for ETS, HSS and FSS, with only exact ties sharing a place.
+    For error and bias metrics, places use average daily distance from perfect. A model shares a place
+    when its average distance ties or is less than 1% higher than the first model’s in that place.
   </p>
   <p class="small-note">
     — in a place column means the forecast ends early or a score is missing in that range. In day columns, — means beyond the
