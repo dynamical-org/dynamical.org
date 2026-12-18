@@ -138,6 +138,9 @@
   .scorecard-table td[data-day] {
     padding-inline: 0.1rem;
   }
+  .scorecard-table td:has(.score-offset) {
+    padding-bottom: 1rem;
+  }
   .scorecard-table td[data-day]:not([data-best]) {
     color: var(--muted-text);
   }
@@ -192,6 +195,20 @@
   .score-gap [data-clipped][data-direction="worse"]::after {
     inset-inline: 2px auto;
   }
+  .score-offset {
+    position: absolute;
+    inset: auto 3px 2px;
+    height: 5px;
+    border-right: 1px solid var(--muted-text);
+  }
+  .score-offset > span {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    width: max(2px, calc(100% * var(--offset)));
+    height: 1px;
+    background: var(--worse);
+  }
   .scorecard-table p {
     margin: 0.45rem 0 0;
     color: var(--muted-text);
@@ -227,7 +244,7 @@
       transform: none;
     }
     .scorecard-table [data-reference] > :first-child {
-      height: 3.2rem;
+      height: 4rem;
     }
   }
   @container scorecard (width < 48rem) {
@@ -247,7 +264,7 @@
   /* At the narrowest widths and in paired panels, leave two clear days between labels on each line. */
   @container scorecard (width < 32.4rem) {
     .scorecard-table [data-reference] > :first-child {
-      height: 4.2rem;
+      height: 5rem;
     }
     .scorecard-table [data-reference] :nth-child(3n + 1 of [data-day]:not([data-extra-day])) {
       --label-line: 0;
@@ -262,7 +279,7 @@
   /* Two 36rem panels and their 1.8rem gutter. */
   @container scorecard (width >= 73.8rem) {
     .scorecard-tables [data-reference] > :first-child {
-      height: 4.2rem;
+      height: 5rem;
     }
     .scorecard-tables [data-reference] :nth-child(3n + 1 of [data-day]) {
       --label-line: 0;
@@ -350,6 +367,10 @@
     Center ticks mark the IFS ENS scores in the shaded row. Longer bars show larger gaps.
     Right is better, left is worse, and a ring is a tie. Tone is strongest for best scores, then other gains, then losses.
     Slashes mark gaps beyond the scale. Underlined IFS ENS scores are best.
+  </p>
+  <p class="small-note">
+    The thin line below a score ends at a tick for perfect. Shorter lines mean closer to perfect.
+    A tick alone means the score is perfect.
   </p>
   <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 4, 7 and 9 at this width.</p>
   <h2 class="visually-hidden">Primary scores</h2>

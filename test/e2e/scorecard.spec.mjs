@@ -18,7 +18,7 @@ function comparison(page, variable, metric, series = "raw") {
 }
 
 function firstScore(table) {
-  return table.locator("tbody [data-reference] td[data-day] > [aria-hidden]")
+  return table.locator("tbody [data-reference] td[data-day] > :first-child")
     .filter({ hasText: /^[+−-]?<?\d+(?:\.\d+)?$/ }).first();
 }
 
@@ -146,7 +146,7 @@ test("a forecast with both scores stays unranked when a required IFS ENS compari
   await useFixture(page);
   await gotoScorecard(page, COUNTRY);
   const expectUnranked = async (table, day, reason) => {
-    await expect(dayCell(table, "GFS", day).locator("[aria-hidden]")).toHaveText("×");
+    await expect(dayCell(table, "GFS", day).locator(":scope > :first-child")).toHaveText("×");
     await expect(dayCell(table, "GFS", day)).toHaveAccessibleName(reason);
     const rows = table.locator("tbody").getByRole("row");
     await expect.soft(rows.getByRole("cell", { name: "Unranked", exact: true }), `unranked rows when Day ${day} cannot be compared`)
@@ -261,7 +261,7 @@ test("Washington station means, coverage and first-48-hour ranks agree with inde
       const displayed = Number(rounded) !== 0 ? rounded.replace("-", "−")
         : metric !== "ETS" && score > 0 ? "<" + (10 ** -decimals).toFixed(decimals)
         : (0).toFixed(decimals);
-      await expect(cell.locator("[aria-hidden]"), `${metric}, day ${day}`).toHaveText(displayed);
+      await expect(cell.locator(":scope > :first-child"), `${metric}, day ${day}`).toHaveText(displayed);
       const count = new Set(bin.map(({ station_id }) => station_id)).size;
       await expect(cell).toHaveAccessibleName(new RegExp(`\\b${count} stations?$`));
       counts.push(count);
@@ -414,7 +414,9 @@ async function useFixture(page) {
     ["YKM", TEMP, "RMSE_bc", "NOAA GFS", 0, 180, 1],
     ["YKM", TEMP, "RMSE_bc", "ECMWF IFS ENS", 0, 180, 2],
     ["YKM", TEMP, "RMSE_bc", "NOAA GFS", 1, 180, 1.5],
+    ["YKM", TEMP, "RMSE_bc", "ECMWF IFS ENS", 6, 180, 21.4],
     ["YKM", TEMP, "CRPS", "NOAA GFS", 0, 180, 0],
+    ["YKM", TEMP, "CRPS", "NOAA GFS", 9, 180, 99],
     ["YKM", TEMP, "CRPS_bc", "NOAA GFS", 0, 180, 0],
     ["YKM", TEMP, "CRPS", "NOAA REFS, virtual", 0, 180, 0],
     ["YKM", TEMP, "CRPS", "ECMWF IFS ENS", 0, 180, 2],
@@ -439,6 +441,8 @@ async function useFixture(page) {
     ["YKM", PRECIP, "FSS", "ECMWF IFS ENS", 1, 180, 0.4],
     ["YKM", PRECIP, "HSS", "NOAA GFS", 0, 180, 0.5],
     ["YKM", PRECIP, "HSS", "ECMWF IFS ENS", 0, 180, 0.6],
+    ["YKM", PRECIP, "HSS", "NOAA GFS", 0, 90, 1],
+    ["YKM", PRECIP, "HSS", "ECMWF IFS ENS", 0, 90, 1],
     ["YKM", PRECIP, "MAE", "NOAA GFS", 0, 180, 0.0000314],
     ["YKM", PRECIP, "MAE", "NOAA GFS", 1, 180, 0.00000001],
     ["YKM", PRECIP, "MAE", "NOAA GEFS", 1, 180, 0.0000001],
@@ -560,23 +564,23 @@ test("rate conversion and distance from a target preserve the signed scores and 
   await expect(dayCell(ets, "GFS", 9)).toHaveAccessibleName(/^0\.000.*equal to IFS ENS.*best/i);
 
   const frequency = comparison(page, "Precipitation", "Frequency Bias");
-  await expect(frequency).toHaveAccessibleDescription(/Closer to 1 is better.*Full bar 4 score points/);
+  await expect(frequency).toHaveAccessibleDescription(/Full bar 4 score points.*Perfect 1/);
   await expect(dayCell(frequency, "GFS", 0)).toHaveAccessibleName(/^567\.00.*565\.9 score points worse.*beyond the scale/);
   await expect(dayCell(frequency, "GEFS", 0)).toHaveAccessibleName(/^1\.10.*0\.003 score points worse/);
   await expect(dayCell(frequency, reference, 0)).toHaveAccessibleName(/^0\.90.*best/i);
   await expect(dayCell(frequency, "GEFS", 1)).toHaveAccessibleName(/^1\.00.*equal to IFS ENS.*best/i);
   await expect(dayCell(frequency, reference, 1)).toHaveAccessibleName(/^1\.00.*best/i);
-  await expect(dayCell(frequency, reference, 3).locator("[aria-hidden]")).toHaveText("567.00");
+  await expect(dayCell(frequency, reference, 3).locator(":scope > :first-child")).toHaveText("567.00");
 
   const bias = comparison(page, "Precipitation", "Bias");
-  await expect(bias).toHaveAccessibleDescription(/^mm\/h.*Closer to 0 is better.*Full bar 0\.03 mm\/h/);
+  await expect(bias).toHaveAccessibleDescription(/^mm\/h.*Full bar 0\.03 mm\/h.*Perfect 0 mm\/h/);
   await expect(dayCell(bias, "GFS", 0)).toHaveAccessibleName(/^−<0\.0001 mm\/h.*worse/);
   await expect(dayCell(bias, "GEFS", 0)).toHaveAccessibleName(/^\+<0\.0001 mm\/h.*worse/);
   await expect(dayCell(bias, reference, 0)).toHaveAccessibleName(/^0\.0000.*best/i);
   await expect(dayCell(bias, "GFS", 1)).toHaveAccessibleName(/^−0\.0072.*0\.003564 mm\/h better/);
   await expect(dayCell(bias, "GEFS", 1)).toHaveAccessibleName(/^0\.0036.*0\.0072 mm\/h better.*best/i);
-  await expect(dayCell(bias, reference, 3).locator("[aria-hidden]")).toHaveText("−<0.0001");
-  await expect(dayCell(bias, reference, 9).locator("[aria-hidden]")).toHaveText("+<0.0001");
+  await expect(dayCell(bias, reference, 3).locator(":scope > :first-child")).toHaveText("−<0.0001");
+  await expect(dayCell(bias, reference, 9).locator(":scope > :first-child")).toHaveText("+<0.0001");
   const tiny = dayCell(bias, "GEFS", 0);
   await expect(tiny).toHaveAccessibleName(/mm\/h worse than IFS ENS/i);
   const amount = await tiny.getByText(/worse than IFS ENS/i).textContent();
@@ -585,7 +589,74 @@ test("rate conversion and distance from a target preserve the signed scores and 
   expect(Number(decimal[1]) / 3.6e-7).toBeCloseTo(1, 3);
 });
 
-test("signed reference values have room between neighboring values, model names and Sites through layout changes", async ({ page }) => {
+test("perfect lines use one display-unit scale across days and series, even without a usable IFS ENS gap", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const reference = /IFS ENS.*reference/i;
+  const raw = comparison(page, "Temperature", "RMSE");
+  const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
+  const line = (cell) => cell.locator(".score-offset");
+  const expectLength = async (cell, fraction) => {
+    const mark = line(cell);
+    await expect(mark).toBeVisible();
+    const { available, length } = await mark.evaluate((track) => ({
+      available: track.clientWidth,
+      length: track.firstElementChild?.getBoundingClientRect().width ?? 0,
+    }));
+    expect(length).toBeCloseTo(fraction === 0 ? 0 : Math.max(2, fraction * available), 0);
+  };
+
+  await expectScores(raw);
+  await expect(raw.locator("..").getByText(/Perfect 0 °C.*Full line 30 °C/)).toBeVisible();
+  await expect(raw).toHaveAccessibleDescription(/Perfect 0 °C.*Full line 30 °C/);
+  await expect(calibrated).toHaveAccessibleDescription(/Perfect 0 °C.*Full line 30 °C/);
+  await expectLength(dayCell(raw, reference, 0), 4 / 30);
+  await expectLength(dayCell(raw, "GFS", 0), 4 / 30);
+  await expect(dayCell(raw, "GFS", 0)).toHaveAccessibleName(/Equal to IFS ENS.*4 °C from perfect/i);
+  await expectLength(dayCell(raw, "GFS", 2), 0);
+  await expect(dayCell(raw, "GFS", 2)).toHaveAccessibleName(/100% better.*Perfect score/i);
+  await expectLength(dayCell(raw, "GFS", 4), 1 / 30);
+  await expect(dayCell(raw, "GFS", 4)).toHaveAccessibleName(/IFS ENS score unavailable.*1 °C from perfect/i);
+  await expectLength(dayCell(raw, "Fixture Forecast", 9), 15 / 30);
+  await expect(line(dayCell(raw, "GEFS", 1))).toHaveCount(0);
+  await expect(line(dayCell(raw, "HRRR", 2))).toHaveCount(0);
+  await expect(comparison(page, "Temperature", "CRPS")).toHaveAccessibleDescription(/Full line 2 °C/);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expectLength(dayCell(calibrated, reference, 6), 21.4 / 30);
+  const ets = comparison(page, "Precipitation", "ETS");
+  await expect(ets).toHaveAccessibleDescription(/Perfect 1.*Full line 2 score points/);
+  await expectLength(dayCell(ets, "GFS", 0), 1.3 / 2);
+  await expect(dayCell(ets, "GFS", 0)).toHaveAccessibleName(/beyond the scale.*1\.3 score points from perfect/i);
+
+  const bias = comparison(page, "Precipitation", "Bias");
+  await expect(bias).toHaveAccessibleDescription(/Perfect 0 mm\/h.*Full line 0\.02 mm\/h/);
+  await expectLength(dayCell(bias, "GFS", 1), 0.007236 / 0.02);
+  await expect(dayCell(bias, "GFS", 1)).toHaveAccessibleName(/0\.007236 mm\/h from perfect/i);
+  await expectLength(dayCell(bias, "GFS", 0), 0.00000036 / 0.02);
+  await expect(dayCell(bias, "GFS", 0)).toHaveAccessibleName(/0\.00000036 mm\/h from perfect/i);
+
+  const frequency = comparison(page, "Precipitation", "Frequency Bias");
+  await expect(frequency).toHaveAccessibleDescription(/Perfect 1.*Full line 600 score points/);
+  await expectLength(dayCell(frequency, "GFS", 0), 566 / 600);
+  await expect(dayCell(frequency, "GFS", 0)).toHaveAccessibleName(/566 score points from perfect/i);
+  await expectLength(dayCell(frequency, reference, 0), 0.101 / 600);
+
+  await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
+  await expect(raw).toHaveAccessibleDescription(/Full line 9 °C/);
+  await expectLength(dayCell(raw, "GFS", 0), 1);
+  await expect(dayCell(raw, "GFS", 0)).toHaveAccessibleName(/IFS ENS is zero.*9 °C from perfect/i);
+  await expectLength(dayCell(raw, reference, 0), 0);
+  await expect(calibrated).toHaveCount(0);
+  const hss = comparison(page, "Precipitation", "HSS");
+  await expect(hss).toHaveAccessibleDescription(/Perfect 1.*All available scores are perfect/);
+  await expectLength(dayCell(hss, "GFS", 0), 0);
+  await expectLength(dayCell(hss, reference, 0), 0);
+  await expect(line(dayCell(hss, "GFS", 1))).toHaveCount(0);
+});
+
+test("reference labels, comparison bars and perfect ticks have clearance through layout changes", async ({ page }) => {
   await useFixture(page);
   await gotoScorecard(page, COUNTRY);
   const bias = comparison(page, "Precipitation", "Bias");
@@ -601,7 +672,7 @@ test("signed reference values have room between neighboring values, model names 
     for (const [table, title] of [[bias, "Bias"], [ets, "ETS"], [frequency, "Frequency Bias"]]) {
       const measured = await modelRow(table, /IFS ENS.*reference/i).evaluate((row) => {
         const { left, right } = row.getBoundingClientRect();
-        const labels = [...row.querySelectorAll("td[data-day] > [aria-hidden]")]
+        const labels = [...row.querySelectorAll("td[data-day] > :first-child")]
           .filter((label) => label.getClientRects().length)
           .map((label) => ({ text: label.textContent, box: label.getBoundingClientRect() }));
         const neighbors = [row.querySelector("th"), row.lastElementChild].flatMap((cell) => {
@@ -610,17 +681,35 @@ test("signed reference values have room between neighboring values, model names 
           return Array.from(range.getClientRects(), (box) => ({ text: cell.textContent, box }));
         });
         const gap = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+        const marks = [...row.closest("table").querySelectorAll(".score-offset")]
+          .filter((mark) => mark.getClientRects().length);
+        const referenceTicks = marks.filter((mark) => row.contains(mark));
         return {
           labels: labels.length,
           outside: labels.filter(({ box }) => box.left < left || box.right > right).map(({ text }) => text),
           crowded: labels.flatMap((a, i) => [...labels.slice(i + 1), ...neighbors]
             .filter((b) => gap(a.box, b.box) < 1)
             .map((b) => [a.text, b.text, gap(a.box, b.box)])),
+          referenceTicks: referenceTicks.length,
+          nearestLabel: Math.min(...labels.flatMap(({ box }) =>
+            referenceTicks.map((mark) => gap(box, mark.getBoundingClientRect())))),
+          misplaced: marks.flatMap((mark) => {
+            const cell = mark.closest("td").getBoundingClientRect();
+            const tick = mark.getBoundingClientRect();
+            const upper = mark.previousElementSibling.getBoundingClientRect();
+            const style = getComputedStyle(mark);
+            return style.borderRightWidth === "1px" && Math.abs(cell.right - tick.right - 3) < 0.1 &&
+              tick.left - cell.left >= 2 && cell.bottom - tick.bottom >= 2 && tick.top - upper.bottom >= 1
+              ? [] : [[mark.closest("tr").querySelector("th").textContent, mark.closest("td").dataset.day]];
+          }),
         };
       });
       expect(measured.labels, `${title} at ${width}px`).toBeGreaterThanOrEqual(6);
       expect(measured.outside, `${title} at ${width}px`).toEqual([]);
       expect(measured.crowded, `${title} at ${width}px`).toEqual([]);
+      expect(measured.referenceTicks, `${title} at ${width}px`).toBeGreaterThan(0);
+      expect(measured.nearestLabel, `${title} at ${width}px`).toBeGreaterThanOrEqual(1);
+      expect(measured.misplaced, `${title} at ${width}px`).toEqual([]);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px`).toBe(width);
   }
@@ -714,10 +803,10 @@ test("the rendered bars encode both directions, fixed scales, clipping and every
 
   await expect(rmse).toHaveAccessibleDescription(/Full bar 35%/);
   await expect(calibrated).toHaveAccessibleDescription(/Full bar 35%/);
-  await expect(dayCell(ets, "GFS", 0).locator("[aria-hidden]")).toBeEmpty();
+  await expect(dayCell(ets, "GFS", 0).locator(":scope > :first-child")).toBeEmpty();
   await expect(dayCell(ets, "HRRR", 0)).toHaveAccessibleName(/0\.14 score points better.*best/i);
   await expect(dayCell(ets, "REFS", 0)).toHaveAccessibleName(/0\.14 score points better.*best/i);
-  await expect(dayCell(rmse, reference, 5).locator("[aria-hidden]"))
+  await expect(dayCell(rmse, reference, 5).locator(":scope > :first-child"))
     .toHaveCSS("text-decoration-line", "underline");
   for (const [metric, model, day, amount] of [
     ["FSS", "HRRR", 1, /0\.075 score points better/],
