@@ -26,6 +26,20 @@ async function expectScores(table) {
   await expect(firstScore(table)).toBeVisible({ timeout: 90_000 });
 }
 
+async function expectReadablePlaceHeadings(table) {
+  const places = table.getByRole("columnheader", { name: /^Place for Days / });
+  await expect(places).toHaveCount(3);
+  const headings = await places.evaluateAll((headers) => headers.map((header) => {
+    const range = document.createRange();
+    range.selectNodeContents(header);
+    const { left, right } = range.getBoundingClientRect();
+    return { left, right };
+  }));
+  for (let index = 1; index < headings.length; index++) {
+    expect(headings[index].left - headings[index - 1].right).toBeGreaterThanOrEqual(3);
+  }
+}
+
 test("primary comparisons stack at article width while secondary scores fit side by side", async ({ page }) => {
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
@@ -51,6 +65,7 @@ test("primary comparisons stack at article width while secondary scores fit side
   expect(beside.y).toBeCloseTo(compact.y, 0);
   expect(beside.x).toBeGreaterThan(compact.x + compact.width);
   await expect(calibrated.getByRole("columnheader", { name: "Day 9", exact: true })).toBeVisible();
+  await expectReadablePlaceHeadings(calibrated);
   const { x } = primary;
   for (const heading of ["Models", "Stations by state"]) {
     expect((await page.getByRole("heading", { name: heading, exact: true }).boundingBox()).x).toBeCloseTo(x, 0);
@@ -85,10 +100,14 @@ test("phone tables show a shared set of days through Day 9, including the last R
     expect(dayNine.x + dayNine.width).toBeLessThanOrEqual(bounds.x + bounds.width);
     const days = await table.getByRole("columnheader", { name: /^Day / }).all();
     const labels = await Promise.all(days.map((day) => day.getAttribute("aria-label")));
-    expect(labels).toEqual([0, 1, 2, 4, 7, 9].map((day) => `Day ${day}`));
+    expect(labels).toEqual([0, 1, 2, 5, 6, 9].map((day) => `Day ${day}`));
+    for (const range of ["0–1", "2–5", "6–9"]) {
+      await expect(table.getByRole("columnheader", { name: `Place for Days ${range}`, exact: true })).toBeVisible();
+    }
+    await expectReadablePlaceHeadings(table);
   }
   await expect(dayCell(rmse, "RRFS", 2)).toBeVisible();
-  const note = page.getByText(/show Days 0, 1, 2, 4, 7 and 9/);
+  const note = page.getByText(/show Days 0, 1, 2, 5, 6 and 9/);
   await expect(note).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 
@@ -116,21 +135,42 @@ function modelRow(table, model) {
 }
 
 function dayCell(table, model, day) {
-  return modelRow(table, model).locator("td").nth(day + 1);
+  return modelRow(table, model).locator(`td[data-day="${day}"]`);
 }
 
-test("the first two days rank equal uncapped gaps together, with incomplete forecasts below", async ({ page }) => {
-  await useFixture(page);
+function placeCell(table, model, range) {
+  return modelRow(table, model).locator(`td[data-place="${range}"]`);
+}
+
+function orderChoice(page, range) {
+  return page.getByRole("group", { name: "Order rows by" }).getByRole("radio", { name: `Days ${range}`, exact: true });
+}
+
+function forecastOrder(table) {
+  return table.locator("tbody th[scope=row]").evaluateAll((cells) =>
+    cells.map((cell) => cell.firstChild.textContent));
+}
+
+test("places require every forecast day, use each model's own scores, and keep incomplete rows", async ({ page }) => {
+  const late = (model, entries) => entries.map(([lead, score]) => ["YKM", TEMP, "RMSE", model, lead, 180, score]);
+  await useFixture(page, [
+    ...late("NOAA GFS", [[6, 2], [8, 4]]),
+    ...late("NOAA GEFS", [[6, 1], [7, 1], [8, 1], [9, 1]]),
+    ...late("ECMWF IFS ENS", [[6, 0.1]]),
+    ...late("NOAA RRFS, virtual", [[3, 7], [4, 7], [5, 7]]),
+  ]);
+  await page.setViewportSize({ width: 360, height: 800 });
   await gotoScorecard(page, COUNTRY);
   const table = comparison(page, "Temperature", "RMSE");
-  const rows = table.locator("tbody tr");
   const reference = /IFS ENS.*reference/i;
   await expectScores(table);
-  const ranked = await rows.evaluateAll((items) => items.slice(0, 6).map((row) =>
-    [row.querySelector("th").firstChild.textContent, row.cells[0].firstChild.textContent]));
-  expect(ranked).toEqual([
-    ["RRFS", "1"], ["REFS", "1"], ["HRRR", "3"], ["GFS", "4"], ["IFS ENS", "5"], ["GEFS", "—"],
-  ]);
+  await expect(orderChoice(page, "0–1")).toBeChecked();
+  const defaultOrder = await forecastOrder(table);
+  expect(defaultOrder.slice(0, 6)).toEqual(["REFS", "RRFS", "HRRR", "GFS", "IFS ENS", "GEFS"]);
+  await expect(placeCell(table, "GFS", "0-1")).toHaveText("4");
+  await expect(placeCell(table, "GFS", "2-5")).toHaveText("1");
+  await expect(placeCell(table, "RRFS", "2-5")).toHaveAccessibleName("No place");
+  await expect(placeCell(table, "GEFS", "0-1")).toHaveAccessibleName("No place");
   await expect(dayCell(table, "RRFS", 0)).toHaveAccessibleName(/90% better/i);
   await expect(dayCell(table, "GFS", 0))
     .toHaveAccessibleName("4.00 °C from perfect. Equal to IFS ENS. 2 stations");
@@ -138,31 +178,128 @@ test("the first two days rank equal uncapped gaps together, with incomplete fore
   await expect(dayCell(table, "GFS", 3)).toHaveAccessibleName(/0\.10 °C.*IFS ENS is perfect/i);
   await expect(dayCell(table, "GFS", 4)).toHaveAccessibleName(/1\.00 °C.*IFS ENS score unavailable/i);
   await expect(dayCell(table, "GEFS", 1)).toHaveAccessibleName("Score unavailable");
-  await expect(modelRow(table, "GEFS").getByRole("cell").first()).toHaveAccessibleName("Unranked");
   await expect(dayCell(table, "HRRR", 2)).toHaveAccessibleName("Beyond full-day forecast horizon");
   await expect(dayCell(table, reference, 5))
     .toHaveAccessibleName("1.00 °C from perfect. IFS ENS reference. Best at this lead. 1 station");
+  await orderChoice(page, "6–9").check();
+  await expect(dayCell(table, reference, 6)).toBeVisible();
+  await expect(dayCell(table, reference, 9)).toBeVisible();
+  await expect(dayCell(table, reference, 8)).toBeHidden();
+  await expect(placeCell(table, reference, "6-9")).toHaveAccessibleName("No place");
+  await expect(placeCell(table, "GEFS", "6-9")).toHaveText("1");
+  await expect(placeCell(table, "GFS", "6-9")).toHaveText("2");
+  await expect(table.getByText("Missing one or more scores for Days 6–9", { exact: true })).toBeVisible();
+  expect(await forecastOrder(table)).toEqual(["GEFS", "GFS", ...defaultOrder.filter((model) => !["GEFS", "GFS"].includes(model))]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(dayCell(table, "GFS", 2)).toHaveAccessibleName(/0\.00 °C.*100% better.*best/i);
+  await expect(dayCell(table, "GFS", 3)).toHaveAccessibleName(/0\.10 °C.*IFS ENS is zero/i);
+  await expect(dayCell(table, "GFS", 4)).toHaveAccessibleName(/1\.00 °C.*IFS ENS score unavailable/i);
 });
 
-test("a forecast with both scores stays unranked when a required IFS ENS comparison is missing or undefined", async ({ page }) => {
+test("missing and zero IFS ENS scores suppress comparison bars but leave complete models eligible for places", async ({ page }) => {
   await useFixture(page);
   await gotoScorecard(page, COUNTRY);
-  const expectUnranked = async (table, day, reason) => {
+  const expectMissingGap = async (table, day, reason, place) => {
     await expect(dayCell(table, "GFS", day).locator(":scope > :first-child")).toHaveText("×");
     await expect(dayCell(table, "GFS", day)).toHaveAccessibleName(reason);
-    const rows = table.locator("tbody").getByRole("row");
-    await expect.soft(rows.getByRole("cell", { name: "Unranked", exact: true }), `unranked rows when Day ${day} cannot be compared`)
-      .toHaveCount(await rows.count(), { timeout: 2_000 });
+    await expect(placeCell(table, "GFS", "0-1")).toHaveText(place);
   };
 
   const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
   await expect(dayCell(calibrated, "GFS", 0)).toHaveAccessibleName(/^1\.00 °C.*50% better/i);
-  await expectUnranked(calibrated, 1, /^1\.50 °C.*IFS ENS score unavailable/i);
+  await expectMissingGap(calibrated, 1, /^1\.50 °C.*IFS ENS score unavailable/i, "1");
+  await expect(placeCell(calibrated, /IFS ENS.*reference/i, "0-1")).toHaveAccessibleName("No place");
 
   await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
   const raw = comparison(page, "Temperature", "RMSE");
   await expect(dayCell(raw, "GFS", 1)).toHaveAccessibleName(/^1\.00 °C.*50% better/i);
-  await expectUnranked(raw, 0, /^9\.00 °C.*IFS ENS is perfect.*no percent gap/i);
+  await expectMissingGap(raw, 0, /^9\.00 °C.*IFS ENS is perfect.*no percent gap/i, "2");
+  await expect(placeCell(raw, /IFS ENS.*reference/i, "0-1")).toHaveText("1");
+});
+
+test("shared places skip numbers, separate the one-percent boundary, and cannot chain or absorb a positive distance at zero", async ({ page }) => {
+  const scores = (variable, metric, models) => models.flatMap(([model, a, b = a]) =>
+    [a, b].map((score, lead) => ["YKM", variable, metric, model, lead, 7, score]));
+  await useFixture(page, [
+    ...scores(TEMP, "RMSE", [
+      ["NOAA GEFS", 0.3], ["NOAA GFS", 0.3], ["NOAA HRRR", 0.302],
+      ["NOAA RRFS, virtual", 0.303], ["NOAA REFS, virtual", 0.304], ["ECMWF IFS ENS", 0.309],
+    ]),
+    ...scores(TEMP, "Bias", [
+      ["NOAA GFS", -0.2, 0.2], ["NOAA HRRR", 0.099, 0.099], ["ECMWF IFS ENS", 0.1, 0.1],
+    ]),
+    ...scores(PRECIP, "FrequencyBias", [
+      ["NOAA GFS", 0.8, 1.2], ["NOAA HRRR", 1.099, 1.099], ["ECMWF IFS ENS", 1.1, 1.1],
+    ]),
+    ...scores(PRECIP, "HSS", [
+      ["NOAA GFS", 1], ["NOAA HRRR", 1], ["ECMWF IFS ENS", 1 - Number.EPSILON],
+    ]),
+  ]);
+  await gotoScorecard(page, COUNTRY);
+  await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("7");
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const reference = /IFS ENS.*reference/i;
+  const expectPlaces = async (table, entries) => {
+    await expectScores(table);
+    for (const [model, place] of entries) await expect(placeCell(table, model, "0-1")).toHaveText(String(place));
+  };
+  await expectPlaces(rmse, [["GFS", 1], ["GEFS", 1], ["HRRR", 1], ["RRFS", 4], ["REFS", 4], [reference, 6]]);
+  expect((await forecastOrder(rmse)).slice(0, 6)).toEqual(["GFS", "GEFS", "HRRR", "RRFS", "REFS", "IFS ENS"]);
+  await expectPlaces(comparison(page, "Temperature", "Bias"), [["HRRR", 1], [reference, 2], ["GFS", 3]]);
+  await expectPlaces(comparison(page, "Precipitation", "Frequency Bias"), [["HRRR", 1], [reference, 2], ["GFS", 3]]);
+  await expectPlaces(comparison(page, "Precipitation", "HSS"), [["GFS", 1], ["HRRR", 1], [reference, 3]]);
+});
+
+test("one keyboard order survives late station lookbacks and deep links without reloading scores or observations", async ({ page }) => {
+  await useFixture(page, [
+    ...[2, 3, 4, 5].map((lead) => ["YKM", TEMP, "RMSE", "NOAA GFS", lead, 90, 0.9]),
+    ...[2, 3, 4, 5].map((lead) => ["YKM", PRECIP, "ETS", "NOAA GFS", lead, 180, 0.9]),
+  ]);
+  const path = `${YAKIMA}?other=keep&order=invented#precipitation`;
+  await gotoScorecard(page, path);
+  const temp = comparison(page, "Temperature", "RMSE");
+  const precip = comparison(page, "Precipitation", "ETS");
+  await expectScores(temp);
+  await expectScores(precip);
+  const observations = page.locator("#temperature_2m-obs svg");
+  await expect(observations).toBeVisible({ timeout: 90_000 });
+  const plot = await observations.elementHandle();
+  const temperature = page.getByRole("combobox", { name: "Temperature lookback" });
+  await expect(orderChoice(page, "0–1")).toBeChecked();
+  await page.evaluate(() => { window.fixture.hold = true; });
+  await temperature.selectOption("90");
+  await expect.poll(() => page.evaluate(() => Object.keys(window.fixture.holds).sort()))
+    .toEqual(["observation", "score"]);
+  const before = await page.evaluate(() => window.fixture.calls);
+  await orderChoice(page, "0–1").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(orderChoice(page, "2–5")).toBeFocused();
+  await expect(orderChoice(page, "2–5")).toBeChecked();
+  await expect(page).toHaveURL(/\?other=keep&order=2-5#precipitation$/);
+  await expect(placeCell(precip, "GFS", "2-5")).toHaveText("1");
+  expect((await forecastOrder(precip))[0]).toBe("GFS");
+  await expect(precip.getByRole("columnheader", { name: "Place for Days 2–5", exact: true }))
+    .toHaveAttribute("aria-sort", "ascending");
+  expect(await page.evaluate(() => window.fixture.calls)).toEqual(before);
+  expect(await plot.evaluate((element) => element.isConnected)).toBe(false);
+  await page.evaluate(() => Object.values(window.fixture.holds).forEach((release) => release()));
+  await expectScores(temp);
+  await expect(temp.getByRole("columnheader", { name: "Place for Days 2–5", exact: true }))
+    .toHaveAttribute("aria-sort", "ascending");
+  await expect(placeCell(temp, "GFS", "2-5")).toHaveText("1");
+  await expect(orderChoice(page, "2–5")).toBeFocused();
+  await expect(observations).toBeVisible();
+  const currentPlot = await observations.elementHandle();
+  await page.keyboard.press("ArrowRight");
+  await expect(orderChoice(page, "6–9")).toBeFocused();
+  await expect(page).toHaveURL(/\?other=keep&order=6-9#precipitation$/);
+  expect(await currentPlot.evaluate((element) => element.isConnected)).toBe(true);
+  expect(await page.evaluate(() => window.fixture.calls)).toEqual(before);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(orderChoice(page, "6–9")).toBeChecked();
+  await expectScores(temp);
+  await expect(temp.getByRole("columnheader", { name: "Place for Days 6–9", exact: true }))
+    .toHaveAttribute("aria-sort", "ascending");
 });
 
 async function publishedRows(page, url, sql) {
@@ -225,7 +362,7 @@ test("all published series render after changing each country lookback", async (
   }
 });
 
-test("Washington station means, coverage and first-48-hour ranks agree with independent calculations", async ({ page }) => {
+test("Washington station means, coverage and places across the forecast agree with independent calculations", async ({ page }) => {
   const module = await gotoScorecard(page, WASHINGTON);
   await expectScores(comparison(page, "Temperature", "RMSE"));
   const stations = new Set(await page.locator("#station-list a").evaluateAll((links) =>
@@ -279,7 +416,7 @@ test("Washington station means, coverage and first-48-hour ranks agree with inde
     SELECT model, lead_time, avg(value) AS score
     FROM ${STATS}
     WHERE isfinite(value) AND "window" IN (${180 * DAY}, ${180 * DAY / 1000})
-      AND variable = '${TEMP}' AND metric = 'RMSE' AND lead_time IN (0, ${DAY})
+      AND variable = '${TEMP}' AND metric = 'RMSE' AND lead_time BETWEEN 0 AND ${9 * DAY}
       AND station_id IN (${stateStations})
     GROUP BY model, lead_time
   `);
@@ -288,18 +425,26 @@ test("Washington station means, coverage and first-48-hour ranks agree with inde
     if (!scores.has(model)) scores.set(model, []);
     scores.get(model)[lead_time / DAY] = score;
   }
-  const baseline = scores.get("ECMWF IFS ENS");
-  const advantages = new Map();
-  for (const [model, [first, second]] of scores) {
-    if (first !== undefined && second !== undefined) {
-      advantages.set(model, (1 - (first / baseline[0] + second / baseline[1]) / 2) * 100);
-    }
-  }
   const table = comparison(page, "Temperature", "RMSE");
-  for (const [model, rowHeader] of [["NOAA GFS", "GFS"], ["ECMWF IFS ENS", /IFS ENS.*reference/i]]) {
-    expect(advantages.has(model)).toBe(true);
-    const rank = 1 + [...advantages.values()].filter((value) => value > advantages.get(model) + 1e-10).length;
-    await expect(modelRow(table, rowHeader).getByRole("cell").first()).toHaveText(String(rank));
+  for (const [start, end] of [[0, 1], [2, 5], [6, 9]]) {
+    const leads = Array.from({ length: end - start + 1 }, (_, index) => start + index);
+    const complete = [...scores].flatMap(([model, days]) => leads.every((day) => Number.isFinite(days[day]))
+      ? [[model, leads.reduce((sum, day) => sum + Math.abs(days[day]), 0) / leads.length]] : []);
+    complete.sort((a, b) => a[1] - b[1]);
+    const places = new Map();
+    let leader;
+    let place;
+    for (const [index, [model, mean]] of complete.entries()) {
+      if (leader === undefined || mean > leader && mean >= leader * 1.01) {
+        leader = mean;
+        place = index + 1;
+      }
+      places.set(model, place);
+    }
+    for (const [model, rowHeader] of [["NOAA GFS", "GFS"], ["ECMWF IFS ENS", /IFS ENS.*reference/i]]) {
+      expect(places.has(model)).toBe(true);
+      await expect(placeCell(table, rowHeader, `${start}-${end}`)).toHaveText(String(places.get(model)));
+    }
   }
 });
 
@@ -382,7 +527,7 @@ function fixtureConnection(connection, stored, stats, date, microsecondsPerDay, 
   };
 }
 
-async function useFixture(page, { descendingLeads = false } = {}) {
+async function useFixture(page, extraRows = [], { descendingLeads = false } = {}) {
   const rows = [
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 180, 2],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 180, 4],
@@ -502,6 +647,7 @@ async function useFixture(page, { descendingLeads = false } = {}) {
     ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 1, 90, 2],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 14, 1.4],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 30, 3],
+    ...extraRows,
   ];
   const values = rows.map(([station, variable, metric, model, lead, days, value]) => {
     // Exercise the prior microsecond encoding for the 14-day lookback.
@@ -535,7 +681,7 @@ async function useFixture(page, { descendingLeads = false } = {}) {
 
 test("phone Sites includes hidden scored days and omits coverage gaps from its detail", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await useFixture(page, { descendingLeads: true });
+  await useFixture(page, [], { descendingLeads: true });
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
   await expectScores(rmse);
@@ -697,7 +843,7 @@ test("unavailable symbols align with the bar and reference labels stay legible a
     }
   }
 
-  for (const width of [556, 600, 355, 359, 360, 515, 516, 555, 680, 681, 755, 756, 773, 774, 1280]) {
+  for (const width of [556, 600, 355, 359, 360, 515, 516, 546, 555, 680, 681, 755, 756, 773, 774, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     for (const [table, title] of [[bias, "Bias"], [ets, "ETS"], [frequency, "Frequency Bias"]]) {
       const measured = await modelRow(table, /IFS ENS.*reference/i).evaluate((row) => {
@@ -870,7 +1016,10 @@ test("bars start at IFS ENS and reach both endpoints with the metric-specific kn
 });
 
 test("indistinguishable printed scores keep a visible direction on phone and in paired tables", async ({ page }) => {
-  await useFixture(page);
+  await useFixture(page, [
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 6, 180, 2],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 6, 180, 1.99],
+  ]);
   await page.setViewportSize({ width: 360, height: 800 });
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
@@ -879,7 +1028,7 @@ test("indistinguishable printed scores keep a visible direction on phone and in 
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ colorScheme: theme });
     for (const [table, model, day, direction] of [
-      [rmse, "GFS", 7, "better"],
+      [rmse, "GFS", width === 360 ? 6 : 7, "better"],
       [rmse, "GEFS", 0, "worse"],
       [bias, "GFS", 9, "better"],
       [bias, "GEFS", 9, "worse"],

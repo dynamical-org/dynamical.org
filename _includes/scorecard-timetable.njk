@@ -25,6 +25,21 @@
     padding: 0;
     border: 0;
   }
+  .scorecard fieldset + fieldset {
+    margin-top: 0.7rem;
+  }
+  #scorecard-order legend {
+    padding: 0;
+    margin-bottom: 0.25rem;
+  }
+  #scorecard-order label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  #scorecard-order input {
+    margin: 0;
+  }
   .scorecard .small-note {
     max-width: 100ch;
     margin: 0.65rem 0;
@@ -55,7 +70,7 @@
     --rule: color-mix(in srgb, var(--text-color) 16%, transparent);
     --worse: color-mix(in srgb, var(--text-color) 48%, var(--bg-color));
     --better: color-mix(in srgb, var(--text-color) 74%, var(--bg-color));
-    --rank-width: 3.2rem;
+    --place-width: 2.6rem;
     --model-width: 11rem;
     --sites-width: 6.7rem;
     --row-height: 2.6rem;
@@ -63,7 +78,7 @@
     font-size: 1.2rem;
   }
   .scorecard-tables .scorecard-table {
-    --rank-width: 2.3rem;
+    --place-width: 2.3rem;
     --model-width: 8rem;
     --sites-width: 4rem;
     --row-height: 2rem;
@@ -99,12 +114,8 @@
     font-weight: 500;
     color: var(--muted-text);
   }
-  .scorecard-table tr > :first-child {
-    width: var(--rank-width);
-    color: var(--muted-text);
-    text-align: start;
-  }
-  .scorecard-table tr > th:nth-child(2) {
+  .scorecard-table thead tr:first-child > th:first-child,
+  .scorecard-table th[scope="row"] {
     width: var(--model-width);
     text-align: start;
     font-weight: 500;
@@ -115,11 +126,44 @@
     color: var(--muted-text);
     font-size: 0.9em;
   }
-  .scorecard-table tr > :last-child:not([data-day]) {
+  .scorecard-table th[aria-label="Stations"],
+  .scorecard-table td:last-child:not([data-day]) {
     width: var(--sites-width);
     font-size: 0.9em;
     color: var(--muted-text);
     overflow-wrap: normal;
+  }
+  .scorecard-table th[scope="colgroup"] {
+    width: calc(3 * var(--place-width));
+  }
+  .scorecard-table thead :is(th[scope="colgroup"], th[data-place]) {
+    height: auto;
+  }
+  .scorecard-table [data-place] {
+    padding-inline: 0;
+    color: var(--muted-text);
+    white-space: nowrap;
+    font-size: 0.95em;
+  }
+  .scorecard-table [data-order="0-1"] [data-place="0-1"],
+  .scorecard-table [data-order="2-5"] [data-place="2-5"],
+  .scorecard-table [data-order="6-9"] [data-place="6-9"] {
+    color: var(--text-color);
+    font-weight: 650;
+  }
+  .scorecard-table tr:has(> th[scope="rowgroup"]) {
+    border-block: 1px solid var(--border-muted-color);
+  }
+  .scorecard-table th[scope="rowgroup"] {
+    color: var(--muted-text);
+    font-weight: 500;
+  }
+  .scorecard-table th[scope="rowgroup"] > span {
+    position: absolute;
+    inset-inline-start: 0.2rem;
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
   }
   .scorecard-table [data-reference] {
     background: var(--surface-muted);
@@ -210,7 +254,7 @@
       display: none;
     }
   }
-  @container scorecard-table (width < 72rem) {
+  @container scorecard-table (width < 76rem) {
     .scorecard-table [data-reference] [data-day] > :first-child {
       position: absolute;
       top: calc(0.25rem + var(--label-line, 0) * 1.3rem);
@@ -249,8 +293,8 @@
       --label-line: 1;
     }
   }
-  /* At the narrowest widths and in paired panels, leave two clear days between labels on each line. */
-  @container scorecard (width < 32.4rem) {
+  /* Leave two clear days between labels on each line in narrow tables. */
+  @container scorecard (width < 40rem) {
     .scorecard-table [data-reference] > :first-child {
       height: 5rem;
     }
@@ -264,19 +308,36 @@
       --label-line: 2;
     }
   }
-  /* Two 36rem panels and their 1.8rem gutter. */
-  @container scorecard (width >= 73.8rem) {
-    .scorecard-tables [data-reference] > :first-child {
+  @container scorecard (48rem <= width < 51rem) {
+    .scorecard-table [data-reference] > :first-child {
       height: 5rem;
     }
-    .scorecard-tables [data-reference] :nth-child(3n + 1 of [data-day]) {
+    .scorecard-table [data-reference] :nth-child(3n + 1 of [data-day]) {
       --label-line: 0;
     }
-    .scorecard-tables [data-reference] :nth-child(3n + 2 of [data-day]) {
+    .scorecard-table [data-reference] :nth-child(3n + 2 of [data-day]) {
       --label-line: 1;
     }
-    .scorecard-tables [data-reference] :nth-child(3n of [data-day]) {
+    .scorecard-table [data-reference] :nth-child(3n of [data-day]) {
       --label-line: 2;
+    }
+  }
+  /* Paired 36rem panels keep ten days, so stagger over four lines. */
+  @container scorecard (width >= 73.8rem) {
+    .scorecard-tables [data-reference] > :first-child {
+      height: 6.2rem;
+    }
+    .scorecard-tables [data-reference] :nth-child(4n + 1 of [data-day]) {
+      --label-line: 0;
+    }
+    .scorecard-tables [data-reference] :nth-child(4n + 2 of [data-day]) {
+      --label-line: 1;
+    }
+    .scorecard-tables [data-reference] :nth-child(4n + 3 of [data-day]) {
+      --label-line: 2;
+    }
+    .scorecard-tables [data-reference] :nth-child(4n of [data-day]) {
+      --label-line: 3;
     }
   }
   #model-key dl {
@@ -298,7 +359,7 @@
   }
   @media (max-width: 680px) {
     .scorecard-table {
-      --rank-width: 2rem;
+      --place-width: 2.3rem;
       --model-width: 7.2rem;
       --sites-width: 4.1rem;
       font-size: 1.05rem;
@@ -332,6 +393,12 @@
       {{ lookback("window", "Lookback", "temperature-rmse temperature-tables precipitation-ets precipitation-tables") }}
     {% endif %}
   </fieldset>
+  <fieldset id="scorecard-order">
+    <legend>Order rows by</legend>
+    <label><input type="radio" name="order" value="0-1" checked> Days 0–1</label>
+    <label><input type="radio" name="order" value="2-5"> Days 2–5</label>
+    <label><input type="radio" name="order" value="6-9"> Days 6–9</label>
+  </fieldset>
   <nav aria-label="On this scorecard">
     <ul>
       <li><a href="#temperature-rmse">Temperature</a></li>
@@ -348,8 +415,9 @@
     </ul>
   </nav>
   <p class="small-note">
-    Day 0 is the first 24 hours after initialization. Rank averages the gaps on Days 0 and 1 and requires both.
-    Ties share a rank.
+    Day 0 is the first 24 hours after initialization. Place averages daily distances from perfect and requires every
+    day in the range, even hidden days. For display, exact ties and averages less than 1% above the best at a place
+    share it. Days 0–1 is the default because all models forecast it.
   </p>
   <p class="small-note">
     The shaded row shows the IFS ENS scores. Right is better and left is worse than IFS ENS.
@@ -357,15 +425,15 @@
     Tone is strongest for best scores, then other gains, then losses.
     Slashes mark scores beyond the left end. Underlined IFS ENS scores are best.
   </p>
-  <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 4, 7 and 9 at this width.</p>
+  <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 5, 6 and 9 at this width.</p>
   <h2 class="visually-hidden">Primary scores</h2>
   <div class="scorecard-primary">
     <div id="temperature-rmse"><p role="status">Loading…</p></div>
     <div id="precipitation-ets"><p role="status">Loading…</p></div>
   </div>
   <p class="small-note">
-    — in the rank column means unranked. In day columns, — means beyond the full-day forecast horizon,
-    · means score unavailable, and × means the IFS ENS score is missing or perfect.
+    — in a place column means a score is missing for at least one day in that range. In day columns, — means beyond the
+    full-day forecast horizon, · means score unavailable, and × means the IFS ENS score is missing or perfect.
   </p>
   {% if not station %}
     <p class="small-note">Sites shows the fewest stations contributing on any scored day for that model. Station sets can differ by model and day.</p>
