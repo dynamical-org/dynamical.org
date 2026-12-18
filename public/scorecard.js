@@ -700,10 +700,13 @@ function timetable(panel, aggregate, windowDays, order) {
   const body = table.createTBody();
   const missingBody = element("tbody");
   const divider = missingBody.insertRow();
-  const missingLabel = element("span");
-  const missingHeader = header(undefined, "rowgroup");
-  missingHeader.append(missingLabel);
-  divider.append(missingHeader);
+  // Match the two column counts so the divider cannot add columns when days are hidden.
+  const fixedColumns = 1 + ranges.length + Number(aggregate);
+  for (const dayCount of [COMPACT_DAYS.size, LEAD_DAYS]) {
+    const heading = header(undefined, "rowgroup");
+    heading.colSpan = fixedColumns + dayCount;
+    divider.append(heading);
+  }
   const rows = new Map();
   for (const entry of places.defaultRows) {
     const { model, scores } = entry;
@@ -733,7 +736,7 @@ function timetable(panel, aggregate, windowDays, order) {
     body.replaceChildren(...places.byRange.get(range).map((entry) => rows.get(entry)));
     const missing = places.defaultRows.filter((entry) => entry.places[range] === undefined);
     if (missing.length) {
-      missingLabel.textContent = `Missing one or more scores for ${orderLabel(range)}`;
+      for (const heading of divider.cells) heading.textContent = `No place for ${orderLabel(range)}`;
       missingBody.replaceChildren(divider, ...missing.map((entry) => rows.get(entry)));
       table.append(missingBody);
     } else {

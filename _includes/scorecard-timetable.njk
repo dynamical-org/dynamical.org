@@ -126,7 +126,7 @@
     color: var(--muted-text);
     font-size: 0.9em;
   }
-  .scorecard-table th[aria-label="Stations"],
+  .scorecard-table thead tr:first-child > th:last-child:not([data-day]),
   .scorecard-table td:last-child:not([data-day]) {
     width: var(--sites-width);
     font-size: 0.9em;
@@ -151,19 +151,14 @@
     color: var(--text-color);
     font-weight: 650;
   }
-  .scorecard-table tr:has(> th[scope="rowgroup"]) {
-    border-block: 1px solid var(--border-muted-color);
-  }
   .scorecard-table th[scope="rowgroup"] {
+    border-block: 1px solid var(--border-muted-color);
     color: var(--muted-text);
     font-weight: 500;
+    text-align: start;
   }
-  .scorecard-table th[scope="rowgroup"] > span {
-    position: absolute;
-    inset-inline-start: 0.2rem;
-    top: 50%;
-    transform: translateY(-50%);
-    white-space: nowrap;
+  .scorecard-table th[scope="rowgroup"]:first-child {
+    display: none;
   }
   .scorecard-table [data-reference] {
     background: var(--surface-muted);
@@ -284,6 +279,12 @@
       display: block;
     }
     .scorecard-table [data-extra-day] {
+      display: none;
+    }
+    .scorecard-table th[scope="rowgroup"]:first-child {
+      display: table-cell;
+    }
+    .scorecard-table th[scope="rowgroup"]:last-child {
       display: none;
     }
     .scorecard-table [data-reference] :nth-child(odd of [data-day]:not([data-extra-day])) {
@@ -415,9 +416,8 @@
     </ul>
   </nav>
   <p class="small-note">
-    Day 0 is the first 24 hours after initialization. Place averages daily distances from perfect and requires every
-    day in the range, even hidden days. For display, exact ties and averages less than 1% above the best at a place
-    share it. Days 0–1 is the default because all models forecast it.
+    Day 0 covers the first 24 hours after initialization. The bold place column orders models by average distance
+    from perfect across all days in its range, including hidden days. Days 0–1 is the default because all models reach Day 1.
   </p>
   <p class="small-note">
     The shaded row shows the IFS ENS scores. Right is better and left is worse than IFS ENS.
@@ -432,7 +432,11 @@
     <div id="precipitation-ets"><p role="status">Loading…</p></div>
   </div>
   <p class="small-note">
-    — in a place column means a score is missing for at least one day in that range. In day columns, — means beyond the
+    For display, models share a place if they tie or their average distance from perfect is less than 1% higher than
+    the first model’s in that place. Near zero, ETS scores that share a place can differ substantially in relative terms.
+  </p>
+  <p class="small-note">
+    — in a place column means the forecast ends early or a score is missing in that range. In day columns, — means beyond the
     full-day forecast horizon, · means score unavailable, and × means the IFS ENS score is missing or perfect.
   </p>
   {% if not station %}

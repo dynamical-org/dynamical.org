@@ -116,6 +116,23 @@ test("phone tables show a shared set of days through Day 9, including the last R
     await expect(table.getByRole("columnheader", { name: /^Day / })).toHaveCount(10);
   }
   await expect(note).toBeHidden();
+
+  await orderChoice(page, "6–9").check();
+  for (const width of [360, 556, 774, 800, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const table of [rmse, ets, compact]) {
+      const divider = table.getByRole("rowheader", { name: /Days 6–9/ });
+      await expect(divider).toBeVisible();
+      const { x, width: tableWidth } = await table.boundingBox();
+      const heading = await divider.boundingBox();
+      const sites = await table.getByRole("columnheader", { name: "Stations" }).boundingBox();
+      expect(heading.x, `divider start at ${width}px`).toBeCloseTo(x, 0);
+      expect(heading.width, `divider width at ${width}px`).toBeCloseTo(tableWidth, 0);
+      expect(sites.x + sites.width, `Sites end at ${width}px`).toBeCloseTo(x + tableWidth, 0);
+      await expect(dayCell(table, /IFS ENS.*reference/i, 9)).toBeVisible();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
 });
 
 const TEMP = "temperature_2m";
@@ -188,7 +205,7 @@ test("places require every forecast day, use each model's own scores, and keep i
   await expect(placeCell(table, reference, "6-9")).toHaveAccessibleName("No place");
   await expect(placeCell(table, "GEFS", "6-9")).toHaveText("1");
   await expect(placeCell(table, "GFS", "6-9")).toHaveText("2");
-  await expect(table.getByText("Missing one or more scores for Days 6–9", { exact: true })).toBeVisible();
+  await expect(table.getByRole("rowheader", { name: /Days 6–9/ })).toBeVisible();
   expect(await forecastOrder(table)).toEqual(["GEFS", "GFS", ...defaultOrder.filter((model) => !["GEFS", "GFS"].includes(model))]);
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(dayCell(table, "GFS", 2)).toHaveAccessibleName(/0\.00 °C.*100% better.*best/i);
@@ -217,16 +234,21 @@ test("missing and zero IFS ENS scores suppress comparison bars but leave complet
   await expect(placeCell(raw, /IFS ENS.*reference/i, "0-1")).toHaveText("1");
 });
 
-test("shared places skip numbers, separate the one-percent boundary, and cannot chain or absorb a positive distance at zero", async ({ page }) => {
+test("shared places preserve unrounded order, skip numbers, and separate the one-percent boundary", async ({ page }) => {
   const scores = (variable, metric, models) => models.flatMap(([model, a, b = a]) =>
     [a, b].map((score, lead) => ["YKM", variable, metric, model, lead, 7, score]));
   await useFixture(page, [
     ...scores(TEMP, "RMSE", [
-      ["NOAA GEFS", 0.3], ["NOAA GFS", 0.3], ["NOAA HRRR", 0.302],
+      ["NOAA GEFS", 0.3001], ["NOAA GFS", 0.3001], ["NOAA HRRR", 0.3],
       ["NOAA RRFS, virtual", 0.303], ["NOAA REFS, virtual", 0.304], ["ECMWF IFS ENS", 0.309],
     ]),
     ...scores(TEMP, "Bias", [
-      ["NOAA GFS", -0.2, 0.2], ["NOAA HRRR", 0.099, 0.099], ["ECMWF IFS ENS", 0.1, 0.1],
+      // The exact one-percent boundary rounds slightly below 1.01 in a floating-point ratio.
+      ["NOAA GFS", -0.2, 0.2], ["NOAA HRRR", 0.07], ["ECMWF IFS ENS", 0.0707],
+    ]),
+    ...scores(TEMP, "CRPS", [
+      ["NOAA GEFS", 0.6], ["NOAA RRFS ENS, virtual", 0.7], ["ECMWF IFS ENS", 0.8],
+      ["ECMWF AIFS ENS", 0.9], ["Google WeatherNext 2, virtual", 1],
     ]),
     ...scores(PRECIP, "FrequencyBias", [
       ["NOAA GFS", 0.8, 1.2], ["NOAA HRRR", 1.099, 1.099], ["ECMWF IFS ENS", 1.1, 1.1],
@@ -244,10 +266,19 @@ test("shared places skip numbers, separate the one-percent boundary, and cannot 
     for (const [model, place] of entries) await expect(placeCell(table, model, "0-1")).toHaveText(String(place));
   };
   await expectPlaces(rmse, [["GFS", 1], ["GEFS", 1], ["HRRR", 1], ["RRFS", 4], ["REFS", 4], [reference, 6]]);
-  expect((await forecastOrder(rmse)).slice(0, 6)).toEqual(["GFS", "GEFS", "HRRR", "RRFS", "REFS", "IFS ENS"]);
-  await expectPlaces(comparison(page, "Temperature", "Bias"), [["HRRR", 1], [reference, 2], ["GFS", 3]]);
+  expect((await forecastOrder(rmse)).slice(0, 6)).toEqual(["HRRR", "GFS", "GEFS", "RRFS", "REFS", "IFS ENS"]);
+  const bias = comparison(page, "Temperature", "Bias");
+  await expectPlaces(bias, [["HRRR", 1], [reference, 2], ["GFS", 3]]);
   await expectPlaces(comparison(page, "Precipitation", "Frequency Bias"), [["HRRR", 1], [reference, 2], ["GFS", 3]]);
   await expectPlaces(comparison(page, "Precipitation", "HSS"), [["GFS", 1], ["HRRR", 1], [reference, 3]]);
+  const crps = comparison(page, "Temperature", "CRPS");
+  await expectScores(crps);
+  const divider = crps.getByRole("rowheader", { name: /Days / });
+  await expect(divider).toHaveCount(0);
+  await orderChoice(page, "6–9").check();
+  await expect(divider).toBeVisible();
+  await orderChoice(page, "0–1").check();
+  await expect(divider).toHaveCount(0);
 });
 
 test("one keyboard order survives late station lookbacks and deep links without reloading scores or observations", async ({ page }) => {
@@ -426,10 +457,26 @@ test("Washington station means, coverage and places across the forecast agree wi
     scores.get(model)[lead_time / DAY] = score;
   }
   const table = comparison(page, "Temperature", "RMSE");
+  // Use the rows this table actually admits and the full forecast lengths
+  // published in the Models key. Place numbers still come from the query above.
+  const models = await table.locator("tbody th[scope=row]").evaluateAll((headers) => {
+    const key = new Map([...document.querySelectorAll("#model-key dt")].map((term) => [term.textContent, term.nextElementSibling]));
+    return headers.map((header) => {
+      const short = header.firstChild.textContent;
+      const description = key.get(short);
+      const name = description.firstElementChild.textContent;
+      const detail = description.querySelector("small")?.textContent;
+      const duration = detail?.split(" · ").map((part) => part.match(/^(\d+) (days|hours)$/)).find(Boolean);
+      return { short, name, hours: duration ? Number(duration[1]) * (duration[2] === "days" ? 24 : 1) : Infinity };
+    });
+  });
   for (const [start, end] of [[0, 1], [2, 5], [6, 9]]) {
     const leads = Array.from({ length: end - start + 1 }, (_, index) => start + index);
-    const complete = [...scores].flatMap(([model, days]) => leads.every((day) => Number.isFinite(days[day]))
-      ? [[model, leads.reduce((sum, day) => sum + Math.abs(days[day]), 0) / leads.length]] : []);
+    const complete = models.flatMap(({ short, name, hours }) => {
+      const days = scores.get(name) ?? scores.get(name + ", virtual");
+      if (hours < 24 * (end + 1) || !leads.every((day) => Number.isFinite(days?.[day]))) return [];
+      return [[short, leads.reduce((sum, day) => sum + Math.abs(days[day]), 0) / leads.length]];
+    });
     complete.sort((a, b) => a[1] - b[1]);
     const places = new Map();
     let leader;
@@ -441,9 +488,11 @@ test("Washington station means, coverage and places across the forecast agree wi
       }
       places.set(model, place);
     }
-    for (const [model, rowHeader] of [["NOAA GFS", "GFS"], ["ECMWF IFS ENS", /IFS ENS.*reference/i]]) {
-      expect(places.has(model)).toBe(true);
-      await expect(placeCell(table, rowHeader, `${start}-${end}`)).toHaveText(String(places.get(model)));
+    for (const { short } of models) {
+      const rowHeader = short === "IFS ENS" ? /IFS ENS.*reference/i : short;
+      const cell = placeCell(table, rowHeader, `${start}-${end}`);
+      if (places.has(short)) await expect(cell).toHaveText(String(places.get(short)));
+      else await expect(cell).toHaveAccessibleName("No place");
     }
   }
 });
@@ -851,7 +900,8 @@ test("unavailable symbols align with the bar and reference labels stay legible a
         const labels = [...row.querySelectorAll("td[data-day] > :first-child")]
           .filter((label) => label.getClientRects().length)
           .map((label) => ({ text: label.textContent, box: label.getBoundingClientRect() }));
-        const neighbors = [row.querySelector("th"), row.lastElementChild].flatMap((cell) => {
+        const places = [...row.querySelectorAll("td[data-place]")].map((cell) => cell.firstElementChild ?? cell);
+        const neighbors = [row.querySelector("th"), ...places, row.lastElementChild].flatMap((cell) => {
           const range = document.createRange();
           range.selectNodeContents(cell);
           return Array.from(range.getClientRects(), (box) => ({ text: cell.textContent, box }));
