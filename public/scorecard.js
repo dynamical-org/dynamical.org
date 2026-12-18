@@ -410,14 +410,6 @@ function advantage(score, reference, { percent }) {
   return percent ? 100 * (gap / reference.value) : gap;
 }
 
-function perfectDistanceReduction(score, reference, target) {
-  // Subtract on the same side of the target before shifting the origin.
-  // Computing 1 − score twice would erase small differences near zero skill.
-  if (score.value <= target && reference.value <= target) return score.value - reference.value;
-  if (score.value >= target && reference.value >= target) return reference.value - score.value;
-  return reference.perfectDistance - score.perfectDistance;
-}
-
 function drawComparison(cell, fraction, knee, clipped, direction) {
   const track = decorative(element("span"));
   track.className = "score-gap";
@@ -585,21 +577,21 @@ function gapCell(score, panel, model, day, aggregate) {
     cell.append(decorative(element(leading ? "strong" : "span", "×")));
     comparison = "IFS ENS score unavailable";
   } else {
-    const gap = perfectDistanceReduction(score, baseline, config.perfect);
+    const gap = advantage(score, baseline, config);
     const direction = gap === 0 ? "equal" : gap > 0 ? "better" : "worse";
     const referenceDistance = baseline.perfectDistance;
     if (referenceDistance === 0) {
       cell.append(decorative(element(leading ? "strong" : "span", "×")));
       comparison = config.percent ? "IFS ENS is perfect, so no percent gap" : "IFS ENS is perfect";
     } else {
-      const fraction = gap / referenceDistance;
+      const fraction = config.percent ? gap / 100 : gap / referenceDistance;
       // Allow rounding through the target subtraction and division at the left endpoint.
       const clipped = fraction < -1 - 4 * Number.EPSILON;
       drawComparison(cell, fraction, config.direction === "higher" ? 0.15 : 0.30, clipped, direction);
       if (clipped) comparison = "beyond the scale";
     }
-    if (!(config.percent && referenceDistance === 0)) {
-      const size = scoreMagnitude.format(Math.abs(config.percent ? 100 * (gap / referenceDistance) : gap));
+    if (gap !== null) {
+      const size = scoreMagnitude.format(Math.abs(gap));
       const amount = config.percent ? `${size}%` : `${size} ${gapUnit}`;
       const relative = gap === 0 ? "Equal to IFS ENS" : `${amount} ${direction} than IFS ENS`;
       comparison = comparison ? `${relative}, ${comparison}` : relative;

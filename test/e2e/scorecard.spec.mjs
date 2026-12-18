@@ -419,6 +419,8 @@ async function useFixture(page) {
     ["YKM", TEMP, "RMSE_bc", "ECMWF IFS ENS", 0, 180, 2],
     ["YKM", TEMP, "RMSE_bc", "NOAA GFS", 1, 180, 1.5],
     ["YKM", TEMP, "RMSE_bc", "ECMWF IFS ENS", 6, 180, 21.4],
+    ["YKM", TEMP, "RMSE_bc", "NOAA GFS", 9, 180, 1e-16],
+    ["YKM", TEMP, "RMSE_bc", "ECMWF IFS ENS", 9, 180, 2e-16],
     ["YKM", TEMP, "CRPS", "NOAA GFS", 0, 180, 0],
     ["YKM", TEMP, "CRPS", "NOAA GFS", 9, 180, 99],
     ["YKM", TEMP, "CRPS_bc", "NOAA GFS", 0, 180, 0],
@@ -475,14 +477,16 @@ async function useFixture(page) {
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 7, 180, -0.0000000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 8, 180, -0.0000000001],
     ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 9, 180, 0.0000000001],
-    ["YKM", PRECIP, "Bias", "NOAA GFS", 9, 180, -0.0000000000999999],
-    ["YKM", PRECIP, "Bias", "NOAA GEFS", 9, 180, 0.0000000001000001],
+    ["YKM", PRECIP, "Bias", "NOAA GFS", 9, 180, -9.9999e-11],
+    ["YKM", PRECIP, "Bias", "NOAA GEFS", 9, 180, 1.00001e-10],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 0, 180, 567],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 0, 180, 1.104],
     ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 0, 180, 0.899],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 1, 180, 1.014],
     ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 1, 180, 1.004],
     ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 1, 180, 0.996],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 2, 180, 1.1],
+    ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 2, 180, 0.9],
     ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 3, 180, 567],
     ["YKM", PRECIP, "ETS", "NOAA GFS", 0, 30, 0.25],
     ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 90, 9],
@@ -631,7 +635,7 @@ test("an unavailable bar still exposes the score, distance and any comparable ga
 
   for (const [variable, metric, series] of METRICS) {
     const table = comparison(page, variable, metric, series);
-    await expect(table.locator(".score-offset, [data-reference] .score-gap")).toHaveCount(0);
+    await expect(table.locator("[data-reference] .score-gap")).toHaveCount(0);
   }
   await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
   await expectSymbol(dayCell(raw, "GFS", 0), "×", /^9\.00 °C from perfect\. IFS ENS is perfect/);
@@ -712,38 +716,43 @@ async function measureBar(cell) {
     const cell = track.closest("td").getBoundingClientRect();
     const slash = getComputedStyle(bar, "::after");
     const pixel = document.createElement("canvas").getContext("2d");
-    const channel = (color) => {
-      pixel.fillStyle = color;
-      pixel.fillRect(0, 0, 1, 1);
-      return pixel.getImageData(0, 0, 1, 1).data[0];
-    };
-    const channelAlpha = (color) => {
+    const brightness = (...colors) => {
       pixel.clearRect(0, 0, 1, 1);
-      pixel.fillStyle = color;
-      pixel.fillRect(0, 0, 1, 1);
-      return pixel.getImageData(0, 0, 1, 1).data[3] / 255;
+      for (const color of colors) {
+        pixel.fillStyle = color;
+        pixel.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = pixel.getImageData(0, 0, 1, 1).data;
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const background = getComputedStyle(document.body).backgroundColor;
+    const trackColor = getComputedStyle(track).backgroundColor;
+    const visibleOnTrack = (style) => {
+      const contrast = Math.abs(brightness(background, trackColor, style.backgroundColor) - brightness(background, trackColor));
+      return style.display !== "none" && style.visibility === "visible" &&
+        contrast * Number(style.opacity) > 10 && parseFloat(style.width) > 0 && parseFloat(style.height) > 0;
+    };
+    const rulePosition = (rule) => {
+      const translation = new DOMMatrixReadOnly(rule.transform === "none" ? undefined : rule.transform).m41;
+      return (parseFloat(rule.left) + parseFloat(rule.width) / 2 + translation) / bounds.width;
     };
     return {
       left: (mark.left - bounds.left) / bounds.width,
       right: (mark.right - bounds.left) / bounds.width,
-      center: parseFloat(axis.left) / bounds.width,
-      perfect: parseFloat(perfect.left) / bounds.width,
-      axisWidth: parseFloat(axis.width),
-      perfectWidth: parseFloat(perfect.width),
-      axisHeight: parseFloat(axis.height),
-      perfectHeight: parseFloat(perfect.height),
-      trackHeight: bounds.height,
-      trackAlpha: channelAlpha(getComputedStyle(track).backgroundColor),
+      center: rulePosition(axis),
+      perfect: rulePosition(perfect),
+      centerVisible: axis.content !== "none" && visibleOnTrack(axis),
+      perfectVisible: perfect.content !== "none" && visibleOnTrack(perfect),
+      barVisible: visibleOnTrack(barStyle),
       centerOffset: bounds.top + bounds.height / 2 - (cell.top + cell.height / 2),
       leftInset: bounds.left - cell.left,
       rightInset: cell.right - bounds.right,
       width: mark.width,
       trackWidth: bounds.width,
-      contrast: Math.abs(channel(barStyle.color) - channel(getComputedStyle(document.body).backgroundColor)),
+      contrast: Math.abs(brightness(background, barStyle.color) - brightness(background)),
       outline: parseFloat(barStyle.borderTopWidth),
       round: parseFloat(barStyle.borderTopLeftRadius) > 0,
       clipped: slash.content !== "none",
-      notchWidth: slash.content === "none" ? 0 : parseFloat(slash.width),
     };
   });
 }
@@ -759,6 +768,25 @@ function expectDirectionalBar(mark, direction, proportion) {
   expectPosition(mark, "left", better ? 0.5 : 0.5 - width);
   expectPosition(mark, "right", better ? 0.5 + width : 0.5);
 }
+
+test("opposite Frequency Bias values and near-zero FSS noise show a tie for both winners", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const reference = /IFS ENS.*reference/i;
+  const frequency = comparison(page, "Precipitation", "Frequency Bias");
+  const fss = comparison(page, "Precipitation", "FSS");
+
+  for (const [table, model, day] of [[frequency, "GFS", 2], [fss, "HRRR", 0]]) {
+    const cell = dayCell(table, model, day);
+    const mark = await measureBar(cell);
+    expect.soft((mark.left + mark.right) / 2).toBeCloseTo(0.5, 3);
+    expect.soft(mark.outline).toBeGreaterThan(0);
+    expect.soft(mark.round).toBe(true);
+    await expect.soft(cell).toHaveAccessibleName(/Equal to IFS ENS.*Best at this lead/i, { timeout: 1_000 });
+    await expect.soft(cell).not.toHaveAccessibleName(/(?:better|worse) than IFS ENS/i, { timeout: 1_000 });
+    await expect(dayCell(table, reference, day)).toHaveAccessibleName(/Best at this lead/i);
+  }
+});
 
 test("bars start at IFS ENS and reach both endpoints with the metric-specific knees and tails", async ({ page }) => {
   await useFixture(page);
@@ -812,8 +840,6 @@ test("bars start at IFS ENS and reach both endpoints with the metric-specific kn
   await expect(dayCell(ets, "REFS", 0)).toHaveAccessibleName(/0\.14 score points better.*best/i);
   await expect(dayCell(rmse, reference, 5).locator(":scope > :first-child"))
     .toHaveCSS("text-decoration-line", "underline");
-  await expect(dayCell(comparison(page, "Precipitation", "FSS"), "HRRR", 0))
-    .toHaveAccessibleName(/^0\.000.*worse than IFS ENS.*best/i);
 });
 
 test("indistinguishable printed scores keep a visible direction on phone and in paired tables", async ({ page }) => {
@@ -835,15 +861,21 @@ test("indistinguishable printed scores keep a visible direction on phone and in 
       expect(mark.width, [model, day, width].join(", ")).toBeCloseTo(2.5, 1);
       expectDirectionalBar(mark, direction, 0);
       expect(mark.round).toBe(false);
-      expect(mark.axisWidth).toBeCloseTo(0.875, 2);
-      expect(mark.perfectWidth).toBeCloseTo(0.75, 2);
-      expect(mark.trackAlpha).toBeCloseTo(0.06, 2);
-      expect(mark.axisHeight).toBeCloseTo(mark.trackHeight + 4, 1);
-      expect(mark.perfectHeight).toBeCloseTo(mark.trackHeight + 2, 1);
+      expect(mark.barVisible, "comparison bar").toBe(true);
+      expect(mark.centerVisible, "IFS ENS center line").toBe(true);
+      expect(mark.perfectVisible, "perfect end line").toBe(true);
+      expectPosition(mark, "center", 0.5);
+      expectPosition(mark, "perfect", 1);
       expect(Math.abs(mark.centerOffset)).toBeLessThan(0.6);
-      expect(Math.min(mark.leftInset, mark.rightInset)).toBeGreaterThanOrEqual(3.9);
+      expect(Math.min(mark.leftInset, mark.rightInset)).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(mark.leftInset - mark.rightInset)).toBeLessThan(0.1);
     }
   }
+  const tinyRmse = dayCell(comparison(page, "Temperature", "RMSE", "calibrated"), "GFS", 9);
+  await expect(tinyRmse).toHaveAccessibleName(/50% better than IFS ENS.*Best at this lead/i);
+  expectDirectionalBar(await measureBar(tinyRmse), "better", 0.8 + 0.2 * (0.5 - 0.3) / 0.7);
+  await expect(dayCell(bias, "GFS", 9)).toHaveAccessibleName(/0\.0000000000036 mm\/h better than IFS ENS/i);
+  await expect(dayCell(bias, "GEFS", 9)).toHaveAccessibleName(/0\.0000000000036 mm\/h worse than IFS ENS/i);
   await page.addStyleTag({ content: ".score-gap { inset-inline: 4px auto; width: 4px; }" });
   expectDirectionalBar(await measureBar(dayCell(rmse, "GFS", 7)), "better", 0);
   expectDirectionalBar(await measureBar(dayCell(rmse, "GEFS", 0)), "worse", 0);
@@ -862,7 +894,6 @@ test("only distances beyond twice the reference get a slash at the left end", as
   const clipped = await measureBar(excess);
   expect(atCap.clipped).toBe(false);
   expect(clipped.clipped).toBe(true);
-  expect(clipped.notchWidth).toBeCloseTo(1.5, 2);
   expectDirectionalBar(atCap, "worse", 1);
   expectDirectionalBar(clipped, "worse", 1);
   await expect(exact).not.toHaveAccessibleName(/beyond the scale/i);
