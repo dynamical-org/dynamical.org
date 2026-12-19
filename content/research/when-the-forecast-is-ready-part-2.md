@@ -1,6 +1,6 @@
 ---
 type: "Lab note"
-status: "Outline"
+status: "Draft"
 title: "Knowing the moment a forecast is ready, part 2"
 date: 2026-12-19T00:00:00Z
 areas:
@@ -22,17 +22,15 @@ summary: >-
 
 ## Which IFS mirror should I check first?
 
-If your noon job needs the midnight IFS ENS 0.1° run through hour 360, check AWS first and confirm every required file and index is ready before you start. Across ten midnight runs from December 8–17, 2026, AWS made that cutoff ten times, Azure an estimated five, and GCS zero.
+We'd check AWS first. It had the midnight IFS ENS 0.1° run through hour 360 by noon on all ten days we looked at, December 8–17, 2026. Azure made it an estimated five times and Google Cloud Storage (GCS) zero. Same model, three delivery routes. For the December 11 run above, hour 360 finished the run on all three mirrors. That happened at 10:02 UTC on AWS, an estimated 10:59 UTC on Azure, and 13:21 UTC on GCS. That was Azure's earliest finish in the midnight sample, estimated from the Last-Modified times of blobs still listed on December 18.
 
-*Prose to come.*
+We read these timetables from hour 0 down. The top and bottom show the same UTC clock, and the lines join forecast steps in forecast-hour order. The IFS steps are three hours apart through hour 144 and six hours apart after that. A steep line covers a lot of forecast hours in a little clock time. Look at the bends on the GCS line. Every time it folds left, a later step beat an earlier one. Find the rightmost dot among the steps you need and you have the earliest recorded time you could have had them all.
 
-Read the same UTC clock along the top and bottom. The 85 forecast steps are three hours apart through hour 144 and six hours apart after that through hour 360. Straight lines connect the dots in forecast-hour order. A steeper line covers more forecast hours in less time. A fold to the left shows that a later forecast step arrived earlier. To find when an interval was ready, look for the rightmost dot among the steps you need.
-
-In this run, hour 360 was the last step to arrive on all three mirrors. It landed at 10:02 UTC on AWS and 13:21 UTC on GCS. Azure’s estimated 10:59 UTC was its earliest finish in the midnight sample. AWS and GCS use recorded arrival times. Azure uses the Last-Modified times of the blobs still listed on December 18.
+In [Part 1](/research/when-the-forecast-is-ready/) we introduced wxopticon, which watches for forecast arrivals and records milestones as runs fill in. A milestone for one variable can tell you when that variable showed up. A job waiting on several fields, their indexes, or a set of ensemble members has to wait for its own last input. The next timetable shows how easy it is to look at the wrong dot.
 
 ## Can the RRFS animation start yet?
 
-Could you publish a six-member RRFS animation through hour 16 at 02:15 UTC?
+At 02:15 UTC we want to publish a six-member RRFS animation from hour 0 through hour 16. The hour-16 row looks promising.
 
 <figure style="margin-top: 1rem;">
 <picture>
@@ -42,75 +40,59 @@ Could you publish a six-member RRFS animation through hour 16 at 02:15 UTC?
 <figcaption><a href="/assets/notes/forecast-readiness-part-two/rrfs-members.png">Open full-size RRFS railway graph</a>. RRFS on AWS, November 10, 2026, 00 UTC, showing forecast hours 0–24. Each dot marks when one member had both data files and both indexes for that hour. Member 1 leads member 0 at hour 18 and trails it at hour 19. The crossing shows that change in order between the two measured hours.</figcaption>
 </figure>
 
-Every member had both file pairs for hour 16 by 02:14:38 UTC. Member 0 still needed an index for hour 14. You could publish the hour-16 snapshot at 02:15 UTC and wait until 02:15:51 UTC, when every hour from 0 through 16 was ready, to publish the animation.
+Every member had its hour-16 files and indexes by 02:14:38 UTC. The inputs for the snapshot were there at 02:15. For the animation, follow member 0 back up to hour 14. Its last index arrived at 02:15:51 UTC, 73 seconds after the snapshot inputs were ready. That's the difference between *hour 16* and *through hour 16*. Either way, leave yourself time to fetch the data and draw the frames.
 
-*Prose to come.*
-
-[Open the interactive RRFS arrival replay](/assets/notes/forecast-readiness-part-two/rrfs-arrivals.html) to see the six members fill in, including a slower run that stayed at hour 21 for 104 minutes.
+[Open the interactive RRFS arrival replay](/assets/notes/forecast-readiness-part-two/rrfs-arrivals.html) to watch the six members fill in. Try the slower run and see how long coverage stalls at hour 21 (104 minutes).
 
 ## Can switching mirrors rescue AIFS?
 
-Say your noon update needs the 06 UTC AIFS Single run from forecast hour 0 through 360 (f000–f360). On October 20, 2026, hour 0 arrived last on both AWS and GCS, after 16:25 UTC. Switching mirrors would have missed the noon deadline either way. Keep the previous complete run available for the update if it covers the times you need, and label which run you used.
+On October 20, 2026, the very first forecast step of the 06 UTC AIFS Single run came in last. Hour 0 arrived after 16:25 UTC on both AWS and GCS. If your noon update needed every step through hour 360, a mirror switch would still leave you waiting. We'd keep the previous complete run handy, check that it covers the times we need, and label the run we used.
 
-*Prose to come.*
-
-Both AIFS Single mirrors slowed around the time [ECMWF opened 0.1° IFS ENS](https://www.ecmwf.int/en/forecasts/datasets/open-data). The timing alone leaves the cause open. On each mirror, the number of runs ready within six hours of initialization fell from 28 of 28 to zero of 28, then recovered to 27 of 28. These were directly observed mirror runs, grouped into three weeks starting October 13, 20 and 27 at 06 UTC each Tuesday.
+The slowdown appeared on both mirrors around the time [ECMWF opened 0.1° IFS ENS](https://www.ecmwf.int/en/forecasts/datasets/open-data). The timing alone leaves any connection between the two events uncertain. In the week before October 20, all 28 runs landed within six hours of initialization on each mirror. The following week it was zero, and the week after that it was 27 of 28. The two mirrors moved together in this stretch. When they move on different clocks, the deadline tells us whether switching helps.
 
 ## Does the HRRR mirror matter?
 
-If you need the whole CONUS 48-hour HRRR run by 01:50 UTC and can read either source, use the mirror that has all your inputs. For the November 2, 2026 00 UTC run, NOMADS listed the full run at 01:47. AWS finished shortly before 01:53 UTC, when an earlier forecast hour’s pressure index arrived. For a 02:00 UTC deadline, either mirror met the cutoff on that run.
+On November 2, 2026, NOMADS listed the full midnight CONUS 48-hour HRRR run at 01:47 UTC. AWS was still waiting on a pressure index for an earlier forecast hour and finished shortly before 01:53. If your job needed to start reading the whole run at 01:50, NOMADS had the inputs. At 02:00, either route had the set. If you needed only surface files and their indexes, both were ready in the 01:47 minute. The NOMADS listing has minute precision, so we can't order those two surface times.
 
-*Prose to come.*
-
-If you only need surface files and indexes, both mirrors were ready in the 01:47 UTC minute. NOMADS lists times to the minute, which leaves the order for surface files uncertain in this example. The full run finished earlier on NOMADS in all 120 matched November runs, with a recorded median lead of 5 minutes 35 seconds. Both mirrors met the two-hour cutoff in every pair. If your pipeline reads only AWS, use AWS’s own completion time.
-
-The old virtual HRRR signal tracked a single surface variable, `temperature_2m`. This mirror comparison uses the last required file or index for each set of inputs.
+NOMADS finished the whole set first in all 120 matched November runs, with a recorded median advantage of 5 minutes 35 seconds. Both made the two-hour cutoff every time. The previous virtual HRRR signal tracked only 2 m temperature, so that late pressure index was outside what it could see. For an AWS job that also needs pressure fields, we'd watch the AWS files and indexes the job reads.
 
 ## Do you need GEFS through day 16 or 35?
 
-If you’ve set 06:40 UTC for a day-16 outlook, start as soon as that portion of the midnight GEFS run is ready. Source timestamps put all eight midnight runs from December 10–17, 2026 within that cutoff on NOMADS and AWS. For a day-35 update by 03:30 UTC the next morning, check the extension separately. NOMADS met that cutoff eight times and AWS twice.
+GEFS gives us a good reason to start before an entire run finishes. For the eight midnight runs from December 10–17, 2026, the day-16 portion was ready by 06:40 UTC on both NOMADS and AWS, going by the source timestamps. The day-35 extension was a different story. By 03:30 UTC the next morning, NOMADS had it eight times and AWS twice. For the December 14 run, that last batch landed at 03:08 UTC the next morning on NOMADS and around 03:54 UTC on AWS. If our cutoff is 03:30 and the extension is still filling in, we can publish the shorter outlook and say how far it goes.
 
-*Prose to come.*
-
-Allow time to detect the last batch. On AWS, wxopticon received the last batch by 06:40 UTC for six of the eight day-16 runs. For the December 14 run on AWS, the last day-16 batch had a source timestamp of 06:39:39 UTC. wxopticon received it at 06:40:01.645 UTC, just past the cutoff. The day-35 portion finished at 03:08 UTC the next day on NOMADS and about 03:54 UTC on AWS. If the extension is still filling in at your cutoff, publish the shorter outlook and label its coverage.
+The 06:40 cutoff shows another little trap. wxopticon had received the last day-16 batch by then on all eight NOMADS runs and six AWS runs. On December 14, the last AWS batch was stamped 06:39:39 UTC and wxopticon received it at 06:40:01.645 UTC. The source clock tells us when the source stamped the input, and the receipt clock tells us when the monitor saw it. Our job has its own usable time, after any download and processing. If a few seconds matter, budget for all three.
 
 ## Can GFS meet a tight cutoff?
 
-Across 29 paired runs from December 11 at 18 UTC through December 18 at 18 UTC, 21 AWS runs were ready by five hours and 25 minutes after initialization, compared with all 29 on NOMADS. If your 05:25 UTC comparison needs both GFS pressure file families and their indexes through hour 384 from the midnight run, give AWS more time or check NOMADS before your cutoff. For the December 14, 2026 00 UTC run, NOMADS was ready at 05:13 UTC and AWS at about 05:29 UTC.
+At 05:25 UTC on December 14, 2026, you could have found the midnight GFS run on either mirror. To compare forecasts through hour 384 using both pressure file families and their indexes, you'd still have been waiting on AWS. NOMADS completed that set at 05:13 UTC and AWS at about 05:29.
 
-*Prose to come.*
-
-The recorded median gap was under three minutes (169 seconds). The recorded gap exceeded ten minutes on 12 of 29 runs.
+We checked that five-hour-and-25-minute cutoff on 29 paired runs from December 11 at 18 UTC through December 18 at 18 UTC. NOMADS made it 29 times and AWS 21. The recorded median difference was only 169 seconds, but the recorded gap was over ten minutes on 12 of 29 runs. NOMADS records times to the minute. The median gives you a typical wait. The cutoff count tells you how often it would have worked in this sample.
 
 ## Which AIFS ENS feed finishes first?
 
-Suppose your 15-day temperature outlook needs both AIFS ENS groups and you’ve given yourself six hours and 15 minutes from initialization to start. Check when all 122 temperature markers are present. The public [AIFS ENS virtual feed](/catalog/ecmwf-aifs-ens-forecast-virtual/) uses references to ECMWF’s open-data files. For the December 14, 2026 00 UTC run, virtual recorded the first marker around 05:56 UTC, about a minute and a half ahead of preschedule. Preschedule had all the markers at 06:01 UTC, and virtual at 06:42 UTC. If you have access to the restricted [preschedule preview](/updates/2026-11-20/), check it first. Otherwise, give the virtual feed more time or use an earlier run that covers the dates you need.
+What if we picked a feed based on who showed the first sign of life? On December 14, 2026, the [public AIFS ENS virtual feed](/catalog/ecmwf-aifs-ens-forecast-virtual/), which references ECMWF's open-data files, showed its first midnight-run marker around 05:56 UTC. That was about a minute and a half ahead of the [restricted preschedule preview](/updates/2026-11-20/). Virtual opened with control at hours 42, 48, 66 and 72. Preschedule opened with control at hour 0. Both still needed the perturbed group at hour 0.
 
-*Prose to come.*
-
-Across 14 paired 00 and 12 UTC runs from December 12–18, the virtual feed recorded the first marker earlier on eight. The restricted preschedule feed recorded the last marker earlier in all 14 and met that cutoff every time. The virtual feed missed it every time. In the December 14 run, virtual started with control at hours 42, 48, 66 and 72 together. Preschedule started with control at hour 0. Both feeds still needed the perturbed group at hour 0.
+For a 15-day temperature outlook that uses both the control and perturbed groups, we'd look for all 122 temperature markers. Preschedule reached that milestone at 06:01 UTC and virtual at 06:42. Across 14 paired 00 and 12 UTC runs from December 12–18, virtual showed the first marker earlier eight times. Preschedule showed the last marker earlier all 14 times and always made a six-hour-and-15-minute cutoff. Virtual missed that cutoff every time. These are clocks for 2 m temperature references. Download and readiness for other variables are separate questions. If virtual is your route, leave more time or check whether a previous run covers your outlook.
 
 ## How much forecast skill is left?
 
-Say you want to start a rain outlook by 06:00 UTC for a target 144 hours after the midnight run. As in the earlier GEFS example, check how far your job needs to go. In this separate sample, the ten-day GEFS source files on AWS were ready through hour 237, the last hour needed for scoring, after a median 5.51 hours. If your job can read the GRIB files directly, check that feed first. The 35-day dataset’s single completion signal came at a median 30.77 hours, which misses the same-morning 06:00 UTC start by about a day. At the deadline, a ready run has 138 hours left to the target. If you start when each route is ready at its median time, you’d have about 138 hours on AWS or 113 hours after the full-run signal, before download and processing.
+The GEFS source clocks showed how long the extension could keep us waiting. We wanted to see what waiting for an entire dataset might cost in forecast skill, even for a next-day outlook. For each target time we set a common deadline and picked the newest run of each model that covered the target and counted as ready by the cutoff. An older run has to forecast farther out to reach the very same target.
 
-*Prose to come.*
+Take midnight UTC on November 27, 2026, for midnight UTC on November 28. If every run were ready at initialization, we'd use a 24-hour forecast from both GFS and the 31-member GEFS mean. If we wait for the complete GFS and 35-day GEFS datasets used by the scorecard, we'd pick the November 26 18 UTC GFS run for a 30-hour forecast and the November 25 00 UTC GEFS run for a 72-hour forecast. Keep GFS on its whole-product clock and use the clock from the [ten-day virtual GEFS feed](/catalog/noaa-gefs-forecast-10-day-0-25-degree-virtual/) for the same GEFS forecasts and the same pool of 30 midnight runs. Now the newer November 26 00 UTC GEFS run qualifies, giving us a 48-hour forecast for the same target.
 
-The chart asks a different question. If you need a forecast for 144 to 168 hours still ahead of you when you start, which model scores better? The [US scorecard](/scorecard/) calls that window day 6, counting from zero. We move the score lookup later on the forecast curve by the wait so the target window stays the same at decision time.
+That's one choice on one date. When we replayed the same decision across 20 valid days, changing the arrival clock changed which model had lower temperature error.
 
 <figure>
 <picture>
-<source media="(max-width: 600px)" srcset="/assets/notes/forecast-readiness-part-two/scorecard-rain-narrow.png" width="750" height="816">
-<img src="/assets/notes/forecast-readiness-part-two/scorecard-rain.png" width="1560" height="892" alt="GEFS leads AIFS Single in nominal day 6 rain scores and with the estimated AWS adjustment. With the scored datasets’ completion clocks, AIFS Single leads at about 0.0669 to 0.0536. Both adjustments are interpolated estimates.">
+<source media="(max-width: 600px)" srcset="/assets/notes/forecast-readiness-part-two/scorecard-temperature-narrow.png" width="678" height="1128">
+<img src="/assets/notes/forecast-readiness-part-two/scorecard-temperature.png" width="1560" height="796" alt="GFS and GEFS temperature RMSE at a 24-hour deadline, in degrees Celsius. With immediate availability, GEFS is lower, 2.424 to 2.448. For whole scored products, GFS is lower, 2.494 to 2.620. With the GEFS ten-day clock, GEFS is lower, 2.447 to 2.494. Median GFS and GEFS forecast leads are 25.5 and 34.5 hours, 33 and 67.5 hours, and 33 and 40.5 hours, respectively.">
 </picture>
-<figcaption><a href="/assets/notes/forecast-readiness-part-two/scorecard-rain.png">Open full-size rain score comparison</a>. GEFS leads AIFS Single at nominal lead and when we use the AWS waits through the scored hours. AIFS Single leads when we use the scored datasets’ completion clocks. Lines connect the three scenarios for comparison. Read the scores at the marked points. The adjusted values interpolate the 180-day US equitable threat scores, where higher is better.</figcaption>
+<figcaption><a href="/assets/notes/forecast-readiness-part-two/scorecard-temperature.png">Open full-size temperature error comparison</a>. We replayed a decision made 24 hours before each valid time at 2,605 US stations over 20 valid dates. GEFS had lower temperature error with immediate availability. GFS led when we used the arrival times of both whole scored products. Using the ten-day arrival clock for GEFS put it back ahead, while GFS kept its whole-product clock. All three scenarios use the same forecast archive. Median forecast lead is the time from initialization to valid time.</figcaption>
 </figure>
 
-Across nine timed models, shifting by the scored datasets’ median waits reversed 2 of 117 temperature and 15 of 117 rain comparisons. Each comparison is one model pair on one day. The [ten-day virtual GEFS catalog dataset](/catalog/noaa-gefs-forecast-10-day-0-25-degree-virtual/) serves references to the AWS files. In a separate test, using its median wait of 5.52 hours and keeping the other clocks removed 13 of those 17 reversals and increased the number of comparable pairs to 121 per metric. Some margins were tiny, WeatherNext had no clocks in the sample, and the 30-day score window showed no first-place changes. The best model at a real deadline remains an open question.
+We saw the same temperature ranking changes at 72 hours. The rain winner stayed the same under the different clocks at each deadline we tested. This was a short experiment alongside the [live US scorecard](/scorecard/). It leaves two questions for a longer test. Do the feeds give us identical values? And how much time does each route need before the data is actually usable? Our replay used the same archived values throughout and left out download and processing time. We'd want more dates and a record of when each job's inputs were usable, so we could see how consistently those small differences hold up.
 
-To judge which forecast works best at a decision deadline, record when each run and forecast hour can actually be used, including processing. Fill the gaps in the arrival clocks, then replay the latest usable runs at a common deadline. Score hourly temperature errors and six-hour rain counts for matched stations and valid times, with uncertainty estimated across dates.
-
-*A question for a possible part 3. If a more accurate forecast arrives hours later, how much of its advantage is left when you have to make a decision?*
+For your next forecast job, work backward from when you need the result. Leave room to fetch and process the data, then check for the last input your job actually needs. That tells you when to use the newer run, when to keep the older one, and when a different route could buy back some forecast time.
 
 [Part 1](/research/when-the-forecast-is-ready/) · [Methods and exclusions](#methods-and-exclusions)
 
@@ -138,9 +120,9 @@ To judge which forecast works best at a decision deadline, record when each run 
 <summary>Methods and exclusions</summary>
 
 - **IFS ENS 0.1°.** The AWS and GCS dots use directly observed file and index times from the December 11 wxopticon archives. Each Azure dot uses the latest Last-Modified time among the eight corresponding control and perturbed data and index blobs in the December 18 listing. A rewrite or metadata change can move that timestamp. The listing alone leaves first visibility and readability unknown. The noon cutoff uses the unrounded through-hour-360 times of the ten midnight runs. AWS and GCS milestone times for those runs come from the December 17 wxopticon summary, which has no per-file provenance.
-- **AIFS Single and HRRR.** The public wxopticon arrival archive gives directly observed times for required files and indexes on each mirror. AIFS Single counts 61 forecast hours at six-hour intervals in the three weeks from October 13 to November 3. The HRRR sample matches the 120 complete runs initialized November 1–30, with 332 files and indexes per mirror per run across native, pressure, surface and subhourly data. The surface comparison uses only surface files and their indexes. NOMADS’s minute precision limits the measured lead and leaves the order unresolved for arrivals in the same minute.
+- **AIFS Single and HRRR.** The public wxopticon arrival archive gives directly observed times for required files and indexes on each mirror. AIFS Single counts 61 forecast steps at six-hour intervals. The three one-week windows start at 06 UTC on October 13, 20 and 27, with the last ending just before 06 UTC on November 3. The HRRR sample matches the 120 complete runs initialized November 1–30, with 332 files and indexes per mirror per run across native, pressure, surface and subhourly data. The surface comparison uses only surface files and their indexes. NOMADS’s minute precision limits the measured lead and leaves the order unresolved for arrivals in the same minute.
 - **GEFS, GFS and AIFS ENS.** We matched complete runs by initialization time in the December 19, 2026 wxopticon summary. GEFS uses its through-day-16 and through-day-35 completion times based on grouped batch records (1,342 for the full run), and GFS uses its full 836-file-and-index set. NOMADS records times to the minute, which limits the precision of the measured gaps. Five GFS pairs and two AIFS ENS pairs come from the summary alone. The 24 archive-corroborated GFS pairs had a recorded median gap of 8 minutes 29 seconds. For AIFS ENS, the summary tracks 122 store markers for 2 m temperature, one for each forecast step and ensemble group. The summary can include backfilled records and gives no timing for other variables in these feeds.
 - **RRFS and supplementary timetables.** The AWS charts and replay use recorded wxopticon availability for the runs dated in their captions. A pair is ready when both the file and its index are present. Readiness through an hour requires all inputs up to and including that hour. The supplementary GEFS plot uses grouped batch records. These timestamps describe recorded availability. Download, decoding and notification delivery are outside the measurements.
-- **US scorecard.** We used the December 17, 2026 score file, equal station weights and directly observed arrival clocks from November 25–December 15. The materialized datasets’ completion clocks use final temperature indicators as proxies for rain readiness. For each model we added the median wait in days to the target day and linearly interpolated between published daily scores. We compared only pairs with scores in range before and after the shift. The alternative routes change the clocks while keeping the original score curves.
+- **Deadline replay.** We used 120 GFS and 30 GEFS initializations from November 8–December 7, 2026, and 20 interior valid dates (November 18–December 7 UTC). The 24-hour temperature comparison matched 405,336 forecast–observation pairs across 160 valid times and 2,605 US stations, using exact-time ASOS observations. We compute root mean square error (RMSE) at each station, then average those errors with equal station weights. The rain comparison uses equitable threat scores and common six-hour observations, requiring all six hourly ASOS rates and excluding stations with undefined scores. Both comparisons use matched cases across models and timing assumptions, with missing observations or forecast values left out. The whole-product clocks use final temperature markers as a proxy for readiness of both fields. The ten-day GEFS clock checks for markers through the required lead, including steps needed for the rain interval. The replay holds the forecast archive fixed across clocks and uses raw forecasts. A separate exploratory calculation shifted published daily scores by median waits for nine models and interpolated between days.
 
 </details>
