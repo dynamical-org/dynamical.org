@@ -1,50 +1,12 @@
-// Client-side scorecard charts: DuckDB-WASM for parquet queries, Observable Plot for rendering.
+// DuckDB-WASM queries for the forecast timetable and station observations.
 
-const STATS_URL = "https://assets.dynamical.org/scorecard/statistics.parquet";
+export const STATS_URL = "https://assets.dynamical.org/scorecard/statistics.parquet";
 const ASOS_BASE = "https://data.source.coop/dynamical/asos-parquet";
 
-// Color for each published model, and the order for equal horizons. Color is what
-// ties a bar to its legend entry, so it must not depend on which other models a
-// chart happens to hold. Every model in statistics.parquet is pinned here. AIFS
-// ENS, AIFS Single and WeatherNext keep the colors the country page gave them
-// back when the rest were colored from the fallback list by position, which
-// shifted them on state and station pages whenever HRDPS was present; HRDPS,
-// which the country page never shows, takes an unused color.
-//
-// The order is curated: producer groups NOAA, ECMWF, then the rest
-// alphabetically (ECCC, Google); within a producer, a family stays together,
-// deterministic before ensemble — GFS, GEFS, then the regional HRRR, RRFS, RRFS
-// ENS and REFS (scored from its ensemble mean); IFS, then AIFS. WeatherNext 2
-// precedes WeatherNext 3, whose 15 day products precede 48 hour, with 0.1 degree
-// before 0.05 degree station-trained in each horizon. A model added here goes
-// beside its family. One published before it is listed sorts alphabetically after the
-// listed models with the same horizon.
-export const MODEL_STYLE = new Map([
-  ["NOAA GFS", "#56B4E9"],
-  ["NOAA GEFS", "#0173B2"],
-  ["NOAA HRRR", "#DE8F05"],
-  ["NOAA RRFS, virtual", "#E15759"],
-  ["NOAA RRFS ENS, virtual", "#9E1B32"],
-  ["NOAA REFS, virtual", "#76B7B2"],
-  ["ECMWF IFS ENS", "#029E73"],
-  ["ECMWF AIFS Single", "#D55E00"],
-  ["ECMWF AIFS ENS", "#CC79A7"],
-  ["ECCC HRDPS", "#CA9161"],
-  ["Google WeatherNext 2, virtual", "#F0E442"],
-  ["Google WeatherNext 3, 15 day, 0.1 degree, virtual", "#7B68EE"],
-  ["Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual", "#808000"],
-  ["Google WeatherNext 3, 48 hour, 0.1 degree, virtual", "#767676"],
-  ["Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual", "#8C564B"],
-]);
-// A model published before it is pinned above still gets a color, but one taken
-// by position among the unpinned models in the chart, so it can differ between
-// charts until it is added to MODEL_STYLE.
-const FALLBACK_COLORS = ["#999999", "#FBAFE4"];
 const OBS_COLORS = { temperature_2m: "#591e71", precipitation_surface: "#253494" };
 const VAR_LABELS = { temperature_2m: "Temperature", precipitation_surface: "Precipitation" };
 const CHART_MARGINS = { marginLeft: 60, marginBottom: 30, marginRight: 20 };
-const METRIC_HEIGHT = 360;
-const OBS_HEIGHT = 300;
+export const OBS_HEIGHT = 300;
 
 // Whole state boundaries, not station counts: us-atlas@3 states-10m checked
 // against the HRDPS rotated grid on 2026-09-21, without an edge tolerance.
@@ -54,16 +16,122 @@ const HRDPS_STATES = new Set([
   "WI", "WV",
 ]);
 
-export function modelCoversRegion(model, { scope = "country", stateAbbr } = {}) {
-  if (model !== "ECCC HRDPS" && model !== "ECCC HRDPS (bc)") return true;
-  return scope === "station" || (scope === "state" && HRDPS_STATES.has(stateAbbr));
+// Native grid centers from the HRDPS STAC collection's cube:dimensions, with
+// one cell of tolerance on each edge, as in the scorecard's station sampler.
+// https://stac.dynamical.org/eccc-hrdps-forecast/collection.json
+function hrdpsCoversStation(latitude, longitude) {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return true;
+  const radians = Math.PI / 180;
+  const lat = latitude * radians;
+  // CF pole (36.08852°N, 65.305142°E), with true north at rotated longitude 0.
+  const pole = 36.08852 * radians;
+  const delta = (longitude - 245.305142) * radians;
+  const sinLat = Math.sin(lat);
+  const cosLat = Math.cos(lat);
+  const cosDelta = Math.cos(delta);
+  const x = Math.atan2(cosLat * Math.sin(delta),
+    sinLat * Math.cos(pole) + cosLat * Math.sin(pole) * cosDelta) / radians;
+  const y = Math.asin(sinLat * Math.sin(pole) - cosLat * Math.cos(pole) * cosDelta) / radians;
+  const inExtent = (value, min, max, size) => {
+    const cell = (max - min) / (size - 1);
+    return value >= min - cell && value <= max + cell;
+  };
+  return inExtent(x, -14.821220, 42.306283, 2540) && inExtent(y, -12.302501, 16.700001, 1290);
 }
 
-// The parquet names a model after its dataset, so a virtual product arrives as
-// "Google WeatherNext 2, virtual". The legend drops the access pattern; the
-// color domain keeps the full name so series stay distinct.
-export function legendLabel(model) {
-  return model.replace(/, virtual(?=( \(bc\))?$)/, "");
+const GLOBAL = "Global";
+const CONUS = "Continental United States";
+const HRDPS_DOMAIN = "Canada and parts of the United States";
+const HRDPS = "ECCC HRDPS";
+const REFERENCE_MODEL = "ECMWF IFS ENS";
+
+// Keep models from the same producer and family together in the Models key.
+export const MODELS = [
+  {
+    name: "NOAA GFS", short: "GFS", title: "NOAA Global Forecast System", type: "point", domain: GLOBAL,
+    hours: 384, catalog: "noaa-gfs-forecast",
+  },
+  {
+    name: "NOAA GEFS", short: "GEFS", title: "NOAA Global Ensemble Forecast System", type: "members", domain: GLOBAL,
+    hours: 840, catalog: "noaa-gefs-forecast-35-day",
+  },
+  {
+    name: "NOAA HRRR", short: "HRRR", title: "NOAA High-Resolution Rapid Refresh", type: "point", domain: CONUS,
+    hours: 48, catalog: "noaa-hrrr-forecast-48-hour",
+  },
+  {
+    name: "NOAA RRFS, virtual", short: "RRFS", title: "NOAA Rapid Refresh Forecast System", type: "point", domain: CONUS,
+    hours: 84, catalog: "noaa-rrfs-forecast-84-hour-virtual",
+  },
+  {
+    name: "NOAA RRFS ENS, virtual", short: "RRFS ENS", title: "NOAA Rapid Refresh Forecast System Ensemble", type: "members", domain: CONUS,
+    hours: 60, catalog: "noaa-rrfs-ens-forecast-virtual",
+  },
+  {
+    name: "NOAA REFS, virtual", short: "REFS", title: "NOAA RRFS Ensemble Forecast System", type: "mean", domain: CONUS,
+    hours: 60, catalog: "noaa-refs-forecast-hourly-virtual",
+  },
+  {
+    name: REFERENCE_MODEL, short: "IFS ENS", title: "ECMWF Integrated Forecasting System Ensemble", type: "members", domain: GLOBAL,
+    hours: 360, catalog: "ecmwf-ifs-ens-forecast-15-day-0-25-degree",
+  },
+  {
+    name: "ECMWF AIFS Single", short: "AIFS", title: "ECMWF Artificial Intelligence Forecasting System Single", type: "point", domain: GLOBAL,
+    hours: 360, catalog: "ecmwf-aifs-single-forecast",
+  },
+  {
+    name: "ECMWF AIFS ENS", short: "AIFS ENS", title: "ECMWF Artificial Intelligence Forecasting System Ensemble", type: "members", domain: GLOBAL,
+    hours: 360, catalog: "ecmwf-aifs-ens-forecast",
+  },
+  {
+    name: HRDPS, short: "HRDPS", title: "ECCC High Resolution Deterministic Prediction System", type: "point", domain: HRDPS_DOMAIN,
+    hours: 48, catalog: "eccc-hrdps-forecast",
+  },
+  {
+    name: "Google WeatherNext 2, virtual", short: "WN2", type: "members", domain: GLOBAL,
+    hours: 360, catalog: "google-weathernext2-forecast-operational-virtual",
+  },
+  {
+    name: "Google WeatherNext 3, 15 day, 0.1 degree, virtual", short: "WN3",
+    type: "mean", domain: GLOBAL, hours: 360,
+    catalog: "google-weathernext3-forecast-15-day-0-1-degree-virtual",
+  },
+  {
+    name: "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual", short: "WN3 stn",
+    type: "mean", domain: GLOBAL, hours: 360, temperatureOnly: true,
+    catalog: "google-weathernext3-forecast-15-day-0-05-degree-virtual",
+  },
+  {
+    name: "Google WeatherNext 3, 48 hour, 0.1 degree, virtual", short: "WN3 48h",
+    type: "mean", domain: GLOBAL, hours: 48,
+    catalog: "google-weathernext3-forecast-48-hour-0-1-degree-virtual",
+  },
+  {
+    name: "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual", short: "WN3 48h stn",
+    type: "mean", domain: GLOBAL, hours: 48, temperatureOnly: true,
+    catalog: "google-weathernext3-forecast-48-hour-0-05-degree-virtual",
+  },
+];
+const MODEL_BY_NAME = new Map(MODELS.map((model) => [model.name, model]));
+
+function modelInfo(name) {
+  return MODEL_BY_NAME.get(name) ?? { name, short: name, type: null };
+}
+
+function supportsMetric({ type }, metric) {
+  // A published CRPS row is evidence for member eligibility when the model
+  // has yet to be classified.
+  return metric !== "CRPS" || !type || type === "members";
+}
+
+export function modelCoversRegion(name, { scope = "country", stateAbbr, latitude, longitude } = {}) {
+  const { domain } = modelInfo(name);
+  if (domain === HRDPS_DOMAIN) {
+    if (scope === "country") return false;
+    if (scope === "state") return HRDPS_STATES.has(stateAbbr);
+    if (scope === "station") return hrdpsCoversStation(latitude, longitude);
+  }
+  return domain !== CONUS || !["AK", "HI", "AS", "FM", "GU", "MH", "MP", "PR", "PW", "VI"].includes(stateAbbr);
 }
 
 // DuckDB exposes parquet durations as their encoded integers. The writer now
@@ -81,124 +149,8 @@ export function encodedWindowValues(windowDays) {
   ];
 }
 
-// Per-metric display configuration.
-//
-// `better` is the direction a metric improves in, and it decides how models rank
-// within each lead time:
-//   "lower"  — errors: smaller is better.
-//   "higher" — skill scores: larger is better, negative values included.
-//   "target" — closest to `refValue` is best (Bias at 0, Frequency Bias at 1),
-//              measured as plain |value − refValue|, so a Frequency Bias of 0.5
-//              beats 2.
-// `refValue` is where the chart draws its reference rule. It is the optimum only
-// for "target" metrics; for the skill scores it marks no skill, not perfection.
-export const METRIC_CONFIG = {
-  RMSE:          { label: "RMSE",                    unitType: "standard", refValue: 0, better: "lower" },
-  RMSE_bc:       { label: "RMSE (model-calibrated)", unitType: "standard", refValue: 0, better: "lower" },
-  MAE:           { label: "MAE",                     unitType: "standard", refValue: 0, better: "lower" },
-  MAE_bc:        { label: "MAE (model-calibrated)",  unitType: "standard", refValue: 0, better: "lower" },
-  Bias:          { label: "Bias",                    unitType: "standard", refValue: 0, better: "target" },
-  CRPS:          { label: "CRPS",                    unitType: "standard", refValue: 0, better: "lower" },
-  CRPS_bc:       { label: "CRPS (model-calibrated)", unitType: "standard", refValue: 0, better: "lower" },
-  ETS:           { label: "ETS",                     unitType: "unitless", refValue: 0, better: "higher" },
-  FrequencyBias: { label: "Frequency Bias",          unitType: "unitless", refValue: 1, better: "target" },
-  HSS:           { label: "HSS",                     unitType: "unitless", refValue: 0, better: "higher" },
-  FSS:           { label: "FSS",                     unitType: "unitless", refValue: 0, better: "higher" },
-};
-
-// Which metrics are available for each variable, and which is the default.
-export const VARIABLE_METRICS = {
-  temperature_2m:       ["RMSE", "RMSE_bc", "MAE", "MAE_bc", "Bias", "CRPS", "CRPS_bc"],
-  precipitation_surface: ["MAE", "Bias", "CRPS", "ETS", "FrequencyBias", "HSS", "FSS"],
-};
-
-// Precipitation opens on ETS: whether rain (a 6-hour mean rate of 0.1 mm/h or
-// more) was forecast when it fell, net of chance hits. Every model has it, where
-// the pipeline publishes CRPS only for ensembles; MAE, for amounts, stays a pick.
-export const DEFAULT_METRIC = {
-  temperature_2m:       "RMSE",
-  precipitation_surface: "ETS",
-};
-
-// Stable model order: pinned models in MODEL_STYLE order, then the rest
-// alphabetically. Used for fallback colors and to break equal-horizon ties.
-export function compareModels(a, b) {
-  const knownOrder = [...MODEL_STYLE.keys()];
-  const ai = knownOrder.indexOf(a);
-  const bi = knownOrder.indexOf(b);
-  if (ai === -1 && bi === -1) return a.localeCompare(b);
-  if (ai === -1) return 1;
-  if (bi === -1) return -1;
-  return ai - bi;
-}
-
-// Assign fallback colors in curated order, independently of forecast horizon.
-export function modelColors(models) {
-  const domain = [...new Set(models)].sort(compareModels);
-  let fallbackIdx = 0;
-  const range = domain.map((m) => {
-    if (MODEL_STYLE.has(m)) return MODEL_STYLE.get(m);
-    return FALLBACK_COLORS[fallbackIdx++ % FALLBACK_COLORS.length];
-  });
-  return { domain, range };
-}
-
-// Longest horizon first, so trailing leads have their empty slots on the right.
-export function metricModelColors(rows) {
-  const horizon = new Map();
-  for (const { model, lead_time_days, value } of rows) {
-    const previous = horizon.get(model) ?? -Infinity;
-    horizon.set(model, Number.isFinite(value) ? Math.max(previous, lead_time_days) : previous);
-  }
-  const { domain, range } = modelColors(horizon.keys());
-  const colors = new Map(domain.map((model, i) => [model, range[i]]));
-  // A stable sort preserves curated order for ties, including all-missing models.
-  domain.sort((a, b) => horizon.get(b) - horizon.get(a));
-  return { domain, range: domain.map((model) => colors.get(model)) };
-}
-
-// How far a value is from the best possible score, in the metric's direction:
-// smaller is better. A missing or non-finite value (null from an all-null AVG,
-// NaN) is Infinity, so it loses to every real score instead of coercing to 0
-// — which would read as a perfect error — or winning a higher-is-better metric.
-export function scoreDistance(value, cfg) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return Infinity;
-  switch (cfg.better) {
-    case "lower": return value;
-    case "higher": return -value;
-    case "target": return Math.abs(value - cfg.refValue);
-    default: throw new Error(`unknown metric direction: ${cfg.better}`);
-  }
-}
-
-// Give each row its `rank` among the rows that share its lead time: 1 is best,
-// and every lead is ranked on its own, since which model is best changes with
-// lead time. Tied scores share a rank and the next rank skips past them (1, 1,
-// 3) — Bias of equal size and opposite sign is a tie. A missing value has no
-// rank, so a lead with no real scores ranks nothing.
-export function rankWithinLead(rows, cfg) {
-  const distances = new Map();
-  for (const { lead_time_days: lead, value } of rows) {
-    const distance = scoreDistance(value, cfg);
-    if (distance === Infinity) continue;
-    if (!distances.has(lead)) distances.set(lead, []);
-    distances.get(lead).push(distance);
-  }
-  return rows.map((row) => {
-    const distance = scoreDistance(row.value, cfg);
-    const rank =
-      distance === Infinity
-        ? null
-        : 1 + distances.get(row.lead_time_days).filter((d) => d < distance).length;
-    return { ...row, rank };
-  });
-}
-
-// Loading, empty, and error states all render as a message sized to the chart's
-// own footprint (styled by `.scorecard-chart p` in main.css) so a chart that
-// never arrives leaves a labelled gap instead of a single line of text.
-function showStatus(container, height, message) {
-  container.style.setProperty("--chart-height", `${height}px`);
+// Keep the observation chart's footprint during loading, empty and error states.
+function showStatus(container, message) {
   const p = document.createElement("p");
   p.textContent = message;
   container.replaceChildren(p);
@@ -280,7 +232,7 @@ export async function getPlot() {
   return _Plot;
 }
 
-// ── Metric bar chart ────────────────────────────────────────────────────────
+// ── Scorecard data ─────────────────────────────────────────────────────────
 
 // An empty result is ordinary: a station that was offline for the whole lookback
 // has no rows for it. What is not ordinary is the requested window being absent
@@ -352,301 +304,606 @@ async function windowIsPublished(windowDays, context) {
   }
 }
 
-// One metric's bars: a facet per lead time, every model in the same slot at every
-// lead, and each lead's ranking ready to show on the legend. Kept apart from the
-// query so a spec can draw rows it chose — ties, gaps, missing values — that the
-// live file may not hold on any given day.
-export function metricChart(Plot, rows, { cfg, yLabel, width }) {
-  const colors = metricModelColors(rows);
+const reportedModels = new Set();
 
-  const bars = rankWithinLead(rows, cfg);
-  const chart = Plot.plot({
-    width,
-    height: METRIC_HEIGHT,
-    ...CHART_MARGINS,
-    fx: { label: "Forecast lead time (days)", padding: 0.2 },
-    // The x domain is the legend order, shared by every facet, so each model
-    // keeps its slot at every lead and a lead it lacks leaves that slot empty.
-    x: { axis: null, padding: 0.1, domain: colors.domain },
-    y: { label: yLabel, grid: true, labelArrow: "none" },
-    color: {
-      legend: true,
-      domain: colors.domain,
-      range: colors.range,
-      tickFormat: legendLabel,
-    },
-    marks: [
-      Plot.barY(bars, {
-        fx: "lead_time_days",
-        x: "model",
-        y: "value",
-        fill: "model",
-        title: (d) =>
-          `${legendLabel(d.model)}: ${d.value?.toPrecision(3)}${d.rank ? ` (rank ${d.rank})` : ""}`,
-        tip: false,
-      }),
-      Plot.ruleY([cfg.refValue]),
-    ],
-  });
-  rankLegendByLead(chart, bars, colors, cfg);
-  return chart;
-}
-
-const SVG_NS = "http://www.w3.org/2000/svg";
-// Keep badge numerals to one digit. Models tied at the cutoff all get a badge.
-const LEGEND_RANKS = 9;
-
-// Turn a legend swatch into an empty square outlined in the model's color with
-// the model's rank in it, or back into its filled square. Drawn inside the
-// swatch's own 15px <svg>, so the legend never reflows: a badge added beside the
-// swatch wrapped legend rows at phone width and shifted entries by up to 266px
-// as the pointer crossed leads. The stroke sits inside the swatch's box, so a
-// ranked square is the size of an unranked one. The numeral is set like the
-// legend label beside it, in its size and color, so it reads on the page
-// background in either theme.
-function setRankBadge(swatch, rank, color) {
-  swatch.querySelector("g")?.remove();
-  swatch.querySelector("rect").style.visibility = rank == null ? "" : "hidden";
-  if (rank == null) return;
-  const { fontFamily, fontSize } = getComputedStyle(swatch);
-  const size = parseFloat(fontSize);
-  const { dx, dy } = inkOffset(String(rank), size, fontFamily);
-  const inset = BADGE_STROKE / 2;
-  const badge = document.createElementNS(SVG_NS, "g");
-  badge.innerHTML =
-    `<rect x="${inset}" y="${inset}" width="${15 - BADGE_STROKE}" height="${15 - BADGE_STROKE}" ` +
-    `fill="none" stroke="${color}" stroke-width="${BADGE_STROKE}"/>` +
-    `<text x="${7.5 + dx}" y="${7.5 + dy}" fill="currentColor" ` +
-    `font-size="${size}" font-weight="400">${rank}</text>`;
-  swatch.append(badge);
-}
-
-const BADGE_STROKE = 2;
-let inkContext;
-
-// How far to move a numeral from its alphabetic baseline and start so its ink,
-// not its em box, lands on the point it is drawn at. text-anchor="middle" and
-// dominant-baseline="central" center the em box instead, which sat digits off
-// center on the badge. The canvas reports glyph bounds in whole pixels, so they
-// are measured at 100px and scaled down.
-function inkOffset(text, size, family) {
-  inkContext ??= document.createElement("canvas").getContext("2d");
-  inkContext.font = `400 100px ${family}`;
-  const m = inkContext.measureText(text);
-  return {
-    dx: ((m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2) * (size / 100),
-    dy: ((m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2) * (size / 100),
-  };
-}
-
-// Selecting a lead time badges single-digit ranks on the legend, shades the
-// lead's group, and bolds its label; nothing is selected until the reader asks.
-// The chart carries no instructions: a pointer cursor over the plot and the
-// shading that follows the mouse are what invite a reader to try it. A mouse
-// selects whatever group it is over and keeps it while it moves on to read the
-// legend, clearing once it leaves the figure. A touch has no hover, so a completed tap selects (a scroll does not)
-// and tapping the selected group again clears it. From the keyboard the plot is
-// one tab stop: arrows, Home and End move between leads, Escape clears, and so
-// does tabbing away, with each choice announced, since the badges alone are not
-// read out.
-function rankLegendByLead(chart, bars, colors, cfg) {
-  const svg = chart.querySelector(":scope > svg");
-  const swatches = [...chart.querySelectorAll(":scope > div > span > svg")];
-  const fx = chart.scale("fx");
-  const [yBottom, yTop] = chart.scale("y").range;
-  const leads = fx.domain;
-  const tickLabels = [...svg.querySelectorAll('[aria-label="fx-axis tick label"] text')];
-  const ranks = new Map(leads.map((lead) => [lead, new Map()]));
-  for (const { lead_time_days: lead, model, rank } of bars) {
-    if (rank) ranks.get(lead).set(model, rank);
+function reportUnknownModels(rows, context) {
+  for (const { model } of rows) {
+    if (MODEL_BY_NAME.has(model) || reportedModels.has(model)) continue;
+    reportedModels.add(model);
+    captureError(new Error(`scorecard: no model metadata for ${model}`), { ...context, model });
   }
+}
 
-  const band = document.createElementNS(SVG_NS, "rect");
-  band.setAttribute("y", yTop);
-  band.setAttribute("height", yBottom - yTop);
-  band.setAttribute("width", fx.step);
-  band.setAttribute("fill", "currentColor");
-  band.setAttribute("fill-opacity", "0.07");
-  band.setAttribute("aria-hidden", "true");
-  svg.insertBefore(band, svg.querySelector('[aria-label="bar"]'));
+function element(tag, text) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
 
-  const live = document.createElement("span");
-  live.className = "visually-hidden";
-  live.setAttribute("aria-live", "polite");
-  chart.append(live);
+// Metric names and series stay independent until the parquet boundary.
+const TEMPERATURE = "temperature_2m";
+const PRECIPITATION = "precipitation_surface";
+const LEAD_DAYS = 10;
+const COMPACT_DAYS = new Set([0, 1, 2, 5, 6, 9]);
+const PLACE_RANGES = {
+  "0-1": [0, 1],
+  "2-5": [2, 3, 4, 5],
+  "6-9": [6, 7, 8, 9],
+};
+const DEFAULT_ORDER = "0-1";
+const scoreMagnitude = new Intl.NumberFormat("en", { maximumSignificantDigits: 4, useGrouping: false });
+const METRICS = {
+  RMSE:          { perfect: 0, direction: "lower", percent: true },
+  MAE:           { perfect: 0, direction: "lower" },
+  Bias:          { perfect: 0, direction: "target" },
+  CRPS:          { perfect: 0, direction: "lower" },
+  ETS:           { perfect: 1, direction: "higher", unitless: true },
+  FrequencyBias: { perfect: 1, direction: "target", unitless: true, label: "Frequency Bias" },
+  HSS:           { perfect: 1, direction: "higher", unitless: true },
+  FSS:           { perfect: 1, direction: "higher", unitless: true },
+};
+const COMPARISONS = {
+  [TEMPERATURE]: [
+    ["RMSE", "raw"], ["RMSE", "calibrated"], ["Bias", "raw"],
+    ["MAE", "raw"], ["MAE", "calibrated"], ["CRPS", "raw"], ["CRPS", "calibrated"],
+  ],
+  [PRECIPITATION]: [
+    ["ETS", "raw"], ["MAE", "raw"], ["Bias", "raw"], ["CRPS", "raw"],
+    ["FrequencyBias", "raw"], ["HSS", "raw"], ["FSS", "raw"],
+  ],
+};
 
-  // Which input made the current selection decides what ends it: the mouse's
-  // ends when it leaves the figure, the keyboard's when focus leaves the plot,
-  // and a tap's only on another tap. Whichever input selects last takes over.
-  let selected;
-  let owner = null;
-  const select = (lead, by = owner) => {
-    owner = lead === null ? null : by;
-    if (lead === selected) return;
-    selected = lead;
-    band.style.display = lead === null ? "none" : "";
-    if (lead !== null) band.setAttribute("x", fx.apply(lead) - (fx.step - fx.bandwidth) / 2);
-    tickLabels.forEach((t, i) => (t.style.fontWeight = leads[i] === lead ? "700" : ""));
-    const badged = [];
-    colors.domain.forEach((model, i) => {
-      const rank = lead === null ? undefined : ranks.get(lead).get(model);
-      const shown = rank <= LEGEND_RANKS;
-      setRankBadge(swatches[i], shown ? rank : null, colors.range[i]);
-      if (shown) badged.push([rank, legendLabel(model)]);
-    });
-    const order = badged
-      .sort(([a], [b]) => a - b)
-      .map(([rank, name]) => `rank ${rank} ${name}`)
-      .join(", ");
-    live.textContent = lead === null ? "" : `${cfg.label}, day ${lead}: ${order || "no scores"}`;
-  };
+// Known models give the first HTML paint an estimate of each panel's rows.
+export function loadingPanels(region) {
+  const regionalModels = MODELS.filter(({ name }) => modelCoversRegion(name, region));
+  return Object.fromEntries(Object.entries(COMPARISONS).map(([variable, metrics]) => [
+    variable,
+    metrics.map(([metric]) => regionalModels.filter((model) =>
+      supportsMetric(model, metric) && (variable === TEMPERATURE || !model.temperatureOnly),
+    ).length),
+  ]));
+}
 
-  // The group whose slot holds the pointer, gaps and lead label included.
-  const leadAt = (event) => {
-    const box = svg.getBoundingClientRect();
-    const x = ((event.clientX - box.left) * svg.width.baseVal.value) / box.width;
-    return leads.find((lead) => Math.abs(fx.apply(lead) + fx.bandwidth / 2 - x) <= fx.step / 2);
-  };
-  // A pointer focuses the plot on its way to a click; that focus selects
-  // nothing, so a tap on the first lead is not undone by focus selecting it.
-  let pointerType;
-  let pointerFocus = false;
-  svg.addEventListener("pointerdown", (e) => {
-    pointerType = e.pointerType;
-    pointerFocus = true;
+const parquetMetric = (metric, series) => series === "calibrated" ? `${metric}_bc` : metric;
+const sqlString = (value) => `'${value.replaceAll("'", "''")}'`;
+
+async function scoreRows(variables, { stationIds, windowDays }) {
+  const selection = variables.map((variable) => {
+    const keys = COMPARISONS[variable].map(([metric, series]) => sqlString(parquetMetric(metric, series)));
+    return `(variable = ${sqlString(variable)} AND metric IN (${keys.join(",")}))`;
   });
-  svg.addEventListener("pointercancel", () => (pointerFocus = false));
-  svg.addEventListener("pointermove", (e) => {
-    const lead = leadAt(e);
-    if (e.pointerType === "mouse" && lead !== undefined) select(lead, "mouse");
-  });
-  chart.addEventListener("pointerleave", (e) => {
-    if (e.pointerType === "mouse" && owner === "mouse") select(null);
-  });
-  svg.addEventListener("click", (e) => {
-    pointerFocus = false;
-    if (pointerType === "mouse") return;
-    const lead = leadAt(e);
-    if (lead !== undefined) select(lead === selected ? null : lead, "touch");
-  });
-  svg.tabIndex = 0;
-  svg.setAttribute(
-    "aria-label",
-    `${cfg.label} by forecast lead time. Use the arrow keys, Home and End to rank ` +
-      "a lead time's models in the legend, and Escape to clear it."
+  const stations = stationIds ? `AND station_id IN (${stationIds.map(sqlString).join(",")})` : "";
+  return query(`
+    SELECT variable, metric, CAST(lead_time / ${NANOSECONDS_PER_DAY} AS INTEGER) AS lead,
+      model, AVG(value) FILTER (WHERE isfinite(value)) AS value,
+      COUNT(DISTINCT station_id) FILTER (WHERE isfinite(value)) AS stations
+    FROM '${STATS_URL}'
+    WHERE "window" IN (${encodedWindowValues(windowDays).join(",")})
+      AND (${selection.join(" OR ")})
+      ${stations}
+    GROUP BY variable, metric, lead, model
+  `);
+}
+
+export function formatScore(value, decimals, signed = false, { direction } = {}) {
+  const fixed = value.toFixed(decimals);
+  const displayed = Number(fixed) || 0;
+  if (displayed === 0 && (signed ? value !== 0 : direction === "lower" && value > 0)) {
+    const step = 10 ** -decimals;
+    const sign = value < 0 ? "−" : signed ? "+" : "";
+    return `${sign}<${step.toFixed(decimals)}`;
+  }
+  return (displayed === 0 ? (0).toFixed(decimals) : fixed).replace("-", "−");
+}
+
+function scoreDistance(value, { perfect, direction }) {
+  if (direction === "target") return Math.abs(value - perfect);
+  return direction === "higher" ? -value : value;
+}
+
+function formatPerfectDistance(distance, { gapUnit, config }) {
+  const amount = scoreMagnitude.format(distance);
+  const unit = config.unitless && amount === "1" ? "score point" : gapUnit;
+  return `${amount} ${unit}`;
+}
+
+const dayRank = (score) => score.tiedRank ?? score.rank;
+
+function groupFrequencyBiasTies(scores) {
+  const byDistance = new Map();
+  for (const score of scores) {
+    if (!byDistance.has(score.rank)) byDistance.set(score.rank, []);
+    byDistance.get(score.rank).push(score);
+  }
+  let group = [];
+  for (const [distance, bucket] of [...byDistance].sort(([a], [b]) => a - b)) {
+    // Keep equal distances together. A new distance can join only if every
+    // pair reflects across 1, so a third score cannot chain two distinct
+    // same-side distances into a tie.
+    if (group.length && distance - group[0].rank <= Number.EPSILON / 2 &&
+        bucket.every((a) => group.every((b) =>
+          Math.min(a.value, b.value) < 1 && Math.max(a.value, b.value) > 1 && a.value + b.value === 2))) {
+      for (const score of bucket) score.tiedRank = group[0].rank;
+      group.push(...bucket);
+    } else {
+      group = bucket;
+    }
+  }
+}
+
+function drawComparison(cell, fraction, knee, clipped, direction, perfect) {
+  const track = decorative(element("span"));
+  track.className = "score-gap";
+  if (direction === "equal" && perfect) track.dataset.unscaled = "";
+  const bar = element("span");
+  bar.dataset.direction = direction;
+  if (direction !== "equal") {
+    const magnitude = Math.min(Math.abs(fraction), 1);
+    const width = magnitude <= knee
+      ? 0.8 * (magnitude / knee) ** 0.6
+      : 0.8 + 0.2 * (magnitude - knee) / (1 - knee);
+    bar.style.setProperty("--gap", width);
+    if (clipped) bar.dataset.clipped = "";
+    if (perfect) bar.dataset.perfect = "";
+  }
+  track.append(bar);
+  cell.append(track);
+}
+
+function placeModels(models, byModel, { direction }) {
+  const exactPlaces = direction === "higher";
+  const rows = models.map((model) => ({ model, scores: byModel.get(model.name), places: {} }));
+  const byRange = new Map();
+  for (const [range, days] of Object.entries(PLACE_RANGES)) {
+    const complete = rows.filter(({ model, scores }) => days.every((day) =>
+      !pastHorizon(model, day) && scores?.has(day)));
+    const means = complete.map((row) => ({
+      row,
+      mean: days.reduce((sum, day) => {
+        const score = row.scores.get(day);
+        return sum + (exactPlaces ? score.rank : score.perfectDistance);
+      }, 0) / days.length,
+    }));
+    // Stable sorting preserves Models key order when the means are equal.
+    means.sort((a, b) => a.mean - b.mean);
+    let best = 0;
+    let place = 0;
+    for (const { row, mean } of means) {
+      // Allow rounding noise at the 1% boundary in the ratio. A perfect mean
+      // shares its place only with another perfect mean.
+      const sharesPlace = mean === best ||
+        (!exactPlaces && best > 0 && mean / best < 1.01 - 4 * Number.EPSILON);
+      if (place === 0 || !sharesPlace) {
+        best = mean;
+        place += 1;
+      }
+      row.places[range] = place;
+    }
+    byRange.set(range, means.map(({ row }) => row));
+  }
+  const defaultRows = [
+    ...byRange.get(DEFAULT_ORDER),
+    ...rows.filter(({ places }) => places[DEFAULT_ORDER] === undefined),
+  ];
+  const byDay = (day) => rows
+    .filter(({ model, scores }) => !pastHorizon(model, day) && scores?.has(day))
+    .sort((a, b) => dayRank(a.scores.get(day)) - dayRank(b.scores.get(day)));
+  return { defaultRows, byRange, byDay };
+}
+
+const modelKeys = new WeakMap();
+
+function addUnknownModels(root, rows) {
+  if (!modelKeys.has(root)) modelKeys.set(root, new Set(MODEL_BY_NAME.keys()));
+  const added = modelKeys.get(root);
+  const list = root.querySelector("#model-key tbody");
+  const unknown = [...new Set(rows.map(({ model }) => model))].filter((name) => !added.has(name));
+  for (const name of unknown.sort()) {
+    added.add(name);
+    list.insertRow().append(header(name, "row"), element("td"));
+  }
+}
+
+function prepareTimetables(variable, rows, region) {
+  const present = new Set(rows.map(({ model }) => model));
+  const models = [
+    ...MODELS,
+    ...[...present].filter((name) => !MODEL_BY_NAME.has(name)).sort().map(modelInfo),
+  ].filter((model) =>
+    modelCoversRegion(model.name, region) &&
+    (!model.temperatureOnly || variable === TEMPERATURE || present.has(model.name)),
   );
-  svg.addEventListener("focus", () => {
-    if (!pointerFocus) select(selected ?? leads[0], "keys");
-    pointerFocus = false;
+  const eligible = new Set(models.map(({ name }) => name));
+  return COMPARISONS[variable].map(([metric, series]) => {
+    const config = METRICS[metric];
+    const rate = variable === PRECIPITATION && !config.unitless;
+    const displayScale = rate ? 3600 : 1;
+    const signed = metric === "Bias";
+    const decimals = variable === TEMPERATURE || metric === "FrequencyBias" ? 2 : signed ? 4 : 3;
+    const format = (value) => formatScore(value, decimals, signed, config);
+    const unit = config.unitless ? "Unitless" : rate ? "mm/h" : "°C";
+    const gapUnit = config.unitless ? "score points" : unit;
+    const key = parquetMetric(metric, series);
+    const scores = rows.filter((row) => row.metric === key && eligible.has(row.model) &&
+      supportsMetric(modelInfo(row.model), metric));
+    const byModel = new Map();
+    const frequencyBiasDays = metric === "FrequencyBias"
+      ? Array.from({ length: LEAD_DAYS }, () => [])
+      : [];
+    for (const row of scores) {
+      if (row.lead < 0 || !Number.isInteger(row.lead) || row.lead >= LEAD_DAYS || !Number.isFinite(row.value)) continue;
+      // Convert the aggregated rate at presentation time.
+      const value = row.value * displayScale;
+      const rank = scoreDistance(row.value, config);
+      const perfectDistance = Math.abs(value - config.perfect);
+      const score = { value, text: format(value), rank, perfectDistance, stations: row.stations };
+      const day = frequencyBiasDays[row.lead];
+      if (day && !pastHorizon(modelInfo(row.model), row.lead)) day.push(score);
+      if (!byModel.has(row.model)) byModel.set(row.model, new Map());
+      byModel.get(row.model).set(row.lead, score);
+    }
+    for (const day of frequencyBiasDays) groupFrequencyBiasTies(day);
+    const title = `${VAR_LABELS[variable]} ${config.label ?? metric}${series === "calibrated" ? " (model-calibrated)" : ""}`;
+    const available = models.filter((model) => supportsMetric(model, metric) &&
+      (model.type || byModel.has(model.name)));
+    const reference = byModel.get(REFERENCE_MODEL);
+    const places = placeModels(available, byModel, config);
+    return { title, unit, gapUnit, config, displayScale, hasScores: byModel.size > 0, places, reference };
   });
-  svg.addEventListener("blur", () => {
-    // A press dragged off the plot never clicks; don't let it mark the next
-    // keyboard focus as the pointer's.
-    pointerFocus = false;
-    if (owner === "keys") select(null);
-  });
-  svg.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") return select(null);
-    const at = leads.indexOf(selected);
-    const next = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: leads.length - 1 }[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    select(leads[Math.max(0, Math.min(leads.length - 1, next))], "keys");
-  });
-  select(null);
 }
 
-export async function renderMetric(
-  container,
-  { variable, metric, stationIds, windowDays, scope = "country", stateAbbr }
-) {
-  const resolvedMetric = metric || DEFAULT_METRIC[variable] || "RMSE";
-  const cfg = METRIC_CONFIG[resolvedMetric] || METRIC_CONFIG.RMSE;
+function visuallyHidden(text) {
+  const span = element("span", text);
+  span.className = "visually-hidden";
+  return span;
+}
 
-  showStatus(container, METRIC_HEIGHT, "Loading…");
+function header(text, scope) {
+  const th = element("th", text);
+  th.scope = scope;
+  return th;
+}
+
+function decorative(node) {
+  node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
+function pastHorizon(model, day) {
+  return (day + 1) * 24 > model.hours;
+}
+
+function gapCell(score, panel, model, day, aggregate) {
+  const { unit, gapUnit, config, displayScale } = panel;
+  const cell = dayColumn(element("td"), day);
+  const isReference = model.name === REFERENCE_MODEL;
+  if (!score) {
+    const beyond = pastHorizon(model, day);
+    cell.append(decorative(element("span", beyond ? "—" : "·")),
+      visuallyHidden(beyond ? "Beyond full-day forecast horizon" : "Score unavailable"));
+    return cell;
+  }
+  const baseline = panel.reference?.get(day);
+  const relativeGap = baseline && dayRank(score) !== dayRank(baseline) ? baseline.rank - score.rank : 0;
+  let comparison;
+  if (isReference) {
+    cell.append(decorative(element("span", score.text)));
+    comparison = "IFS ENS reference";
+  } else if (!baseline) {
+    cell.append(decorative(element("span", "×")));
+    comparison = "IFS ENS score unavailable";
+  } else {
+    const referenceDistance = baseline.perfectDistance;
+    const difference = relativeGap * displayScale;
+    const gap = config.percent && referenceDistance > 0 ? 100 * (difference / referenceDistance) : difference;
+    const direction = gap === 0 ? "equal" : gap > 0 ? "better" : "worse";
+    if (referenceDistance === 0) {
+      if (score.perfectDistance === 0 && !pastHorizon(model, day)) {
+        drawComparison(cell, 0, 0, false, "equal", true);
+      } else {
+        cell.append(decorative(element("span", "×")));
+      }
+      comparison = config.percent ? "IFS ENS is perfect, so no percent gap" : "IFS ENS is perfect";
+    } else {
+      const fraction = config.percent ? gap / 100 : gap / referenceDistance;
+      // Allow rounding through the target subtraction and division at the left endpoint.
+      const clipped = fraction < -1 - 4 * Number.EPSILON;
+      drawComparison(cell, fraction, config.direction === "higher" ? 0.15 : 0.30, clipped, direction, score.perfectDistance === 0);
+      if (clipped) comparison = "beyond the scale";
+    }
+    if (!config.percent || referenceDistance > 0) {
+      const size = scoreMagnitude.format(Math.abs(gap));
+      const amount = config.percent
+        ? `${direction === "better" && size === "100" && score.perfectDistance > 0 ? "<" : ""}${size}%`
+        : `${size} ${gapUnit}`;
+      const relative = gap === 0 ? "Equal to IFS ENS" : `${amount} ${direction} than IFS ENS`;
+      comparison = comparison ? `${relative}, ${comparison}` : relative;
+    }
+  }
+  const { perfectDistance } = score;
+  const scoreText = unit === "Unitless" ? score.text : `${score.text} ${unit}`;
+  const combineDistance = config.direction === "lower" && config.perfect === 0 && score.value > 0;
+  const details = [
+    combineDistance ? `${scoreText} from perfect` : scoreText,
+    comparison,
+    !combineDistance && (perfectDistance === 0 ? "Perfect score" : `${formatPerfectDistance(perfectDistance, panel)} from perfect`),
+    aggregate && `${score.stations} ${score.stations === 1 ? "station" : "stations"}`,
+  ];
+  cell.append(visuallyHidden(details.filter(Boolean).join(". ")));
+  return cell;
+}
+
+function countCell(scores) {
+  if (!scores?.size) return element("td", "—");
+  const days = [...scores].sort(([a], [b]) => a - b);
+  const minimum = Math.min(...days.map(([, { stations }]) => stations));
+  const cell = element("td", String(minimum));
+  cell.title = days.map(([day, { stations }]) => `Day ${day}: ${stations}`).join(", ");
+  return cell;
+}
+
+function dayColumn(cell, day) {
+  cell.dataset.day = day;
+  if (!COMPACT_DAYS.has(day)) cell.dataset.extraDay = "";
+  return cell;
+}
+
+const tableOrders = new WeakMap();
+const pageOrders = new WeakMap();
+const orderLabel = (range) => `Days ${range.replace("-", "–")}`;
+const orderDay = (order) => /^day-\d$/.test(order) ? Number(order.slice(4)) : null;
+const dayOrderLabel = (day) => `Ordered by Day ${day}`;
+
+function orderButton(value, label) {
+  const button = element("button");
+  button.type = "button";
+  button.value = value;
+  button.setAttribute("aria-label", `Order by ${label}`);
+  button.setAttribute("aria-pressed", "false");
+  return button;
+}
+
+function timetable(panel, aggregate, windowDays, order) {
+  const { title, unit, config, hasScores, places } = panel;
+  const wrapper = element("div");
+  wrapper.className = "scorecard-table";
+  if (!hasScores) {
+    wrapper.append(element("h3", title));
+    const status = element("p", `No ${title} scores for the last ${windowDays} days.`);
+    status.setAttribute("role", "status");
+    wrapper.append(status);
+    return wrapper;
+  }
+  const id = title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
+  const table = element("table");
+  const caption = element("caption", title);
+  const compactOrder = decorative(element("small"));
+  caption.append(compactOrder);
+  table.append(caption);
+  const ranges = Object.keys(PLACE_RANGES);
+  const placeGroup = element("colgroup");
+  placeGroup.span = ranges.length;
+  table.append(element("colgroup"), placeGroup);
+  const columns = table.createTHead().insertRow();
+  columns.append(header("Model", "col"));
+  const rangeHeaders = new Map();
+  for (const range of ranges) {
+    const head = header(undefined, "col");
+    head.dataset.place = range;
+    head.setAttribute("aria-label", `Place for ${orderLabel(range)}`);
+    const button = orderButton(range, orderLabel(range));
+    button.textContent = range.replace("-", "–");
+    head.append(button);
+    if (range === ranges[1]) head.append(decorative(element("span", "Place")));
+    columns.append(head);
+    rangeHeaders.set(range, head);
+  }
+  const dayHeaders = [];
+  for (let day = 0; day < LEAD_DAYS; day++) {
+    const head = dayColumn(header(undefined, "col"), day);
+    head.setAttribute("aria-label", `Day ${day}`);
+    const button = orderButton(`day-${day}`, `Day ${day}`);
+    button.append(element("span", "Day "), String(day));
+    head.append(button);
+    columns.append(head);
+    dayHeaders.push(head);
+  }
+  if (aggregate) {
+    const sites = header("Sites", "col");
+    sites.setAttribute("aria-label", "Sites, fewest stations on any scored day");
+    columns.append(sites);
+  }
+  const body = table.createTBody();
+  const rows = new Map();
+  for (const entry of places.defaultRows) {
+    const { model, scores } = entry;
+    const row = element("tr");
+    const name = header(model.short, "row");
+    if (model.name === REFERENCE_MODEL) {
+      row.dataset.reference = "";
+      name.append(element("small", "reference"));
+    }
+    row.append(name);
+    for (const range of ranges) {
+      const cell = element("td");
+      cell.dataset.place = range;
+      const place = entry.places[range];
+      if (place === undefined) cell.append(decorative(element("span", "—")), visuallyHidden("No place"));
+      else if (place <= 3) {
+        const mark = element("mark", String(place));
+        mark.dataset.rank = place;
+        cell.append(mark);
+      }
+      else cell.textContent = String(place);
+      row.append(cell);
+    }
+    for (let day = 0; day < LEAD_DAYS; day++) row.append(gapCell(scores?.get(day), panel, model, day, aggregate));
+    if (aggregate) row.append(countCell(scores));
+    rows.set(entry, row);
+  }
+  let activeHeader;
+  const daySortDirection = { lower: "ascending", higher: "descending", target: "other" };
+  const reorder = (nextOrder) => {
+    if (nextOrder === table.dataset.order) return;
+    activeHeader?.removeAttribute("aria-sort");
+    activeHeader?.firstElementChild.setAttribute("aria-pressed", "false");
+    const day = orderDay(nextOrder);
+    activeHeader = day === null ? rangeHeaders.get(nextOrder) : dayHeaders[day];
+    activeHeader.setAttribute("aria-sort", day === null ? "ascending" : daySortDirection[config.direction]);
+    activeHeader.firstElementChild.setAttribute("aria-pressed", "true");
+    table.dataset.order = nextOrder;
+    const dayDescription = day === null ? "" : "scorecard-day-order ";
+    table.setAttribute("aria-describedby", `${dayDescription}scorecard-scale ${id}-target`);
+    compactOrder.textContent = day !== null && !COMPACT_DAYS.has(day) ? dayOrderLabel(day) : "";
+    const ranked = day === null ? places.byRange.get(nextOrder) : places.byDay(day);
+    const placed = new Set(ranked);
+    const missing = places.defaultRows.filter((entry) => !placed.has(entry));
+    body.replaceChildren(...[...ranked, ...missing].map((entry) => rows.get(entry)));
+  };
+  tableOrders.set(table, reorder);
+  reorder(order);
+  const target = config.unitless ? config.perfect : `${config.perfect} ${unit}`;
+  const perfect = element("p", `Perfect · ${target}`);
+  perfect.id = `${id}-target`;
+  wrapper.append(table, perfect);
+  return wrapper;
+}
+
+const scoreRequests = new WeakMap();
+
+function scoreTargets(root, variable) {
+  return variable === TEMPERATURE
+    ? { primary: root.querySelector("#temperature-rmse"), others: root.querySelector("#temperature-tables") }
+    : { primary: root.querySelector("#precipitation-ets"), others: root.querySelector("#precipitation-tables") };
+}
+
+function scoreStatus(message) {
+  const status = element("p", message);
+  status.setAttribute("role", "status");
+  return status;
+}
+
+function startScores(container, ...content) {
+  // The initial HTML already has placeholders. A later request reserves the
+  // actual footprint, including panels with no scores in the previous window.
+  if (container.hasAttribute("data-loading") || !container.firstElementChild && content.length === 0) return;
+  container.style.minHeight = `${container.getBoundingClientRect().height}px`;
+  container.setAttribute("data-loading", "");
+  container.replaceChildren(...content);
+}
+
+function finishScores(container, ...content) {
+  container.style.removeProperty("min-height");
+  container.removeAttribute("data-loading");
+  container.replaceChildren(...content);
+}
+
+export async function renderTimetables(root, { variables = [TEMPERATURE, PRECIPITATION], windowDays, ...region }) {
+  const { scope = "country", stationIds } = region;
+  const request = {};
+  const targets = new Map(variables.map((variable) => [variable, scoreTargets(root, variable)]));
+  const current = (primary) => scoreRequests.get(primary) === request;
+  const emptySelection = (scope !== "country" || stationIds !== undefined) && !stationIds?.length;
+  for (const { primary, others } of targets.values()) {
+    scoreRequests.set(primary, request);
+    if (emptySelection) {
+      finishScores(primary, scoreStatus("No stations selected."));
+      finishScores(others);
+    } else {
+      startScores(primary, scoreStatus("Loading…"));
+      startScores(others);
+    }
+  }
+  if (emptySelection) return;
+  const context = { chart: "timetable", windowDays, stations: stationIds?.length ?? "all" };
   try {
-    const Plot = await getPlot();
-    const encodedWindows = encodedWindowValues(windowDays).join(",");
-
-    let stationFilter = "";
-    if (stationIds && stationIds.length > 0) {
-      const ids = stationIds.map((id) => `'${id}'`).join(",");
-      stationFilter = `AND station_id IN (${ids})`;
+    const rows = await scoreRows(variables, { stationIds, windowDays });
+    if (![...targets.values()].some(({ primary }) => current(primary))) return;
+    const published = rows.length > 0 || await windowIsPublished(windowDays, context);
+    const comparisons = [];
+    for (const [variable, { primary, others }] of targets) {
+      if (!current(primary)) continue;
+      const local = rows.filter((row) => row.variable === variable);
+      reportUnknownModels(local, { ...context, variable });
+      addUnknownModels(root, local);
+      if (!local.some(({ model }) => modelCoversRegion(model, region))) {
+        finishScores(primary, scoreStatus(published
+          ? `No ${VAR_LABELS[variable].toLowerCase()} data for the last ${windowDays} days.`
+          : "There was an error loading these scores."));
+        finishScores(others);
+        continue;
+      }
+      const panels = prepareTimetables(variable, local, region);
+      const render = (panel) => timetable(panel, scope !== "station", windowDays, pageOrders.get(root) ?? DEFAULT_ORDER);
+      finishScores(primary, render(panels[0]));
+      comparisons.push({ primary, others, tables: panels.slice(1), render });
     }
-
-    const rows = await query(`
-      SELECT
-        CAST(lead_time / ${NANOSECONDS_PER_DAY} AS INTEGER) AS lead_time_days,
-        model,
-        AVG(value) AS value
-      FROM '${STATS_URL}'
-      WHERE variable = '${variable}'
-        AND metric = '${resolvedMetric}'
-        AND "window" IN (${encodedWindows})
-        ${stationFilter}
-      GROUP BY lead_time_days, model
-      ORDER BY lead_time_days, model
-    `);
-    const data = rows.filter(({ model }) => modelCoversRegion(model, { scope, stateAbbr }));
-
-    if (data.length === 0) {
-      // Ask before showing anything: a window the file does not hold is our bug,
-      // not an empty dataset, and saying "no data" for it tells the reader the
-      // opposite of what happened. The container is still showing "Loading…"
-      // here, so the answer arrives without a flicker.
-      const published = await windowIsPublished(windowDays, {
-        variable,
-        metric: resolvedMetric,
-        // A count, not the ids: a state page passes fifty of them and Sentry
-        // already records the URL that names the page. `||`, not `??`: an empty
-        // array builds no station filter, so zero ids means every station.
-        stations: stationIds?.length || "all",
-      });
-      showStatus(
-        container,
-        METRIC_HEIGHT,
-        published
-          ? `No ${cfg.label} data for the last ${windowDays} days.`
-          : "There was an error loading this plot."
-      );
-      return;
+    if (comparisons.length === 0) return;
+    // Let the two primary comparisons paint before building the tables further down.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    for (const { primary, others, tables, render } of comparisons) {
+      if (current(primary)) finishScores(others, ...tables.map(render));
     }
-    // Rows can all be null: ETS and HSS are undefined at a station where rain was
-    // neither forecast nor observed. That is an honest gap, not drift, so say so
-    // instead of drawing a legend over an empty plot.
-    if (!data.some(({ value }) => Number.isFinite(value))) {
-      showStatus(container, METRIC_HEIGHT, `No ${cfg.label} scores for the last ${windowDays} days.`);
-      return;
+  } catch (error) {
+    captureError(error, context);
+    for (const [variable, { primary, others }] of targets) {
+      if (!current(primary)) continue;
+      finishScores(others);
+      finishScores(primary, scoreStatus(`Error loading the ${VAR_LABELS[variable].toLowerCase()} scores. Try reloading the page.`));
     }
-
-    const varUnits = variable === "temperature_2m" ? "°C" : "mm/s";
-    const yLabel =
-      cfg.unitType === "unitless"
-        ? cfg.label
-        : `${cfg.label} [${varUnits}]`;
-
-    container.replaceChildren(
-      metricChart(Plot, data, { cfg, yLabel, width: container.clientWidth || 600 })
-    );
-  } catch (e) {
-    captureError(e, {
-      chart: "metric",
-      variable,
-      metric: resolvedMetric,
-      windowDays,
-      // `||`, not `??`: an empty array builds no station filter, so zero ids
-      // means the query covered every station.
-      stations: stationIds?.length || "all",
-    });
-    showStatus(
-      container,
-      METRIC_HEIGHT,
-      `Error loading the ${cfg.label} plot. Try reloading the page.`
-    );
   }
 }
 
-// ── Observation timeseries ──────────────────────────────────────────────────
+export function mountScorecard(root, region) {
+  const dayStatus = root.querySelector("#scorecard-day-order");
+  const showOrder = (order) => {
+    pageOrders.set(root, order);
+    const day = orderDay(order);
+    dayStatus.textContent = day === null ? "" : dayOrderLabel(day);
+  };
+  const requestedOrder = new URL(location.href).searchParams.get("order");
+  const validOrder = Object.hasOwn(PLACE_RANGES, requestedOrder) || orderDay(requestedOrder) !== null;
+  showOrder(validOrder ? requestedOrder : DEFAULT_ORDER);
+  root.addEventListener("click", (event) => {
+    const button = event.target.closest("th:is([data-day], [data-place]) button");
+    if (!button || pageOrders.get(root) === button.value) return;
+    showOrder(button.value);
+    const url = new URL(location.href);
+    if (button.value === DEFAULT_ORDER) url.searchParams.delete("order");
+    else url.searchParams.set("order", button.value);
+    history.replaceState(history.state, "", url);
+    for (const table of root.querySelectorAll(".scorecard-table table")) tableOrders.get(table)(button.value);
+  });
+  const update = (variables, windowDays) => {
+    renderTimetables(root, { variables, windowDays, ...region });
+    if (region.scope !== "station") return;
+    for (const variable of variables) {
+      renderObs(document.getElementById(`${variable}-obs`), { station: region.stationIds[0], variable, windowDays });
+    }
+  };
+  const all = root.querySelector("#window");
+  if (all) {
+    const change = () => update([TEMPERATURE, PRECIPITATION], Number(all.value));
+    all.addEventListener("change", change);
+    change();
+    return;
+  }
+  const temp = root.querySelector("#temp-window");
+  const precip = root.querySelector("#precip-window");
+  const changeTemp = () => update([TEMPERATURE], Number(temp.value));
+  const changePrecip = () => update([PRECIPITATION], Number(precip.value));
+  temp.addEventListener("change", changeTemp);
+  precip.addEventListener("change", changePrecip);
+  if (temp.value === precip.value) update([TEMPERATURE, PRECIPITATION], Number(temp.value));
+  else {
+    changeTemp();
+    changePrecip();
+  }
+}
+
+// Station observations
+
+const renderState = new WeakMap();
 
 export async function renderObs(
   container,
@@ -654,7 +911,10 @@ export async function renderObs(
 ) {
   const varLabel = VAR_LABELS[variable] || variable;
 
-  showStatus(container, OBS_HEIGHT, "Loading…");
+  const request = {};
+  renderState.set(container, request);
+  const current = () => renderState.get(container) === request;
+  showStatus(container, "Loading…");
   try {
     const Plot = await getPlot();
     const now = new Date();
@@ -673,10 +933,10 @@ export async function renderObs(
       ORDER BY valid
     `);
 
+    if (!current()) return;
     if (data.length === 0) {
       showStatus(
         container,
-        OBS_HEIGHT,
         `No ${varLabel.toLowerCase()} observations for the last ${windowDays} days.`
       );
       return;
@@ -716,9 +976,9 @@ export async function renderObs(
     container.replaceChildren(chart);
   } catch (e) {
     captureError(e, { chart: "observations", variable, station, windowDays });
+    if (!current()) return;
     showStatus(
       container,
-      OBS_HEIGHT,
       `Error loading the ${varLabel.toLowerCase()} observation plot. Try reloading the page.`
     );
   }

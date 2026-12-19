@@ -1,1134 +1,1977 @@
 import { expect, test } from "@playwright/test";
+import { forecastModels } from "../fixtures/scorecard-models.mjs";
 
-// Every scorecard chart is drawn in the browser from parquet files the site does
-// not build: `statistics.parquet` for the metric charts and `asos-parquet` for
-// the observation timeseries. Nothing in the Eleventy build reads those files, so
-// a change on the publishing side — a renamed column, a dropped metric, a
-// duration column switching from nanosecond to microsecond precision — cannot
-// fail a build or a unit test. It just makes a query return no rows, and the page
-// renders an empty-state box where a plot should be.
-//
-// These specs are the only thing that exercises the real chain end to end:
-// template wiring → the CDN modules → DuckDB-WASM → the SQL and its unit
-// arithmetic → Observable Plot. They assert a plot actually appeared, and report
-// the empty/error text when one didn't, which names the failure directly.
+const COUNTRY = "/scorecard/";
+const WASHINGTON = "/scorecard/us-state/wa/";
+const YAKIMA = "/scorecard/station/YKM/";
 
-// Must match the placeholder `showStatus` writes while a query is in flight; it
-// is the one chart state that is not yet a verdict.
-const LOADING_TEXT = "Loading…";
-
-// A chart container holds a status <p> (loading, empty, or error) or a Plot
-// figure/svg. Any status other than the loading placeholder is terminal — the
-// render finished and put a message where the plot belongs — so waiting settles
-// as soon as either a plot or a message appears, and a broken chart is reported
-// in seconds with its own text rather than as "svg not found" after a timeout.
-async function expectPlot(page, id) {
-  const box = page.locator(`#${id}`);
-  let state = "an empty container";
-
-  await expect
-    .poll(
-      async () => {
-        // One `evaluate` reading the container directly, rather than a
-        // `locator("p").textContent()`: that auto-waits for a <p> to exist with
-        // no timeout of its own, so an empty container — a chart whose module
-        // never loaded, the case this ceiling exists for — hangs the very first
-        // poll and burns the whole timeout instead of reporting in seconds.
-        const seen = await box.evaluate((el) => ({
-          plot: Boolean(el.querySelector("svg")),
-          status: el.querySelector("p")?.textContent?.trim() || null,
-        }));
-        if (seen.plot) {
-          state = "rendered a plot";
-          return true;
-        }
-        state = seen.status || "an empty container";
-        return Boolean(seen.status) && seen.status !== LOADING_TEXT;
-      },
-      {
-        message: `#${id} never settled into a plot or a message`,
-        // Charts normally settle in seconds; this ceiling only bounds the case
-        // where a DuckDB query or a CDN range request hangs outright, which does
-        // happen occasionally over this many sequential queries. `retries` in the
-        // config covers it — a lower ceiling just makes the retry come sooner.
-        timeout: 90_000,
-        intervals: [500],
-      },
-    )
-    .toBe(true);
-
-  expect(state, `#${id} should have rendered a plot`).toBe("rendered a plot");
+async function gotoScorecard(page, path) {
+  const module = page.waitForRequest((request) => new URL(request.url()).pathname === "/scorecard.js");
+  const response = await page.goto(path, { waitUntil: "domcontentloaded" });
+  expect(response?.status(), path).toBe(200);
+  return (await module).url();
 }
 
-// `page.goto` resolves for a 404 as readily as for a 200, so a page that stops
-// being generated — a station leaving the ASOS network, a state slug changing —
-// would otherwise surface as an unexplained chart timeout on a 404 body rather
-// than as the missing page it is.
-async function gotoOk(page, path) {
-  // All pages, including the custom touch contexts, must use the site bundle.
-  // DuckDB's CDN requests remain allowed.
-  await page.route(
-    /^https:\/\/cdn\.jsdelivr\.net\/npm\/(?:@observablehq\/plot|d3)(?:[@/-]|$)/,
-    (route) => route.abort(),
-  );
-  const response = await page.goto(path);
-  expect(response?.status(), `${path} did not return 200`).toBe(200);
-}
-
-// A page that draws its charts but logs an exception is still broken — that is
-// how the maps shipped an invalid `height="auto"` on their <svg> for months.
-function collectPageErrors(page) {
-  const errors = [];
-  page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
-  });
-  page.on("pageerror", (err) => errors.push(`uncaught: ${err.message}`));
-  return errors;
-}
-
-const PAGES = [
-  {
-    name: "scorecard index",
-    path: "/scorecard/",
-    charts: ["temperature-chart", "precipitation-chart"],
-  },
-  {
-    name: "state page",
-    path: "/scorecard/us-state/wa/",
-    charts: ["temperature-chart", "precipitation-chart"],
-  },
-  {
-    // A station page is the only one with observation timeseries, so it is the
-    // only place the asos-parquet queries get exercised. YKM is a long-lived
-    // ASOS site; if it ever leaves the network this 404s rather than failing
-    // quietly, which is the outcome we want.
-    name: "station page",
-    path: "/scorecard/station/YKM/",
-    charts: [
-      "temperature_2m-obs",
-      "temperature_2m-score",
-      "precipitation_surface-obs",
-      "precipitation_surface-score",
-    ],
-  },
-];
-
-for (const { name, path, charts } of PAGES) {
-  test(`${name} renders every chart`, async ({ page }) => {
-    const errors = collectPageErrors(page);
-    await gotoOk(page, path);
-
-    for (const id of charts) await expectPlot(page, id);
-
-    // The parquet names virtual products "…, virtual"; legendLabel drops that.
-    const legends = await page.locator('[class*="-swatches"]').allTextContents();
-    expect(legends.length, `${name} drew no legend`).toBeGreaterThan(0);
-    expect(legends.join("\n")).not.toContain(", virtual");
-
-    expect(errors, `${name} logged console errors`).toEqual([]);
+function comparison(page, variable, metric, series = "raw") {
+  return page.getByRole("table", {
+    name: new RegExp(`^${variable} ${metric}${series === "calibrated" ? " \\(model-calibrated\\)" : "(?! \\(model-calibrated\\))"}$`),
   });
 }
 
-// A query that returns no rows is the failure mode that hid the 2026-07-19 units
-// change for nine days: nothing throws, so Sentry's global handlers see nothing
-// and the page just shows an empty-state box. `windowIsPublished` is what turns
-// that into an alert, and it is only useful if it fires on real drift and stays
-// silent otherwise — an alert that cries wolf on every offline station would be
-// muted within a week. Both directions are checked here against live data.
-test("an unpublished window is reported and says so, an empty station is not", async ({
-  page,
-}) => {
-  await page.addInitScript(() => {
-    window.__sentryEvents = [];
-    window.Sentry = {
-      captureException: (error, hint) =>
-        window.__sentryEvents.push({ message: error.message, hint }),
-    };
-  });
-  await gotoOk(page, "/scorecard/station/YKM/");
-  // Let the page finish its own charts first: the module and DuckDB are then warm
-  // and the probe below is the only thing left to explain a captured event.
-  await expectPlot(page, "temperature_2m-score");
-
-  const result = await page.evaluate(async () => {
-    // Import the exact specifier the page used, cache-busting query string and
-    // all. A bare "/scorecard.js" is a different module key, so it would get a
-    // second module instance with its own cold `_dbReady` — booting a second
-    // DuckDB-WASM worker and leaving the page's warm one untouched, which is the
-    // opposite of what the comment above is relying on.
-    const spec = performance
-      .getEntriesByType("resource")
-      .map((e) => e.name)
-      .find((n) => n.includes("/scorecard.js"));
-    const { renderMetric } = await import(spec ?? "/scorecard.js");
-    const box = document.getElementById("temperature_2m-score");
-    const events = () => window.__sentryEvents.map((e) => e.message);
-    const shown = () => box.querySelector("p")?.textContent ?? "";
-
-    // A window the pipeline does not publish stands in for a units change: the
-    // query succeeds, matches nothing, and the day value is nowhere in the file.
-    await renderMetric(box, {
-      variable: "temperature_2m",
-      metric: "RMSE",
-      stationIds: ["YKM"],
-      windowDays: 999,
-    });
-    const unknownWindow = { events: events(), message: shown() };
-
-    // A station id that matches no rows at a window the file does hold is
-    // ordinary absence, not drift.
-    window.__sentryEvents = [];
-    await renderMetric(box, {
-      variable: "temperature_2m",
-      metric: "RMSE",
-      stationIds: ["NOSUCHSTATION"],
-      windowDays: 180,
-    });
-    return { unknownWindow, emptyStation: { events: events(), message: shown() } };
-  });
-
-  expect(result.unknownWindow.events.join("\n")).toMatch(
-    /holds no 999-day window/,
-  );
-  expect(
-    result.emptyStation.events,
-    "a station with no rows must not report drift",
-  ).toEqual([]);
-
-  // The two cases must not read alike. One is our bug and the other is an honest
-  // gap in the data; the visible text is all a reader gets, and which window went
-  // missing is detail for the Sentry event above rather than for the page.
-  expect(result.unknownWindow.message).toBe(
-    "There was an error loading this plot.",
-  );
-  expect(result.emptyStation.message).toBe(
-    "No RMSE data for the last 180 days.",
-  );
-});
-
-// The default view only proves one lookback window and one metric work. Both are
-// user-driven inputs to the same WHERE clause — the window is compared against a
-// duration column, so a units change can break some windows and not others, and
-// each metric is matched by name against a column of strings the pipeline writes.
-// Walking both selectors covers every combination the UI offers.
-//
-// This runs on a station page rather than the index: the queries are identical
-// apart from a station filter, and filtering to one station keeps a dozen
-// re-renders to a few seconds each instead of a full-file scan apiece.
-test("station charts re-render for every window and metric option", async ({
-  page,
-}) => {
-  const errors = collectPageErrors(page);
-  await gotoOk(page, "/scorecard/station/YKM/");
-  await expectPlot(page, "temperature_2m-score");
-
-  const optionValues = (selector) =>
-    page
-      .locator(`${selector} option`)
-      .evaluateAll((opts) => opts.map((o) => o.value));
-
-  const windows = await optionValues("#temp-window");
-  expect(windows.length, "no window options found").toBeGreaterThan(1);
-  for (const days of windows) {
-    await page.selectOption("#temp-window", days);
-    await expectPlot(page, "temperature_2m-score");
-  }
-
-  const metrics = await optionValues("#temp-metric");
-  expect(metrics.length, "no metric options found").toBeGreaterThan(1);
-  for (const metric of metrics) {
-    await page.selectOption("#temp-metric", metric);
-    await expectPlot(page, "temperature_2m-score");
-  }
-
-  // Precipitation carries a different metric set than temperature, so its
-  // options need walking too.
-  const precipMetrics = await optionValues("#precip-metric");
-  expect(precipMetrics.length, "no precip metric options found").toBeGreaterThan(1);
-  for (const metric of precipMetrics) {
-    await page.selectOption("#precip-metric", metric);
-    await expectPlot(page, "precipitation_surface-score");
-  }
-
-  expect(errors, "station page logged console errors").toEqual([]);
-});
-
-// The station walk above filters to one station; the index charts average every
-// station, so their data shape (which models reach which leads, how many bars a
-// facet holds) is the one most readers see. This draws every chart the index
-// offers, both variables × every metric × every window, at a desktop width and a
-// phone width set before the page loads, so each width's first render counts too.
-// One test per width and window keeps each within the per-test timeout and lets a
-// retry repeat only the combination that failed.
-//
-// A plot alone doesn't prove the selected metric rendered: the container can
-// still hold the previous metric's chart, and an axis with no bars is a plot too.
-// So a chart only counts once its y-axis names the metric that was picked and it
-// draws at least one bar, every one with a finite value in its title.
-//
-// renderMetric doesn't cancel a render it has superseded, so a slow earlier query
-// can land on top of a later one. Each render is settled before the next starts,
-// which keeps the chart on screen the one that was asked for.
-//
-// This runs against the dev server's origin, which the parquet's CORS allows; an
-// origin the CORS rules leave out fails every chart and is not something this
-// can see.
-async function expectMetricPlot(page, id, label) {
-  const box = page.locator(`#${id}`);
-  let state = "an empty container";
-
-  await expect
-    .poll(
-      async () => {
-        const seen = await box.evaluate((el) => ({
-          yLabel:
-            el.querySelector('svg [aria-label="y-axis label"]')?.textContent?.trim() ??
-            null,
-          values: [...el.querySelectorAll('svg g[aria-label="bar"] rect title')].map(
-            (t) => parseFloat(t.textContent.slice(t.textContent.lastIndexOf(": ") + 2)),
-          ),
-          status: el.querySelector("p")?.textContent?.trim() || null,
-        }));
-        if (seen.yLabel === label || seen.yLabel?.startsWith(`${label} [`)) {
-          // Plot replaces the whole chart at once, so a labelled plot is final.
-          state =
-            seen.values.length === 0
-              ? "a plot with no bars"
-              : seen.values.every(Number.isFinite)
-                ? "rendered a plot"
-                : `a plot with a non-finite bar: ${seen.values.join(", ")}`;
-          return true;
-        }
-        state = seen.status || `a plot labelled ${seen.yLabel}`;
-        return Boolean(seen.status) && seen.status !== LOADING_TEXT;
-      },
-      { message: `#${id} never drew its ${label} plot`, timeout: 90_000, intervals: [500] },
-    )
-    .toBe(true);
-
-  expect(state, `#${id} should have rendered its ${label} plot`).toBe("rendered a plot");
+function firstScore(table) {
+  return table.locator("tbody [data-reference] td[data-day] > :first-child")
+    .filter({ hasText: /^[+−-]?<?\d+(?:\.\d+)?$/ }).first();
 }
 
-const SWEEP_WIDTHS = { desktop: 1280, phone: 390 };
-const SWEEP_WINDOWS = ["180", "90", "30", "14", "7"];
-const SWEEP_CHARTS = [
-  ["#temp-metric", "temperature-chart"],
-  ["#precip-metric", "precipitation-chart"],
-];
+async function expectScores(table) {
+  await expect(firstScore(table)).toBeVisible({ timeout: 90_000 });
+}
 
-for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {
-  for (const days of SWEEP_WINDOWS) {
-    test(`scorecard index draws every metric at ${days} days on ${device}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      const errors = collectPageErrors(page);
-      await gotoOk(page, "/scorecard/");
-
-      const windows = await page
-        .locator("#window option")
-        .evaluateAll((opts) => opts.map((o) => o.value));
-      expect(windows, "the window options changed; update SWEEP_WINDOWS").toEqual(
-        SWEEP_WINDOWS,
-      );
-
-      const charts = [];
-      for (const [select, id] of SWEEP_CHARTS) {
-        const options = await page
-          .locator(`${select} option`)
-          .evaluateAll((opts) =>
-            opts.map((o) => ({ value: o.value, label: o.textContent, selected: o.selected })),
-          );
-        expect(options.length, `${select} offers no metrics`).toBeGreaterThan(0);
-        charts.push({ select, id, options });
-      }
-      const settleDefaults = async () => {
-        for (const { id, options } of charts) {
-          await expectMetricPlot(page, id, options.find((o) => o.selected).label);
-        }
-      };
-
-      // The page's own first render, at the default window.
-      await settleDefaults();
-      // Picking the default window again still fires a change and redraws both.
-      await page.selectOption("#window", days);
-      await settleDefaults();
-
-      for (const { select, id, options } of charts) {
-        for (const { value, label, selected } of options) {
-          if (selected) continue;
-          await test.step(value, async () => {
-            await page.selectOption(select, value);
-            await expectMetricPlot(page, id, label);
-          });
-        }
-      }
-
-      expect(errors, `${days} days on ${device} logged console errors`).toEqual([]);
-    });
+async function expectReadablePlaceHeadings(table) {
+  const places = table.getByRole("columnheader", { name: /^Place for Days / });
+  await expect(places).toHaveCount(3);
+  const headings = await table.getByRole("button", { name: /^Order by Days / }).evaluateAll((buttons) => buttons.map((button) => {
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    const { left, right } = range.getBoundingClientRect();
+    return { left, right };
+  }));
+  for (let index = 1; index < headings.length; index++) {
+    expect(headings[index].left - headings[index - 1].right).toBeGreaterThanOrEqual(3);
   }
 }
 
-// What "best" means for each direction, as a distance where smaller is better.
-// Written out here rather than imported from scorecard.js, so a direction filed
-// wrong there fails this spec instead of agreeing with it.
-const DISTANCE = {
-  RMSE: (v) => v,
-  Bias: (v) => Math.abs(v),
-  ETS: (v) => -v,
-  FrequencyBias: (v) => Math.abs(v - 1),
-};
-
-// Each finite model's rank at one lead: 1 + how many score strictly better, so
-// tied models share a rank and the next one skips past them.
-function expectedRanks(rows, distance) {
-  const finite = rows.filter((r) => Number.isFinite(r.value));
-  return Object.fromEntries(
-    finite.map((r) => [
-      r.model,
-      1 + finite.filter((o) => distance(o.value) < distance(r.value)).length,
-    ]),
-  );
-}
-
-// The legend badges a lead should show: every model ranked ninth or better.
-const legendBadges = (ranks) =>
-  Object.fromEntries(Object.entries(ranks).filter(([, rank]) => rank <= 9));
-
-// A metric chart as drawn: the legend in order with each entry's color and rank
-// badge, any caption, the announcement, the selection band, each lead's
-// label and bars, read from the <title> each bar carries. `x` is a bar's place
-// within its facet; screen positions are what the pointer is aimed at.
-function readChart(page, id) {
-  return page.locator(`#${id}`).evaluate((el) => {
-    const svg = el.querySelector("figure > svg");
-    const center = (node) => {
-      const r = node.getBoundingClientRect();
-      return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, left: r.left, right: r.right };
-    };
-    const swatches = [...el.querySelectorAll("figure > div > span")];
-    const band = svg.querySelector(":scope > rect");
-    return {
-      legend: swatches.map((s) => s.textContent.replace(/^\d+/, "").trim()),
-      legendFill: Object.fromEntries(
-        swatches.map((s) => [s.lastChild.textContent.trim(), s.querySelector("svg").getAttribute("fill")]),
-      ),
-      filledSquares: swatches
-        .filter((s) => getComputedStyle(s.querySelector("svg rect")).visibility === "visible")
-        .map((s) => s.lastChild.textContent.trim()),
-      badges: Object.fromEntries(
-        swatches
-          .filter((s) => s.querySelector("svg g"))
-          .map((s) => {
-            const svgEl = s.querySelector("svg");
-            return [
-              s.lastChild.textContent.trim(),
-              {
-                rank: Number(svgEl.querySelector("g text").textContent),
-                frame: ["fill", "stroke", "stroke-width"].map((a) =>
-                  svgEl.querySelector("g rect").getAttribute(a),
-                ),
-                // The numeral's paint, size, and weight beside its label's.
-                ink: [
-                  [svgEl.querySelector("g text"), "fill"],
-                  [s, "color"],
-                ].map(([node, paint]) => {
-                  const cs = getComputedStyle(node);
-                  return [cs[paint], cs.fontSize, cs.fontWeight];
-                }),
-                squareHidden: getComputedStyle(svgEl.querySelector("rect")).visibility === "hidden",
-              },
-            ];
-          }),
-      ),
-      caption: el.querySelector("figcaption")?.textContent ?? null,
-      announced: el.querySelector("[aria-live]")?.textContent ?? "",
-      band: band && getComputedStyle(band).display !== "none" ? center(band) : null,
-      leads: [...svg.querySelectorAll('[aria-label="fx-axis tick label"] text')].map((t) => ({
-        lead: Number(t.textContent),
-        bold: getComputedStyle(t).fontWeight === "700",
-        ...center(t),
-      })),
-      plotMiddle: center(svg).cy,
-      facets: [...svg.querySelectorAll('g[aria-label="bar"] > g')].map((g) =>
-        [...g.querySelectorAll("rect")]
-          .map((r) => {
-            const text = r.querySelector("title").textContent;
-            const at = text.lastIndexOf(": ");
-            return {
-              model: text.slice(0, at),
-              value: parseFloat(text.slice(at + 2)),
-              rank: Number(text.match(/ \(rank (\d+)\)$/)?.[1]) || null,
-              x: Number(r.getAttribute("x")),
-              fill: r.getAttribute("fill"),
-            };
-          })
-          // Plot draws a missing value as an empty bar on the baseline.
-          .filter((b) => Number.isFinite(b.value))
-          .sort((a, b) => a.x - b.x),
-      ),
-    };
-  });
-}
-
-// The equal-horizon legend and bar order: producers NOAA, ECMWF, then ECCC and Google, with
-// each family together. Written out here rather than read from MODEL_STYLE, so a
-// model pinned in the wrong place fails this spec instead of agreeing with it.
-const LEGEND_ORDER = [
-  "NOAA GFS",
-  "NOAA GEFS",
-  "NOAA HRRR",
-  "NOAA RRFS",
-  "NOAA RRFS ENS",
-  "NOAA REFS",
-  "ECMWF IFS ENS",
-  "ECMWF AIFS Single",
-  "ECMWF AIFS ENS",
-  "ECCC HRDPS",
-  "Google WeatherNext 2",
-  "Google WeatherNext 3, 15 day, 0.1 degree",
-  "Google WeatherNext 3, 15 day, 0.05 degree, station-trained",
-  "Google WeatherNext 3, 48 hour, 0.1 degree",
-  "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained",
-];
-
-// Holds a drawn chart to the fixed-order rule and its ranks:
-// - the legend follows descending horizon, with ties in LEGEND_ORDER;
-// - every model sits at one x in every facet, and facets run in legend order, so
-//   a missing model leaves a gap instead of shifting the bars after it;
-// - every bar's title carries its rank at that lead, `ranks[i]`.
-function expectChartRules({ legend, legendFill, facets }, ranks, label) {
-  const lastScoredLead = (model) => ranks.findLastIndex((lead) => Object.hasOwn(lead, model));
-  expect(legend, `${label}: legend order`).toEqual(
-    LEGEND_ORDER.filter((m) => legend.includes(m)).sort((a, b) => lastScoredLead(b) - lastScoredLead(a)),
-  );
-  expect(legend.filter((m) => !LEGEND_ORDER.includes(m)), `${label}: unordered models`).toEqual([]);
-  expect(facets.length, `${label}: facets`).toBe(ranks.length);
-  const slot = new Map();
-  for (const [i, bars] of facets.entries()) {
-    const models = bars.map((b) => b.model);
-    expect(models, `${label} facet ${i}: bars run in legend order`).toEqual(
-      legend.filter((m) => models.includes(m)),
-    );
-    for (const bar of bars) {
-      if (!slot.has(bar.model)) slot.set(bar.model, bar.x);
-      expect(bar.x, `${label} facet ${i}: ${bar.model} moved`).toBe(slot.get(bar.model));
-      expect(bar.fill, `${label}: ${bar.model} matches its legend swatch`).toBe(
-        legendFill[bar.model],
-      );
-    }
-    expect(
-      Object.fromEntries(bars.map((b) => [b.model, b.rank])),
-      `${label} facet ${i}: ranks in the bar titles`,
-    ).toEqual(ranks[i]);
+async function expectPhoneSortTargets(table) {
+  const targets = await table.getByRole("button", { name: /^Order by Day/ }).evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const { x, right, width, height } = button.getBoundingClientRect();
+      return { x, right, width, height };
+    }).sort((a, b) => a.x - b.x));
+  expect(targets).toHaveLength(9);
+  for (const [index, target] of targets.entries()) {
+    expect(target.width).toBeGreaterThanOrEqual(24);
+    expect(target.height).toBeGreaterThanOrEqual(24);
+    if (index > 0) expect(target.x + 0.01).toBeGreaterThanOrEqual(targets[index - 1].right);
   }
 }
 
-// Nothing is ranked: no badges, no band, no bold lead, and no caption, since
-// the chart carries no instructions.
-function expectNothingSelected(chart, label) {
-  expect(chart.badges, `${label}: badges`).toEqual({});
-  expect(chart.band, `${label}: band`).toBeNull();
-  expect(chart.leads.filter((l) => l.bold), `${label}: bold leads`).toEqual([]);
-  expect(chart.caption, `${label}: caption`).toBeNull();
-  expect(chart.announced, `${label}: announcement`).toBe("");
-}
-
-// The legend, band, label, and announcement all describe lead index `i`, and no
-// caption appears to name it.
-function expectSelected(chart, i, ranks, label) {
-  const { lead, cx } = chart.leads[i];
-  const where = `${label}, day ${lead}`;
-  expect(
-    Object.fromEntries(Object.entries(chart.badges).map(([m, b]) => [m, b.rank])),
-    `${where}: legend badges`,
-  ).toEqual(legendBadges(ranks));
-  expect(chart.filledSquares, `${where}: plain squares`).toEqual(
-    chart.legend.filter((model) => !Object.hasOwn(chart.badges, model)),
-  );
-  for (const [model, badge] of Object.entries(chart.badges)) {
-    expect(badge.frame, `${where}: ${model}'s badge is an empty square outlined in its color`).toEqual([
-      "none",
-      chart.legendFill[model],
-      "2",
-    ]);
-    expect(badge.squareHidden, `${where}: ${model}'s square gives way`).toBe(true);
-    const [numeral, label] = badge.ink;
-    expect(numeral, `${where}: ${model}'s numeral is set like its label`).toEqual(label);
+async function tabToMapSkip(page) {
+  const skip = page.getByRole("link", { name: "Skip to forecast comparison" });
+  const mapLink = page.getByRole("group", { name: /map/i }).getByRole("link");
+  for (let tab = 0; tab < 30; tab++) {
+    await page.keyboard.press("Tab");
+    if (await page.locator(":focus").and(skip.or(mapLink)).count()) break;
   }
-  expect(chart.band, `${where}: band`).not.toBeNull();
-  expect(Math.abs(chart.band.cx - cx), `${where}: band is over the lead`).toBeLessThan(1);
-  expect(chart.leads.filter((l) => l.bold).map((l) => l.lead), `${where}: bold`).toEqual([lead]);
-  expect(chart.caption, `${where}: caption`).toBeNull();
-  const announcedRanks = Object.entries(chart.badges)
-    .sort(([, a], [, b]) => a.rank - b.rank)
-    .map(([model, badge]) => `rank ${badge.rank} ${model}`);
-  expect(chart.announced.replace(/^[^,]+, /, ""), `${where}: announcement`).toBe(
-    `day ${lead}: ${announcedRanks.join(", ") || "no scores"}`,
-  );
+  await expect(skip).toBeFocused({ timeout: 2_000 });
+  await expect(skip).toBeInViewport({ ratio: 1 });
+  return skip;
 }
 
-// Live data cannot be counted on to hold ties, gaps, a missing lead, or zero and
-// negative values on any given day, so these draw rows that do through the same
-// metricChart the page uses: seven models and ten leads. The dense fixture below
-// adds the remaining pinned models. Each lead lists values in FIXTURE_MODELS order; `undefined`
-// drops the row and `null` sends it with no value, as an all-null AVG does.
-const FIXTURE_MODELS = [
-  "ECMWF IFS ENS",
-  "NOAA GEFS",
-  "NOAA GFS",
-  "NOAA HRRR",
-  "ECMWF AIFS ENS",
-  "ECMWF AIFS Single",
-  "Google WeatherNext 2, virtual",
-];
-const legendName = (m) => m.replace(", virtual", "");
-const FIXTURES = {
-  RMSE: {
-    yLabel: "RMSE [°C]",
-    leads: [
-      [2.0, 2.1, 2.2, 1.5, 1.9, 1.8, 2.4],
-      [2.0, 1.4, undefined, 1.6, 1.9, 1.8, 2.4], // a missing middle model
-      [2.0, 2.1, 2.2, 1.6, null, 1.8, 1.2], // a null value
-      [2.0, 1.3, 1.3, 1.6, 1.6, 1.8, 2.4], // ties for first and third
-      [1.7, 1.7, 1.7, 1.7, 1.7, 1.7, 1.7], // everyone ties for first
-      [null, null, null, null, null, null, null], // nothing to rank
-      [0, 2.1, 2.2, 1.6, 1.9, 1.8, 2.4], // a perfect zero
-      [3.0, 3.1, 4.6, undefined, 2.9, 3.2, 3.0],
-      [3.1, 3.3, 4.8, undefined, 3.4, 3.0, 3.0],
-      [3.2, 3.6, 5.0, undefined, 3.5, 3.3, 3.4],
-    ],
-  },
-  Bias: {
-    yLabel: "Bias [°C]",
-    leads: [
-      [-0.2, -0.36, -0.21, 0.3, -0.08, -0.01, -0.22],
-      [0.05, -0.12, -0.19, 0.26, 0.18, 0.05, -0.23], // a tie, apart
-      [0.06, -0.09, -0.16, undefined, 0.2, 0, -0.25],
-      [0.08, -0.06, -0.13, undefined, 0.23, 0.04, -0.04], // a ±0.04 tie
-      [undefined, undefined, undefined, undefined, undefined, undefined, -0.48], // one model
-    ],
-  },
-  ETS: {
-    yLabel: "ETS",
-    leads: [
-      [0.22, 0.19, 0.23, 0.29, 0.13, 0.12, 0.13],
-      [-0.02, -0.05, -0.01, undefined, -0.03, -0.04, -0.06], // no skill anywhere
-    ],
-  },
-  FrequencyBias: {
-    yLabel: "Frequency Bias",
-    leads: [
-      [1.3, 0.8, 1.25, 1.6, 1.4, 1.5, 1.1], // below 1 does not win for being low
-      [0.5, 1.5, 1.6, undefined, 2, 1.7, 1.8], // a tie across 1
-    ],
-  },
-};
-
-const fixtureRows = (leads) =>
-  leads.flatMap((values, lead) =>
-    values.flatMap((value, i) =>
-      value === undefined ? [] : [{ lead_time_days: lead, model: FIXTURE_MODELS[i], value }],
-    ),
-  );
-
-const fixtureRanks = (metric, leads) =>
-  leads.map((values) =>
-    expectedRanks(
-      values
-        .map((value, i) => ({ model: legendName(FIXTURE_MODELS[i]), value }))
-        .filter(({ value }) => value !== undefined),
-      DISTANCE[metric],
-    ),
-  );
-
-// The scorecard module's URL exactly as the page loaded it, cache-busting query
-// string and all, so an import shares the page's warm module instance.
-const PAGE_MODULE = () =>
-  performance
-    .getEntriesByType("resource")
-    .map((e) => e.name)
-    .find((n) => n.includes("/scorecard.js")) ?? "/scorecard.js";
-
-// Opens the index, lets its own temperature render land so it cannot replace the
-// fixture, and returns a function that draws a fixture in its place.
-async function fixturePage(page) {
-  await gotoOk(page, "/scorecard/");
-  // The latest-update popup floats over the window's bottom corner, where it can
-  // sit on a lead the pointer is aimed at; close it as a reader would.
-  const close = page.locator("#latest-close");
-  if (await close.isVisible()) await close.click();
-  await expectPlot(page, "temperature-chart");
-  await page.locator("#temperature-chart").scrollIntoViewIfNeeded();
-  const spec = await page.evaluate(PAGE_MODULE);
-  return (metric, rows = fixtureRows(FIXTURES[metric].leads)) =>
-    page.evaluate(
-      async ({ spec, metric, yLabel, rows }) => {
-        const sc = await import(spec);
-        const Plot = await sc.getPlot();
-        const box = document.getElementById("temperature-chart");
-        box.replaceChildren(
-          sc.metricChart(Plot, rows, {
-            cfg: sc.METRIC_CONFIG[metric],
-            yLabel,
-            width: box.clientWidth,
-          }),
-        );
-      },
-      { spec, metric, yLabel: FIXTURES[metric].yLabel, rows },
-    );
-}
-
-test("expired horizons leave no empty slot before a remaining bar", async ({ page }, testInfo) => {
-  const draw = await fixturePage(page);
-  await draw("RMSE", fixtureRows([
-    [3, 2, 1, 4],
-    [3, 2, 1, null],
-    [3, 2],
-    [null, 2],
-  ]));
-  await page.locator("#temperature-chart").screenshot({ path: testInfo.outputPath("mixed-horizons.png") });
-  const { facets, legend } = await readChart(page, "temperature-chart");
-  const slots = facets[0].map((bar) => bar.x);
-  expect(facets.map((bars) => bars.length)).toEqual([4, 3, 2, 1]);
-  for (const bars of facets) {
-    expect(bars.map((bar) => bar.x)).toEqual(slots.slice(0, bars.length));
-    expect(bars.map((bar) => bar.model)).toEqual(legend.slice(0, bars.length));
-  }
-});
-
-for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {
-  test(`WeatherNext 3 keeps distinct colors and unclipped legends and bars on ${device}`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: 1100 });
-    const draw = await fixturePage(page);
-    const models = [
-      ...FIXTURE_MODELS,
-      "NOAA RRFS, virtual",
-      "NOAA RRFS ENS, virtual",
-      "NOAA REFS, virtual",
-      "ECCC HRDPS",
-      "Google WeatherNext 3, 15 day, 0.1 degree, virtual",
-      "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual",
-      "Google WeatherNext 3, 48 hour, 0.1 degree, virtual",
-      "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual",
-    ];
-    // Day 0 has a tenth place. Day 1 ties two models for ninth.
-    const leads = Array.from({ length: 10 }, (_, lead) =>
-      models.map((model, i) => ({ model, lead_time_days: lead, value: 1 + i / 10 })),
-    );
-    leads[1][9].value = leads[1][8].value;
-    await draw("RMSE", leads.flat());
-    await page.locator("#temperature-chart figure > svg").focus();
-    await page.locator("#temperature-chart").screenshot({ path: testInfo.outputPath("all-models.png") });
-    const chart = await readChart(page, "temperature-chart");
-    expect(chart.legend).toEqual(LEGEND_ORDER);
-    expect(new Set(Object.values(chart.legendFill)).size).toBe(models.length);
-    const ranks = leads.map((rows) =>
-      expectedRanks(rows.map(({ model, value }) => ({ model: legendName(model), value })), DISTANCE.RMSE),
-    );
-    expectSelected(chart, 0, ranks[0], device);
-    expectChartRules(chart, ranks, device);
-    const layout = await page.locator("#temperature-chart").evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const entries = [...el.querySelectorAll("figure > div > span")];
-      const bars = [...el.querySelectorAll('g[aria-label="bar"] rect')];
-      const fits = (node) => {
-        const r = node.getBoundingClientRect();
-        return r.left >= box.left - 1 && r.right <= box.right + 1 && r.width > 0;
-      };
-      return {
-        legendsFit: entries.every((node) => fits(node) && node.scrollWidth <= node.clientWidth),
-        barsFit: bars.every(fits),
-        bars: bars.length,
-      };
-    });
-    expect(layout).toEqual({ legendsFit: true, barsFit: true, bars: models.length * 10 });
-    await page.emulateMedia({ colorScheme: "dark" });
-    await page.locator("#temperature-chart").screenshot({ path: testInfo.outputPath("all-models-dark.png") });
-    await page.keyboard.press("ArrowRight");
-    expectSelected(await readChart(page, "temperature-chart"), 1, ranks[1], device);
-  });
-}
-
-for (const [device, width] of Object.entries(SWEEP_WIDTHS)) {
-  test(`hovering a lead badges every single-digit rank on the legend on ${device}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    const errors = collectPageErrors(page);
-    const draw = await fixturePage(page);
-
-    for (const [metric, { leads }] of Object.entries(FIXTURES)) {
-      await page.mouse.move(0, 0);
-      await draw(metric);
-      const ranks = fixtureRanks(metric, leads);
-      const label = `${metric} fixture on ${device}`;
-      let chart = await readChart(page, "temperature-chart");
-      expect([...chart.legend].sort()).toEqual(FIXTURE_MODELS.map(legendName).sort());
-      expectChartRules(chart, ranks, label);
-      expectNothingSelected(chart, `${label}, before any hover`);
-      // With no caption to say so, the cursor is what tells a reader to point.
-      expect(
-        await page.locator("#temperature-chart figure > svg").evaluate((e) => getComputedStyle(e).cursor),
-        `${label}: plot cursor`,
-      ).toBe("pointer");
-
-      // Low in the plot, between bars as often as on them: a group's whole slot
-      // selects it, gaps included.
-      for (const [i, { cx }] of chart.leads.entries()) {
-        await page.mouse.move(cx, chart.plotMiddle + 60);
-        expectSelected(await readChart(page, "temperature-chart"), i, ranks[i], label);
-      }
-    }
-
-    // The cases worth spelling out rather than recomputing.
-    const badgesAt = async (i) => {
-      const { leads } = await readChart(page, "temperature-chart");
-      await page.mouse.move(leads[i].cx, (await readChart(page, "temperature-chart")).plotMiddle);
-      const { badges } = await readChart(page, "temperature-chart");
-      return Object.fromEntries(Object.entries(badges).map(([m, b]) => [m, b.rank]));
-    };
-    await draw("RMSE");
-    expect(await badgesAt(3)).toEqual({
-      "NOAA GEFS": 1,
-      "NOAA GFS": 1,
-      "NOAA HRRR": 3,
-      "ECMWF AIFS ENS": 3,
-      "ECMWF AIFS Single": 5,
-      "ECMWF IFS ENS": 6,
-      "Google WeatherNext 2": 7,
-    });
-    expect(Object.values(await badgesAt(4))).toEqual(Array(7).fill(1));
-    expect(await badgesAt(5)).toEqual({});
-
-    // Moving on to read the legend keeps the lead; leaving the figure clears it.
-    const before = await readChart(page, "temperature-chart");
-    const swatch = await page.locator("#temperature-chart figure > div > span").first().boundingBox();
-    await page.mouse.move(before.leads[0].cx, before.plotMiddle);
-    await page.mouse.move(swatch.x + swatch.width / 2, swatch.y + swatch.height / 2, { steps: 5 });
-    expectSelected(
-      await readChart(page, "temperature-chart"),
-      0,
-      fixtureRanks("RMSE", FIXTURES.RMSE.leads)[0],
-      `RMSE fixture on ${device}, pointer on the legend`,
-    );
-    await page.mouse.move(1, 1, { steps: 5 });
-    expectNothingSelected(await readChart(page, "temperature-chart"), "after leaving the figure");
-    // A click focuses the plot, but the selection still follows the mouse out.
-    await page.mouse.click(before.leads[1].cx, before.plotMiddle);
-    await page.mouse.move(1, 1, { steps: 5 });
-    expectNothingSelected(await readChart(page, "temperature-chart"), "after clicking, then leaving");
-
-    expect(errors, `fixture on ${device} logged console errors`).toEqual([]);
-  });
-}
-
-test("the keyboard ranks lead by lead from one tab stop", async ({ page }) => {
-  const errors = collectPageErrors(page);
-  const draw = await fixturePage(page);
-  await draw("RMSE");
-  const ranks = fixtureRanks("RMSE", FIXTURES.RMSE.leads);
-  const plot = page.locator("#temperature-chart figure > svg");
-  const read = () => readChart(page, "temperature-chart");
-
-  await plot.focus();
-  expectSelected(await read(), 0, ranks[0], "on focus");
-  await page.keyboard.press("ArrowRight");
-  expectSelected(await read(), 1, ranks[1], "ArrowRight");
-  await page.keyboard.press("End");
-  expectSelected(await read(), 9, ranks[9], "End");
-  await page.keyboard.press("ArrowRight");
-  expectSelected(await read(), 9, ranks[9], "ArrowRight at the end");
-  await page.keyboard.press("Home");
-  expectSelected(await read(), 0, ranks[0], "Home");
-  expect((await read()).announced).toMatch(/^RMSE, /);
-  await page.keyboard.press("Escape");
-  expectNothingSelected(await read(), "Escape");
-  await page.keyboard.press("ArrowLeft");
-  expectSelected(await read(), 0, ranks[0], "an arrow after Escape");
-  // Leaving the plot hands the legend back.
+async function skipToLookback(page) {
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#forecast-comparison$/);
+  const controls = page.getByRole("region", { name: "Forecast comparison" });
+  await expect(controls).toBeFocused();
+  const lookback = controls.getByRole("combobox", { name: "Lookback" });
+  await expect(lookback).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Tab");
-  expect(await plot.evaluate((el) => el === document.activeElement)).toBe(false);
-  expectNothingSelected(await read(), "after Tab");
+  await expect(lookback).toBeFocused();
+  return lookback;
+}
 
-  // The mouse takes a keyboard selection over, and then leaving ends it, click
-  // or no click, though the plot keeps focus.
-  await plot.focus();
-  await page.keyboard.press("ArrowRight");
-  const { leads, plotMiddle } = await read();
-  await page.mouse.move(leads[3].cx, plotMiddle);
-  await page.mouse.click(leads[3].cx, plotMiddle);
-  expectSelected(await read(), 3, ranks[3], "keyboard, then the mouse");
-  await page.mouse.move(1, 1, { steps: 5 });
-  expect(await plot.evaluate((el) => el === document.activeElement)).toBe(true);
-  expectNothingSelected(await read(), "keyboard, then the mouse, then leaving");
-
-  // A press dragged off the plot never clicks; tabbing back in still ranks.
-  await page.mouse.move(leads[2].cx, plotMiddle);
-  await page.mouse.down();
-  await page.mouse.move(1, 1, { steps: 5 });
-  await page.mouse.up();
+test("keyboard users can skip a link-heavy state map or tab into its station links", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page);
+  await gotoScorecard(page, "/scorecard/us-state/tx/");
+  const stationLink = page.getByRole("group", { name: "Station map for Texas" }).getByRole("link").first();
+  await expect(stationLink).toBeVisible();
+  const skip = await tabToMapSkip(page);
   await page.keyboard.press("Tab");
+  await expect(stationLink).toBeFocused();
   await page.keyboard.press("Shift+Tab");
-  expect(await plot.evaluate((el) => el === document.activeElement)).toBe(true);
-  expectSelected(await read(), 0, ranks[0], "tabbing back after a drag-out");
-
-  expect(errors, "keyboard fixture logged console errors").toEqual([]);
+  await expect(skip).toBeFocused();
+  await skipToLookback(page);
 });
 
-// Where a badge's numeral sits in its square, read from pixels, since the bug
-// was in how the browser placed the glyph rather than in any attribute: centered
-// on the font's em box, digits sat off center. At 8x a CSS pixel is eight device
-// pixels, so the offset is measured, not lost to rounding. Ink is the numeral's
-// near-black glyph; the square is everything that differs from the page.
-test("each legend badge's numeral sits on its square's center", async ({ browser }) => {
-  const context = await browser.newContext({
-    viewport: { width: SWEEP_WIDTHS.desktop, height: 900 },
-    deviceScaleFactor: 8,
+test("the country map can be skipped before it loads and its state links do not steal focus", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page);
+  let release;
+  const delayed = new Promise((resolve) => { release = resolve; });
+  const atlasRequest = page.waitForRequest("**/us-atlas@3/states-albers-10m.json");
+  await page.route("**/us-atlas@3/states-albers-10m.json", async (route) => {
+    await delayed;
+    await route.continue();
   });
-  const page = await context.newPage();
-  const draw = await fixturePage(page);
-  await draw("RMSE");
-  const { leads, plotMiddle } = await readChart(page, "temperature-chart");
-  // Day 0 badges ranks 1 through 7; day 3 badges a tie on 1 and on 3.
-  for (const i of [0, 3]) {
-    await page.mouse.move(leads[i].cx, plotMiddle);
-    const swatches = page.locator("#temperature-chart figure > div > span svg:has(g)");
-    expect(await swatches.count(), `day ${i}: badges`).toBeGreaterThanOrEqual(3);
-    for (const swatch of await swatches.all()) {
-      const box = await swatch.boundingBox();
-      const pad = 3;
-      const clip = { x: box.x - pad, y: box.y - pad, width: box.width + 2 * pad, height: box.height + 2 * pad };
-      const png = await page.screenshot({ clip });
-      const offset = await page.evaluate(
-        async ({ b64, cssWidth }) => {
-          const img = new Image();
-          img.src = `data:image/png;base64,${b64}`;
-          await img.decode();
-          const canvas = document.createElement("canvas");
-          canvas.width = img.width;
-          canvas.height = img.height;
-          const ctx = canvas.getContext("2d");
-          ctx.drawImage(img, 0, 0);
-          const px = ctx.getImageData(0, 0, img.width, img.height).data;
-          const center = (keep) => {
-            let [x0, x1, y0, y1] = [Infinity, -1, Infinity, -1];
-            for (let y = 0; y < img.height; y++) {
-              for (let x = 0; x < img.width; x++) {
-                const j = (y * img.width + x) * 4;
-                if (!keep(px[j], px[j + 1], px[j + 2])) continue;
-                [x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x), Math.min(y0, y), Math.max(y1, y)];
-              }
-            }
-            return [(x0 + x1) / 2, (y0 + y1) / 2];
-          };
-          const [r0, g0, b0] = px;
-          const square = center((r, g, b) => Math.abs(r - r0) + Math.abs(g - g0) + Math.abs(b - b0) > 60);
-          const ink = center((r, g, b) => r < 60 && g < 60 && b < 60);
-          const scale = img.width / cssWidth;
-          return { dx: (ink[0] - square[0]) / scale, dy: (ink[1] - square[1]) / scale };
-        },
-        { b64: png.toString("base64"), cssWidth: clip.width },
-      );
-      const rank = await swatch.locator("text").textContent();
-      expect(Math.abs(offset.dx), `day ${i}, rank ${rank}: across`).toBeLessThan(0.15);
-      expect(Math.abs(offset.dy), `day ${i}, rank ${rank}: down`).toBeLessThan(0.15);
+
+  try {
+    await gotoScorecard(page, COUNTRY);
+    await atlasRequest;
+    await tabToMapSkip(page);
+    const lookback = await skipToLookback(page);
+    release();
+    const states = page.getByRole("group", { name: "Map of states with scorecards" });
+    await expect(states.getByRole("link", { name: "Washington", exact: true })).toBeVisible();
+    await expect(lookback).toBeFocused();
+    await expect(lookback).toBeInViewport({ ratio: 1 });
+
+    const models = page.getByRole("navigation", { name: "On this scorecard" }).getByRole("link", { name: "Models" });
+    const sortButtons = page.getByRole("button", { name: /^Order by Day/ });
+    const focused = page.locator(":focus");
+    for (let tab = 0; tab < 30; tab++) {
+      await page.keyboard.press("Tab");
+      await expect(focused.and(sortButtons)).toHaveCount(0);
+      if (await focused.and(models).count()) break;
     }
+    await expect(models).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#model-key$/);
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#model-key").getByRole("link").first()).toBeFocused();
+  } finally {
+    release();
   }
-  await context.close();
 });
 
-test("a tap ranks a lead until another tap, and a scroll does not", async ({ browser }) => {
-  const context = await browser.newContext({
-    viewport: { width: SWEEP_WIDTHS.phone, height: 800 },
-    hasTouch: true,
-    isMobile: true,
+test("a late top map keeps the table jump steady and links through to the station", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page);
+  let release;
+  const delayed = new Promise((resolve) => { release = resolve; });
+  await page.route("**/us-atlas@3/states-albers-10m.json", async (route) => {
+    await delayed;
+    await route.continue();
   });
-  const page = await context.newPage();
-  const errors = collectPageErrors(page);
-  const draw = await fixturePage(page);
-  await draw("RMSE");
-  const ranks = fixtureRanks("RMSE", FIXTURES.RMSE.leads);
-  const read = () => readChart(page, "temperature-chart");
-  const { leads, plotMiddle } = await read();
 
-  // The first tap focuses the plot as well; that must not select day 0 on its
-  // own and let the tap toggle it straight back off.
-  await page.touchscreen.tap(leads[0].cx, plotMiddle);
-  expectSelected(await read(), 0, ranks[0], "after a first tap on day 0");
-  await page.touchscreen.tap(leads[2].cx, plotMiddle);
-  // A touch's pointer leaves as soon as the finger lifts; the lead stays.
-  expectSelected(await read(), 2, ranks[2], "after a tap");
-  await page.touchscreen.tap(leads[6].cx, plotMiddle);
-  expectSelected(await read(), 6, ranks[6], "after tapping another lead");
-  await page.touchscreen.tap(leads[6].cx, plotMiddle);
-  expectNothingSelected(await read(), "after tapping the same lead again");
+  const map = page.locator("#map-container");
+  const scores = comparison(page, "Temperature", "RMSE");
+  try {
+    await gotoScorecard(page, COUNTRY);
+    await page.addStyleTag({ content: "html { overflow-anchor: none; }" });
+    await expectScores(scores);
+    const jump = page.getByRole("navigation", { name: "On this scorecard" })
+      .getByRole("link", { name: "Temperature", exact: true });
+    await jump.focus();
+    await jump.press("Enter");
+    await expect(page).toHaveURL(/#temperature-rmse$/);
+    await expect(map.getByRole("link", { name: "Washington", exact: true })).toHaveCount(0);
+    const before = await scores.boundingBox();
+    expect((await map.boundingBox()).y).toBeLessThan(before.y);
+    release();
+    await expect(map.getByRole("link", { name: "Washington", exact: true })).toBeVisible();
+    expect((await scores.boundingBox()).y).toBeCloseTo(before.y, 0);
+  } finally {
+    release();
+  }
+  expect((await map.boundingBox()).y).toBeLessThan((await scores.boundingBox()).y);
+  expect((await page.locator("#station-list").boundingBox()).y).toBeGreaterThan((await scores.boundingBox()).y);
 
-  // A fresh chart starts over, and its first tap on day 0 selects too.
-  await draw("RMSE");
-  await page.touchscreen.tap(leads[0].cx, plotMiddle);
-  expectSelected(await read(), 0, ranks[0], "after a first tap on a re-rendered chart");
+  const washington = map.getByRole("link", { name: "Washington", exact: true });
+  await washington.scrollIntoViewIfNeeded();
+  await washington.click();
+  await expect(page).toHaveURL(new RegExp(WASHINGTON + "$"));
+  await expectScores(scores);
+  expect((await map.boundingBox()).y).toBeLessThan((await scores.boundingBox()).y);
+  expect((await page.locator("#station-list").boundingBox()).y).toBeGreaterThan((await scores.boundingBox()).y);
 
-  // A real touch swipe across the plot scrolls the page and selects nothing,
-  // from nothing selected and from a tapped selection alike.
-  const swipe = async (lead) => {
-    const before = await page.evaluate(() => scrollY);
-    const { leads: now, plotMiddle: y } = await read();
-    // Raw touch points, which Chromium turns into a native scroll that cancels
-    // the pointer (no click); Playwright's touchscreen can only tap.
-    const cdp = await context.newCDPSession(page);
-    const [x, y0] = [Math.round(now[lead].cx), Math.round(y)];
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
-    for (let i = 1; i <= 10; i++) {
-      await cdp.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x, y: y0 - i * 12 }],
-      });
-    }
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await cdp.detach();
-    expect(await page.evaluate(() => scrollY), "the swipe scrolled").toBeGreaterThan(before);
-  };
-  await swipe(3);
-  expectSelected(await read(), 0, ranks[0], "after a swipe over another lead");
-  await page.touchscreen.tap((await read()).leads[0].cx, (await read()).plotMiddle);
-  expectNothingSelected(await read(), "after tapping day 0 again");
-  await swipe(5);
-  expectNothingSelected(await read(), "after a swipe from nothing selected");
-
-  expect(errors, "touch fixture logged console errors").toEqual([]);
-  await context.close();
+  const yakima = map.getByRole("link", { name: /Yakima/i });
+  await yakima.scrollIntoViewIfNeeded();
+  await yakima.click();
+  await expect(page).toHaveURL(new RegExp(YAKIMA + "$"));
+  await expect(map.getByRole("img", { name: /Yakima/i })).toBeVisible();
+  await expectScores(scores);
+  expect((await map.boundingBox()).y).toBeLessThan((await scores.boundingBox()).y);
+  for (const section of ["Station observations", "Station details"]) {
+    const heading = page.getByRole("heading", { name: section });
+    expect((await heading.boundingBox()).y).toBeGreaterThan((await scores.boundingBox()).y);
+  }
 });
 
-// Every bar at a lead taken from the chart's own query, for the models the
-// country view covers. Asked of the page's own DuckDB and module, so it follows
-// whatever the file holds instead of assuming every model publishes every lead.
-async function queriedLeads(page, variable, metric) {
-  return page.evaluate(
-    async ({ spec, variable, metric }) => {
-      const sc = await import(spec);
-      const db = await sc.initDB();
-      const conn = await db.connect();
-      try {
-        const rows = (
-          await conn.query(`
-            SELECT CAST(lead_time / 86400000000000 AS INTEGER) AS lead, model,
-              AVG(value) AS value
-            FROM 'https://assets.dynamical.org/scorecard/statistics.parquet'
-            WHERE variable = '${variable}' AND metric = '${metric}'
-              AND "window" IN (${sc.encodedWindowValues(180).join(",")})
-            GROUP BY ALL
-          `)
-        )
-          .toArray()
-          .map((r) => r.toJSON())
-          .filter((r) => sc.modelCoversRegion(r.model));
-        const leads = new Map();
-        for (const { lead, model, value } of rows) {
-          if (!leads.has(lead)) leads.set(lead, []);
-          leads.get(lead).push({ model: sc.legendLabel(model), value });
-        }
-        return [...leads].sort(([a], [b]) => a - b).map(([, bars]) => bars);
-      } finally {
-        await conn.close();
-      }
-    },
-    { spec: await page.evaluate(PAGE_MODULE), variable, metric },
-  );
+test("a failed map still leaves phone scores and the station directory available", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/us-atlas@3/states-albers-10m.json", (route) => route.abort());
+  await useFixture(page);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await gotoScorecard(page, COUNTRY);
+  await expectScores(comparison(page, "Temperature", "RMSE"));
+  const directory = page.locator("#map-container").getByRole("link", { name: "Browse stations" });
+  await directory.click();
+  await expect(page).toHaveURL(/#scorecard-stations$/);
+  await expect(page.getByRole("heading", { name: "Stations by state" })).toBeInViewport();
+  expect(errors).toEqual([]);
+});
+
+test("Methods is the last scorecard jump and leads directly to the first sort heading on every scope", async ({ page }) => {
+  await useFixture(page);
+  for (const path of [COUNTRY, WASHINGTON, YAKIMA]) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await gotoScorecard(page, path);
+    const rmse = comparison(page, "Temperature", "RMSE");
+    await expectScores(rmse);
+    const nav = page.getByRole("navigation", { name: "On this scorecard" });
+    const methods = nav.getByRole("link", { name: "Methods", exact: true });
+    await expect(methods).toBeVisible({ timeout: 2_000 });
+    const previous = nav.getByRole("link", { name: path === YAKIMA ? "Station details" : "Stations", exact: true });
+    if (path !== YAKIMA) {
+      expect.soft((await methods.boundingBox()).y, path).toBe((await previous.boundingBox()).y);
+    }
+    await page.setViewportSize({ width: 360, height: 800 });
+    const [navigation, primary] = await Promise.all([nav.boundingBox(), rmse.boundingBox()]);
+    expect(primary.y - (navigation.y + navigation.height)).toBeLessThan(24);
+    await previous.focus();
+    await page.keyboard.press("Tab");
+    await expect(methods).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(rangeOrder(rmse, "0–1")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(methods).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/scorecard\/metrics\/$/);
+    await expect(page.getByRole("heading", { name: /read.*tables/i })).toBeVisible();
+  }
+});
+
+test("one inline note and the table descriptions explain the same-day reference and perfect values", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const ets = comparison(page, "Precipitation", "ETS");
+  await expectScores(rmse);
+  const note = page.getByText(/Left.*2 × reference error.*Right.*perfect forecast.*ECMWF IFS ENS.*same lead/);
+  await expect(note).toBeVisible({ timeout: 2_000 });
+  await expect(page.getByText(/The scoring domain excludes|See model domains/)).toHaveCount(0);
+  await expect(page.getByRole("figure", { name: "Score scale" })).toHaveCount(0);
+  const lines = () => note.evaluate((paragraph) => {
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    return new Set([...range.getClientRects()].map((line) => line.y)).size;
+  });
+  expect(await note.evaluate((paragraph) => {
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const text = range.getBoundingClientRect();
+    return text.left >= 0 && text.right <= document.documentElement.clientWidth &&
+      paragraph.scrollWidth <= paragraph.clientWidth;
+  })).toBe(true);
+  const [footnote, primary, secondary] = await Promise.all([
+    note.boundingBox(), ets.boundingBox(), page.getByRole("heading", { name: "More temperature scores" }).boundingBox(),
+  ]);
+  expect(footnote.y).toBeGreaterThanOrEqual(primary.y + primary.height);
+  expect(footnote.y + footnote.height).toBeLessThan(secondary.y);
+  const describedScale = /within each day.*IFS ENS at the cent(er|re).*\. .*left.*twice.*distance from perfect.*right.*perfect.*small gaps.*enlarged/i;
+  for (const [table, perfect] of [[rmse, /Perfect · 0 °C$/], [ets, /Perfect · 1$/]]) {
+    await expect.soft(table).toHaveAccessibleDescription(describedScale, { timeout: 2_000 });
+    await expect(table).toHaveAccessibleDescription(perfect);
+  }
+  await expect(ets).not.toHaveAccessibleDescription(/2\.5 px|0\.15/);
+
+  const loss = dayCell(rmse, "GFS", 5).locator('[data-direction="worse"]');
+  expect.soft((await scorePaint(loss)).surfaceContrast).toBeGreaterThanOrEqual(3);
+  expect.soft((await scorePaint(loss.locator(".."))).surfaceContrast).toBeGreaterThanOrEqual(1.5);
+  const referenceSites = modelRow(rmse, /IFS ENS.*reference/i).getByRole("cell").last();
+  expect.soft((await scorePaint(referenceSites)).inkContrast).toBeGreaterThanOrEqual(4.5);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  expect(await lines()).toBe(1);
+});
+
+test("primary comparisons stack at article width while secondary scores fit side by side", async ({ page }) => {
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const ets = comparison(page, "Precipitation", "ETS");
+  const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
+  await expectScores(rmse);
+  await expectScores(ets);
+  await expectScores(calibrated);
+  expect(await page.getByRole("table").all().then(async (tables) =>
+    Promise.all(tables.slice(0, 2).map((table) => table.locator("caption").textContent())),
+  )).toEqual(["Temperature RMSE", "Precipitation ETS"]);
+  await expect(rmse.getByRole("rowheader", { name: /IFS ENS.*reference/i })).toBeVisible();
+  await expect(rmse.getByRole("columnheader", { name: "Day 0", exact: true })).toBeAttached();
+  await expect(rmse.getByRole("columnheader", { name: "Day 9" })).toBeAttached();
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const [primary, next, compact, beside] = await Promise.all([
+    rmse.boundingBox(), ets.boundingBox(), calibrated.boundingBox(), comparison(page, "Temperature", "Bias").boundingBox(),
+  ]);
+  expect(primary.width).toBeCloseTo(780, 0);
+  expect(next.width).toBeCloseTo(primary.width, 0);
+  expect(next.y).toBeGreaterThanOrEqual(primary.y + primary.height);
+  expect(compact.width).toBeLessThan(primary.width * 0.52);
+  expect(beside.y).toBeCloseTo(compact.y, 0);
+  expect(beside.x).toBeGreaterThan(compact.x + compact.width);
+  await expect(calibrated.getByRole("columnheader", { name: "Day 9", exact: true })).toBeVisible();
+  await expectReadablePlaceHeadings(calibrated);
+  const { x } = primary;
+  for (const heading of ["Models", "Stations by state"]) {
+    expect((await page.getByRole("heading", { name: heading, exact: true }).boundingBox()).x).toBeCloseTo(x, 0);
+  }
+
+  const jumps = page.getByRole("navigation", { name: "On this scorecard" }).getByRole("list");
+  const temperature = jumps.getByRole("link", { name: "More temperature", exact: true });
+  const precipitation = jumps.getByRole("link", { name: "More precipitation", exact: true });
+  await temperature.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#temperature$/);
+  await temperature.focus();
+  await page.keyboard.press("Tab");
+  await expect(precipitation).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#precipitation$/);
+});
+
+test("phone tables show a shared set of days through Day 9, including the last RRFS day", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await gotoScorecard(page, WASHINGTON);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  await expectScores(rmse);
+  const ets = comparison(page, "Precipitation", "ETS");
+  const compact = comparison(page, "Precipitation", "Bias");
+  for (const table of [rmse, ets, compact]) {
+    await expectScores(table);
+    const bounds = await table.boundingBox();
+    const dayNine = await table.getByRole("columnheader", { name: "Day 9", exact: true }).boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(360);
+    expect(dayNine.x + dayNine.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+    const days = await table.getByRole("columnheader", { name: /^Day / }).all();
+    const labels = await Promise.all(days.map((day) => day.getAttribute("aria-label")));
+    expect(labels).toEqual([0, 1, 2, 5, 6, 9].map((day) => `Day ${day}`));
+    await expectPhoneSortTargets(table);
+    for (const range of ["0–1", "2–5", "6–9"]) {
+      await expect(table.getByRole("columnheader", { name: `Place for Days ${range}`, exact: true })).toBeVisible();
+    }
+    await expectReadablePlaceHeadings(table);
+  }
+  await expect(dayCell(rmse, "RRFS", 2)).toBeVisible();
+  const note = page.getByText(/show Days 0, 1, 2, 5, 6 and 9/);
+  await expect(note).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const table of [rmse, ets, compact]) {
+    await expect(table.getByRole("columnheader", { name: /^Day / })).toHaveCount(10);
+  }
+  await expect(note).toBeHidden();
+
+  await rangeOrder(rmse, "6–9").click();
+  for (const width of [360, 556, 774, 800, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const table of [rmse, ets, compact]) {
+      const { x, width: tableWidth } = await table.boundingBox();
+      const sites = await table.getByRole("columnheader", { name: /^Sites, fewest stations/ }).boundingBox();
+
+      expect(sites.x + sites.width, `Sites end at ${width}px`).toBeCloseTo(x + tableWidth, 0);
+      await expect(dayCell(table, /IFS ENS.*reference/i, 9)).toBeVisible();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+});
+
+const TEMP = "temperature_2m";
+const PRECIP = "precipitation_surface";
+const DAY = 86_400_000_000_000;
+const METRICS = [
+  ["Temperature", "RMSE"], ["Temperature", "RMSE", "calibrated"],
+  ["Temperature", "MAE"], ["Temperature", "MAE", "calibrated"], ["Temperature", "Bias"],
+  ["Temperature", "CRPS"], ["Temperature", "CRPS", "calibrated"],
+  ["Precipitation", "ETS"], ["Precipitation", "MAE"], ["Precipitation", "Bias"],
+  ["Precipitation", "CRPS"], ["Precipitation", "Frequency Bias"],
+  ["Precipitation", "HSS"], ["Precipitation", "FSS"],
+];
+
+function modelRow(table, model) {
+  return table.getByRole("rowheader", { name: model, exact: typeof model === "string" }).locator("..");
 }
 
-// The same rules against live data, for one metric of each direction, with the
-// ranks worked out from the query's full-precision values rather than the
-// three-figure titles. Live Frequency Bias currently sits above 1 for every
-// model, so this cannot tell closest-to-1 from lowest; the fixtures and the unit
-// tests put values on both sides.
-test("scorecard index ranks each lead in a fixed model order", async ({ page }) => {
-  const errors = collectPageErrors(page);
-  await gotoOk(page, "/scorecard/");
+function dayCell(table, model, day) {
+  return modelRow(table, model).locator(`td[data-day="${day}"]`);
+}
 
-  for (const [id, select, variable, metric] of [
-    ["temperature-chart", "#temp-metric", "temperature_2m", "RMSE"],
-    ["temperature-chart", "#temp-metric", "temperature_2m", "Bias"],
-    ["precipitation-chart", "#precip-metric", "precipitation_surface", "ETS"],
-    ["precipitation-chart", "#precip-metric", "precipitation_surface", "FrequencyBias"],
-  ]) {
-    await page.mouse.move(0, 0);
-    await page.selectOption(select, metric);
-    const label = await page.locator(`${select} option:checked`).textContent();
-    await expectMetricPlot(page, id, label);
-    await page.locator(`#${id}`).scrollIntoViewIfNeeded();
-    const chart = await readChart(page, id);
-    const ranks = (await queriedLeads(page, variable, metric)).map((bars) =>
-      expectedRanks(bars, DISTANCE[metric]),
-    );
+function placeCell(table, model, range) {
+  return modelRow(table, model).locator(`td[data-place="${range}"]`);
+}
 
-    expect(
-      chart.facets.some((bars) => bars.length > 1),
-      `${metric} has no lead with more than one bar to rank`,
-    ).toBe(true);
-    // Facets are drawn in lead order, as the query's leads are listed, and a
-    // re-render starts with nothing selected whatever the last chart showed.
-    expectChartRules(chart, ranks, metric);
-    expectNothingSelected(chart, metric);
-    for (const [i, { cx }] of chart.leads.entries()) {
-      await page.mouse.move(cx, chart.plotMiddle);
-      expectSelected(await readChart(page, id), i, ranks[i], metric);
-    }
+function rangeOrder(table, range) {
+  return table.getByRole("button", { name: `Order by Days ${range}`, exact: true });
+}
+
+function forecastOrder(table) {
+  return table.locator("tbody th[scope=row]").evaluateAll((cells) =>
+    cells.map((cell) => cell.firstChild.textContent));
+}
+
+test("places require every forecast day, use each model's own scores, and keep incomplete rows", async ({ page }) => {
+  const late = (model, entries) => entries.map(([lead, score]) => ["YKM", TEMP, "RMSE", model, lead, 180, score]);
+  await useFixture(page, [
+    ...late("NOAA GFS", [[6, 2], [8, 4]]),
+    ...late("NOAA GEFS", [[6, 1], [7, 1], [8, 1], [9, 1]]),
+    ...late("ECMWF IFS ENS", [[6, 0.1]]),
+    ...late("NOAA RRFS, virtual", [[3, 7], [4, 7], [5, 7]]),
+  ]);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await gotoScorecard(page, COUNTRY);
+  const table = comparison(page, "Temperature", "RMSE");
+  const reference = /IFS ENS.*reference/i;
+  await expectScores(table);
+  await expect(rangeOrder(table, "0–1")).toHaveAttribute("aria-pressed", "true");
+  const defaultOrder = await forecastOrder(table);
+  expect(defaultOrder.slice(0, 6)).toEqual(["REFS", "RRFS", "HRRR", "GFS", "IFS ENS", "GEFS"]);
+  await expect(placeCell(table, "GFS", "0-1")).toHaveText("4");
+  await expect(placeCell(table, "GFS", "2-5")).toHaveText("1");
+  await expect(placeCell(table, "RRFS", "2-5")).toHaveAccessibleName("No place");
+  await expect(placeCell(table, "RRFS", "2-5").getByText("—")).toBeVisible();
+  await expect(placeCell(table, "GEFS", "0-1")).toHaveAccessibleName("No place");
+  await expect(dayCell(table, "RRFS", 0)).toHaveAccessibleName(/90% better/i);
+  await expect(dayCell(table, "GFS", 0))
+    .toHaveAccessibleName("4.00 °C from perfect. Equal to IFS ENS. 2 stations");
+  await expect(dayCell(table, "GFS", 2)).toHaveAccessibleName(/0\.00 °C.*100% better.*Perfect score/i);
+  await expect(dayCell(table, "GEFS", 1)).toHaveAccessibleName("Score unavailable");
+  await expect(dayCell(table, "HRRR", 2)).toHaveAccessibleName("Beyond full-day forecast horizon");
+  await expect(dayCell(table, reference, 5))
+    .toHaveAccessibleName("1.00 °C from perfect. IFS ENS reference. 1 station");
+  await rangeOrder(table, "6–9").click();
+  await expect(dayCell(table, reference, 6)).toBeVisible();
+  await expect(dayCell(table, reference, 9)).toBeVisible();
+  await expect(dayCell(table, reference, 8)).toBeHidden();
+  await expect(placeCell(table, reference, "6-9")).toHaveAccessibleName("No place");
+  await expect(placeCell(table, "GEFS", "6-9")).toHaveText("1");
+  await expect(placeCell(table, "GFS", "6-9")).toHaveText("2");
+  for (const cell of await table.locator("td[data-place]").all()) {
+    const number = Number(await cell.textContent());
+    if (number >= 1 && number <= 3) await expect(cell.locator("mark")).toHaveText(String(number));
+    else await expect(cell.locator("mark")).toHaveCount(0);
   }
-
-  expect(errors, "scorecard index logged console errors").toEqual([]);
+  expect(await forecastOrder(table)).toEqual(["GEFS", "GFS", ...defaultOrder.filter((model) => !["GEFS", "GFS"].includes(model))]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(dayCell(table, "GFS", 2)).toHaveAccessibleName(/0\.00 °C.*100% better.*Perfect score/i);
+  await expect(dayCell(table, "GFS", 3)).toHaveAccessibleName(/0\.10 °C.*IFS ENS is perfect/i);
+  await expect(dayCell(table, "GFS", 4)).toHaveAccessibleName(/1\.00 °C.*IFS ENS score unavailable/i);
 });
 
-// The dropdowns, the metric directions, and the pinned model colors are all
-// hand-kept lists in scorecard.js. The unit tests hold them consistent with each
-// other; only the published file can say whether they still cover what it holds.
-// A metric with no direction would be ordered as RMSE, and an unpinned model
-// takes its color by position, so it can change color between charts.
-test("every published metric and model is configured", async ({ page }) => {
-  await gotoOk(page, "/scorecard/");
-  await expectPlot(page, "temperature-chart");
+test("missing and zero IFS ENS scores suppress comparison bars but leave complete models eligible for places", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const expectMissingGap = async (table, day, reason, place) => {
+    await expect(dayCell(table, "GFS", day).locator(":scope > :first-child")).toHaveText("×");
+    await expect(dayCell(table, "GFS", day)).toHaveAccessibleName(reason);
+    await expect(placeCell(table, "GFS", "0-1")).toHaveText(place);
+  };
 
-  const found = await page.evaluate(async () => {
-    const spec = performance
-      .getEntriesByType("resource")
-      .map((e) => e.name)
-      .find((n) => n.includes("/scorecard.js"));
-    const sc = await import(spec ?? "/scorecard.js");
-    const db = await sc.initDB();
-    const conn = await db.connect();
-    const url = "https://assets.dynamical.org/scorecard/statistics.parquet";
+  const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
+  await expect(dayCell(calibrated, "GFS", 0)).toHaveAccessibleName(/^1\.00 °C.*50% better/i);
+  await expectMissingGap(calibrated, 1, /^1\.50 °C.*IFS ENS score unavailable/i, "1");
+  await expect(placeCell(calibrated, /IFS ENS.*reference/i, "0-1")).toHaveAccessibleName("No place");
+
+  await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
+  const raw = comparison(page, "Temperature", "RMSE");
+  await expect(dayCell(raw, "GFS", 1)).toHaveAccessibleName(/^1\.00 °C.*50% better/i);
+  await expectMissingGap(raw, 0, /^9\.00 °C.*IFS ENS is perfect.*no percent gap/i, "2");
+  await expect(placeCell(raw, /IFS ENS.*reference/i, "0-1")).toHaveText("1");
+});
+
+test("daily scores and ties have no winner mark, announcement or inverted surface", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page, [
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 6, 180, 1],
+    ["YKM", TEMP, "RMSE", "NOAA GEFS", 6, 180, 1],
+    ["YKM", TEMP, "RMSE", "ECMWF AIFS Single", 6, 180, 2],
+  ]);
+  await gotoScorecard(page, COUNTRY);
+  const raw = comparison(page, "Temperature", "RMSE");
+  const ets = comparison(page, "Precipitation", "ETS");
+  await expectScores(raw);
+  await rangeOrder(raw, "6–9").click();
+  const reference = /IFS ENS.*reference/i;
+  const tracks = [
+    dayCell(raw, "GFS", 2),
+    dayCell(raw, "GEFS", 0),
+    dayCell(ets, "GFS", 9),
+  ];
+  const plainCells = [
+    [dayCell(raw, reference, 5), "1.00", /1\.00 °C.*IFS ENS reference.*1 station/],
+    [dayCell(raw, "GFS", 6), "×", /1\.00 °C.*IFS ENS score unavailable/],
+    [dayCell(raw, "GEFS", 6), "×", /1\.00 °C.*IFS ENS score unavailable/],
+    [dayCell(raw, "AIFS", 6), "×", /2\.00 °C.*IFS ENS score unavailable/],
+    [dayCell(raw, reference, 6), "·", "Score unavailable"],
+    [dayCell(raw, "HRRR", 6), "—", "Beyond full-day forecast horizon"],
+  ];
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const cell of [...tracks, ...plainCells.map(([cell]) => cell)]) {
+      await expect.soft(cell).not.toHaveAccessibleName(/best at this lead/i, { timeout: 250 });
+      const generated = await cell.evaluate((td) => {
+        const numberOrSymbol = td.querySelector(":scope > span:not(.score-gap)");
+        return [td, numberOrSymbol].filter(Boolean).flatMap((node) =>
+          ["::before", "::after"].map((pseudo) => getComputedStyle(node, pseudo).content));
+      });
+      expect.soft(generated, colorScheme).not.toContainEqual(expect.stringMatching(/^"\*"(?:\s*\/|$)/));
+      expect.soft((await scorePaint(cell)).surfaceContrast).toBeLessThan(1.1);
+    }
+    for (const cell of tracks) await expect(cell.locator(".score-gap")).toBeVisible();
+    const [gainTrack, lossTrack] = await Promise.all(tracks.slice(0, 2).map((cell) =>
+      cell.locator(".score-gap").evaluate((track) => getComputedStyle(track).backgroundColor)));
+    expect(gainTrack).toBe(lossTrack);
+    const numberOffset = await dayCell(raw, reference, 5).evaluate((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell.firstElementChild);
+      const number = range.getBoundingClientRect();
+      const day = cell.getBoundingClientRect();
+      return (number.left + number.width / 2) - (day.left + day.width / 2);
+    });
+    expect.soft(Math.abs(numberOffset)).toBeLessThan(0.5);
+    for (const [cell, symbol, name] of plainCells) {
+      const mark = cell.locator(":scope > :first-child");
+      await expect(mark).toBeVisible();
+      await expect(mark).toHaveText(symbol);
+      await expect(cell).toHaveAccessibleName(name);
+      await expect(cell.locator(".score-gap")).toHaveCount(0);
+      const paint = await scorePaint(mark);
+      expect(paint.inkContrast).toBeGreaterThanOrEqual(4.5);
+      expect(paint.surfaceContrast).toBeLessThan(1.1);
+    }
+  }
+});
+
+test("multiple shared places count consecutively without chaining errors or merging distinct skill scores", async ({ page }) => {
+  const scores = (variable, metric, models) => models.flatMap(([model, a, b = a]) =>
+    [a, b].map((score, lead) => ["YKM", variable, metric, model, lead, 7, score]));
+  await useFixture(page, [
+    ...scores(TEMP, "RMSE", [
+      ["NOAA GEFS", 0.3001], ["NOAA GFS", 0.3001], ["NOAA HRRR", 0.3],
+      ["NOAA RRFS, virtual", 0.303], ["NOAA REFS, virtual", 0.304], ["ECMWF IFS ENS", 0.309],
+      ["ECMWF AIFS Single", 0.35],
+    ]),
+    ...scores(TEMP, "Bias", [
+      // The exact one-percent boundary rounds slightly below 1.01 in a floating-point ratio.
+      ["NOAA GFS", -0.2, 0.2], ["NOAA HRRR", 0.07], ["ECMWF IFS ENS", 0.0707],
+    ]),
+    ...scores(TEMP, "CRPS", [
+      ["NOAA GEFS", 0], ["NOAA RRFS ENS, virtual", 0], ["ECMWF IFS ENS", 1e-18],
+      ["ECMWF AIFS ENS", 2e-18],
+    ]),
+    ...scores(PRECIP, "FrequencyBias", [
+      ["NOAA GFS", 0.8, 1.2], ["NOAA HRRR", 1.099, 1.099], ["ECMWF IFS ENS", 1.1, 1.1],
+    ]),
+    ...scores(PRECIP, "HSS", [
+      ["NOAA GFS", 2e-18], ["NOAA HRRR", 2e-18], ["ECMWF IFS ENS", 1e-18],
+    ]),
+    ...scores(PRECIP, "ETS", [
+      ["NOAA GFS", -1e-18], ["NOAA HRRR", 0], ["ECMWF IFS ENS", 1e-18],
+    ]),
+    ...scores(PRECIP, "FSS", [
+      ["NOAA GFS", 0], ["NOAA HRRR", 0], ["ECMWF IFS ENS", 1e-18],
+    ]),
+  ]);
+  await gotoScorecard(page, COUNTRY);
+  await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("7");
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const reference = /IFS ENS.*reference/i;
+  const expectPlaces = async (table, entries) => {
+    await expectScores(table);
+    for (const [model, place] of entries) await expect(placeCell(table, model, "0-1")).toHaveText(String(place));
+  };
+  await expectPlaces(rmse, [["GFS", 1], ["GEFS", 1], ["HRRR", 1], ["RRFS", 2], ["REFS", 2], [reference, 3], ["AIFS", 4]]);
+  expect((await forecastOrder(rmse)).slice(0, 6)).toEqual(["HRRR", "GFS", "GEFS", "RRFS", "REFS", "IFS ENS"]);
+  const bias = comparison(page, "Temperature", "Bias");
+  await expectPlaces(bias, [["HRRR", 1], [reference, 2], ["GFS", 3]]);
+  await expectPlaces(comparison(page, "Temperature", "CRPS"), [["GEFS", 1], ["RRFS ENS", 1], [reference, 2], ["AIFS ENS", 3]]);
+  await expectPlaces(comparison(page, "Precipitation", "Frequency Bias"), [["HRRR", 1], [reference, 2], ["GFS", 3]]);
+  await expectPlaces(comparison(page, "Precipitation", "HSS"), [["GFS", 1], ["HRRR", 1], [reference, 2]]);
+  await expectPlaces(comparison(page, "Precipitation", "ETS"), [[reference, 1], ["HRRR", 2], ["GFS", 3]]);
+  await expectPlaces(comparison(page, "Precipitation", "FSS"), [[reference, 1], ["GFS", 2], ["HRRR", 2]]);
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const model of ["GFS", "GEFS", "HRRR", "RRFS", "REFS", reference]) {
+      const mark = placeCell(rmse, model, "0-1").getByText(/^[123]$/);
+      const paint = await scorePaint(mark);
+      expect(paint.surfaceContrast, colorScheme + ", " + model).toBeGreaterThan(3);
+      expect(paint.inkContrast).toBeGreaterThanOrEqual(4.5);
+    }
+    const [first, second, third] = await Promise.all(["HRRR", "RRFS", reference].map(async (model) =>
+      (await scorePaint(placeCell(rmse, model, "0-1").getByText(/^[123]$/))).surfaceContrast));
+    expect(first).toBeGreaterThan(second);
+    expect(second).toBeGreaterThan(third);
+    expect((await scorePaint(placeCell(rmse, "AIFS", "0-1"))).surfaceContrast).toBe(1);
+  }
+});
+
+test("range and keyboard day orders survive pending station lookbacks without reloading scores or observations", async ({ page }) => {
+  await useFixture(page, [
+    ...[3, 4, 5].map((lead) => ["YKM", TEMP, "RMSE", "NOAA GFS", lead, 90, 0.9]),
+    ...[2, 3, 4, 5].map((lead) => ["YKM", PRECIP, "ETS", "NOAA GFS", lead, 180, 0.9]),
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 2, 90, 1.901],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 2, 90, 1.9],
+    ["YKM", TEMP, "RMSE", "NOAA HRRR", 2, 90, 0],
+    ["YKM", TEMP, "RMSE", "NOAA HRRR", 3, 90, 0.9],
+    ["YKM", TEMP, "RMSE", "NOAA HRRR", 4, 90, 0],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 4, 90, 0],
+  ]);
+  const path = `${YAKIMA}?other=keep&order=invented#precipitation`;
+  await gotoScorecard(page, path);
+  const temp = comparison(page, "Temperature", "RMSE");
+  const precip = comparison(page, "Precipitation", "ETS");
+  await expectScores(temp);
+  await expectScores(precip);
+  const observations = page.locator("#temperature_2m-obs svg");
+  await expect(observations).toBeVisible({ timeout: 90_000 });
+  const plot = await observations.elementHandle();
+  const temperature = page.getByRole("combobox", { name: "Temperature lookback" });
+  await expect(rangeOrder(precip, "0–1")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "Order rows by" })).toHaveCount(0);
+  await page.evaluate(() => { window.fixture.hold = true; });
+  await temperature.selectOption("90");
+  await expect.poll(() => page.evaluate(() => Object.keys(window.fixture.holds).sort()))
+    .toEqual(["observation", "score"]);
+  const before = await page.evaluate(() => window.fixture.calls);
+  const middle = rangeOrder(precip, "2–5");
+  await rangeOrder(precip, "0–1").focus();
+  await page.keyboard.press("Tab");
+  await expect(middle).toBeFocused();
+  await expect(middle).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Space");
+  await expect(middle).toBeFocused();
+  await expect(middle).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\?other=keep&order=2-5#precipitation$/);
+  await expect(placeCell(precip, "GFS", "2-5")).toHaveText("1");
+  expect((await forecastOrder(precip))[0]).toBe("GFS");
+  await expect(precip.getByRole("columnheader", { name: "Place for Days 2–5", exact: true }))
+    .toHaveAttribute("aria-sort", "ascending");
+  expect(await page.evaluate(() => window.fixture.calls)).toEqual(before);
+  expect(await plot.evaluate((element) => element.isConnected)).toBe(false);
+  const dayTwo = precip.getByRole("button", { name: "Order by Day 2" });
+  await precip.getByRole("button", { name: "Order by Day 1" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(dayTwo).toBeFocused();
+  await expect(dayTwo).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(dayTwo).toBeFocused();
+  await expect(page).toHaveURL(/\?other=keep&order=day-2#precipitation$/);
+  await expect(middle).toHaveAttribute("aria-pressed", "false");
+  expect((await forecastOrder(precip)).slice(0, 3)).toEqual(["IFS ENS", "GFS", "GEFS"]);
+  await expect(precip.getByRole("columnheader", { name: "Day 2", exact: true })).toHaveAttribute("aria-sort", "descending");
+  await expect(placeCell(precip, "GFS", "2-5")).toHaveText("1");
+  await page.evaluate(() => Object.values(window.fixture.holds).forEach((release) => release()));
+  await expectScores(temp);
+  await expect(temp.getByRole("columnheader", { name: "Day 2", exact: true })).toHaveAttribute("aria-sort", "ascending");
+  await expect(comparison(page, "Precipitation", "Bias").getByRole("columnheader", { name: "Day 2", exact: true }))
+    .toHaveAttribute("aria-sort", "other");
+  expect((await forecastOrder(comparison(page, "Precipitation", "Bias")))[0]).toBe("GFS");
+  expect((await forecastOrder(temp)).slice(0, 2)).toEqual(["IFS ENS", "GFS"]);
+  await expect(dayCell(temp, /IFS ENS.*reference/i, 2)).toHaveAccessibleName(/^1\.90 °C.*IFS ENS reference/);
+  const beyondHorizonTie = dayCell(temp, "HRRR", 4);
+  await expect(beyondHorizonTie.locator(":scope > :first-child")).toHaveText("×");
+  await expect(beyondHorizonTie).toHaveAccessibleName(/IFS ENS is perfect.*Perfect score/);
+  await expect(placeCell(temp, "GFS", "2-5")).toHaveText("1");
+  await expect(dayTwo).toBeFocused();
+  await expect(observations).toBeVisible();
+  const currentPlot = await observations.elementHandle();
+  await dayTwo.press("Space");
+  await expect(dayTwo).toBeFocused();
+  await expect(page).toHaveURL(/order=day-2#precipitation$/);
+  await rangeOrder(precip, "6–9").click();
+  await expect(page).toHaveURL(/\?other=keep&order=6-9#precipitation$/);
+  await expect(dayTwo).toHaveAttribute("aria-pressed", "false");
+  await expect(temp.locator("[aria-sort]")).toHaveCount(1);
+  expect(await currentPlot.evaluate((element) => element.isConnected)).toBe(true);
+  expect(await page.evaluate(() => window.fixture.calls)).toEqual(before);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(rangeOrder(temp, "6–9")).toHaveAttribute("aria-pressed", "true");
+  await expect(temp.getByRole("columnheader", { name: "Place for Days 6–9", exact: true }))
+    .toHaveAttribute("aria-sort", "ascending");
+});
+
+test("primary heading targets stay put when switching between a range and a day", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  await page.addStyleTag({ content: "html { overflow-anchor: none; }" });
+  await expect(page.getByRole("group", { name: "Map of states with scorecards" })
+    .getByRole("link", { name: "Washington", exact: true })).toBeVisible();
+  const rmse = comparison(page, "Temperature", "RMSE");
+  await expectScores(rmse);
+  await page.evaluate(() => document.fonts.ready);
+  const day = rmse.getByRole("button", { name: "Order by Day 2" });
+  const range = rangeOrder(rmse, "2–5");
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const positions = async () => Promise.all([day.boundingBox(), range.boundingBox()]);
+    const changes = [];
+    for (const [button, order] of [[day, "day-2"], [range, "2-5"]]) {
+      const before = await positions();
+      await button.click();
+      await expect(button).toBeFocused();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+      await expect(page).toHaveURL(new RegExp(`order=${order}$`));
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      changes.push((await positions()).map(({ y }, index) => y - before[index].y));
+    }
+    expect.soft(changes, `Day and range heading offsets at ${width}px`).toEqual([[0, 0], [0, 0]]);
+  }
+});
+
+test("Tab and Shift+Tab follow the visible sort headings from left to right", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const ets = comparison(page, "Precipitation", "ETS");
+  const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
+  const bias = comparison(page, "Temperature", "Bias");
+  await expectScores(calibrated);
+  await expectScores(bias);
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const days = width === 360 ? [0, 1, 2, 5, 6, 9] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    const labels = ["Days 0–1", "Days 2–5", "Days 6–9", ...days.map((day) => `Day ${day}`)];
+    const sortButton = (table, label) => table.getByRole("button", { name: `Order by ${label}`, exact: true });
+    const selected = width === 360 ? "Day 9" : "Day 7";
+    for (const [before, tables] of [
+      ["Methods", [rmse, ets]],
+      ["rolling temperature correction", [calibrated, bias]],
+    ]) {
+      const start = page.getByRole("link", { name: before, exact: true });
+      const stops = tables.flatMap((table) => labels.map((label) => sortButton(table, label)));
+      const activate = sortButton(calibrated, selected);
+      await start.focus();
+      for (const stop of stops) {
+        await page.keyboard.press("Tab");
+        await expect(stop).toBeFocused({ timeout: 1000 });
+        if (await stop.and(activate).count()) {
+          await page.keyboard.press("Space");
+          await expect(stop).toBeFocused();
+          await expect(stop).toHaveAttribute("aria-pressed", "true");
+        }
+      }
+      for (const stop of [start, ...stops.slice(0, -1)].reverse()) {
+        await page.keyboard.press("Shift+Tab");
+        await expect(stop).toBeFocused({ timeout: 1000 });
+      }
+    }
+    await expect(sortButton(rmse, selected)).toHaveAttribute("aria-pressed", "true");
+  }
+});
+
+test("the active day has its own visual cue and a hidden day keeps its order visible on phones", async ({ page }) => {
+  await useFixture(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await gotoScorecard(page, `${COUNTRY}?order=day-7`);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const compact = comparison(page, "Precipitation", "Bias");
+  await expectScores(rmse);
+  expect((await forecastOrder(rmse)).slice(0, 3)).toEqual(["GEFS", "GFS", "IFS ENS"]);
+  const status = page.getByRole("status").filter({ hasText: /^Ordered by Day / });
+  await expect(status).toHaveText("Ordered by Day 7");
+  for (const table of [rmse, compact]) {
+    await expect(table.getByText("Ordered by Day 7", { exact: true })).toBeVisible();
+    await expect(table.getByRole("button", { name: "Order by Day 7" })).toBeHidden();
+    await expect(table).toHaveAccessibleDescription(/^Ordered by Day 7 .* Perfect · /);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const active = rmse.getByRole("button", { name: "Order by Day 7" });
+  await expect(active).toHaveAttribute("aria-pressed", "true");
+  await expect(active).toHaveCSS("text-decoration-line", "underline");
+  await expect(rmse.getByText("Ordered by Day 7", { exact: true })).toBeHidden();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(active).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(rmse.getByText("Ordered by Day 7", { exact: true })).toBeVisible();
+  const dayNine = rmse.getByRole("button", { name: "Order by Day 9" });
+  await dayNine.focus();
+  await dayNine.press("Enter");
+  await expect(page).toHaveURL(/order=day-9$/);
+  await expect(rmse.getByText("Ordered by Day 7", { exact: true })).toBeHidden();
+  await expect(rmse).toHaveAccessibleDescription(/^Ordered by Day 9 .* Perfect · /);
+  const ets = comparison(page, "Precipitation", "ETS");
+  expect((await forecastOrder(ets))[0]).toBe("GFS");
+  await expect(status).toHaveText("Ordered by Day 9");
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    await expect(dayNine).toBeFocused();
+    await expect(dayNine).toHaveCSS("outline-style", "solid");
+    for (const table of [rmse, ets, compact]) {
+      const selected = table.getByRole("button", { name: "Order by Day 9" });
+      const idle = table.getByRole("button", { name: "Order by Day 2" });
+      await expect(selected).toHaveCSS("text-decoration-line", "underline");
+      expect((await scorePaint(selected)).inkContrast).toBeGreaterThanOrEqual(4.5);
+      expect((await scorePaint(idle)).inkContrast).toBeGreaterThanOrEqual(4.5);
+      const idleColor = await idle.evaluate((button) => getComputedStyle(button).backgroundColor);
+      await expect(selected).not.toHaveCSS("background-color", idleColor, { timeout: 1_000 });
+    }
+  }
+  await rangeOrder(compact, "6–9").click();
+  for (const table of [rmse, ets, compact]) {
+    const selected = rangeOrder(table, "6–9");
+    await expect(selected).toHaveAttribute("aria-pressed", "true");
+    await expect(selected).toHaveCSS("text-decoration-line", "underline");
+    const idle = table.getByRole("button", { name: "Order by Day 2" });
+    const idleColor = await idle.evaluate((button) => getComputedStyle(button).backgroundColor);
+    await expect(table.getByRole("button", { name: "Order by Day 9" })).toHaveCSS("background-color", idleColor);
+    await expect(table.getByText("Ordered by Day 7", { exact: true })).toBeHidden();
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ets.getByRole("button", { name: "Order by Day 4" }).click();
+  expect((await forecastOrder(ets)).slice(0, 3)).toEqual(["GFS", "IFS ENS", "GEFS"]);
+});
+
+async function publishedRows(page, url, sql) {
+  return page.evaluate(async ({ url, sql }) => {
+    const { initDB } = await import(url);
+    const conn = await (await initDB()).connect();
     try {
-      const column = async (sql) =>
-        (await conn.query(sql)).toArray().map((r) => r.toJSON());
-      return {
-        pairs: await column(
-          `SELECT DISTINCT variable, metric FROM '${url}' ORDER BY ALL`,
-        ),
-        models: (await column(`SELECT DISTINCT model FROM '${url}'`)).map(
-          (r) => r.model,
-        ),
-        variableMetrics: sc.VARIABLE_METRICS,
-        metricConfig: sc.METRIC_CONFIG,
-        pinnedModels: [...sc.MODEL_STYLE.keys()],
-      };
+      const rows = (await conn.query(sql)).toArray();
+      return rows.map((row) => Object.fromEntries(Object.entries(row.toJSON()).map(([key, value]) =>
+        [key, typeof value === "bigint" ? Number(value) : value],
+      )));
     } finally {
       await conn.close();
     }
-  });
+  }, { url, sql });
+}
 
-  expect(found.pairs.length, "the file lists no metrics").toBeGreaterThan(0);
-  for (const { variable, metric } of found.pairs) {
-    expect(
-      found.variableMetrics[variable] ?? [],
-      `${variable} ${metric} is published but not offered`,
-    ).toContain(metric);
-    expect(
-      found.metricConfig[metric]?.better,
-      `${metric} has no direction in METRIC_CONFIG`,
-    ).toBeTruthy();
-  }
-  for (const model of found.models) {
-    expect(
-      found.pinnedModels,
-      `${model} is published without a color in MODEL_STYLE`,
-    ).toContain(model);
+const STATS = "'https://assets.dynamical.org/scorecard/statistics.parquet'";
+
+test("all published series render after changing each country lookback", async ({ page }) => {
+  const module = await gotoScorecard(page, COUNTRY);
+  await expectScores(comparison(page, "Temperature", "RMSE"));
+  const lookback = page.getByRole("combobox", { name: "Lookback", exact: true });
+  const windows = await lookback.locator("option").evaluateAll((options) => options.map(({ value }) => value));
+  expect(windows).toEqual(["180", "90", "30", "14", "7"]);
+
+  const inventory = await publishedRows(page, module, `SELECT DISTINCT variable, metric, model FROM ${STATS}`);
+  const expectedKeys = METRICS.map(([variable, metric, series]) => {
+    const key = metric.replace(" ", "") + (series === "calibrated" ? "_bc" : "");
+    return `${variable === "Temperature" ? TEMP : PRECIP}/${key}`;
+  });
+  expect([...new Set(inventory.map(({ variable, metric }) => `${variable}/${metric}`))].sort())
+    .toEqual(expectedKeys.sort());
+  const modelKey = page.getByRole("table", { name: "Models", exact: true });
+  const catalogIds = await modelKey.getByRole("link").allTextContents();
+  const expectedIds = new Map(forecastModels.map(([, name, , id]) => [name, id]));
+  const publishedModels = [...new Set(inventory.map(({ model }) => model))];
+  expect(publishedModels.filter((model) => !catalogIds.includes(expectedIds.get(model))),
+    "published models without a catalog link").toEqual([]);
+
+  // A different independent score for each lookback catches a stale result.
+  const rows = await publishedRows(page, module, `
+    SELECT "window" AS duration, value FROM ${STATS}
+    WHERE model = 'NOAA GFS' AND variable = '${TEMP}' AND metric = 'RMSE' AND lead_time = 0
+  `);
+  for (const days of windows) {
+    await lookback.selectOption(days);
+    const values = rows.filter(({ duration, value }) =>
+      [DAY * Number(days), (DAY / 1000) * Number(days)].includes(duration) && Number.isFinite(value),
+    ).map(({ value }) => value);
+    expect(values.length).toBeGreaterThan(0);
+    const rmse = values.reduce((sum, value) => sum + value, 0) / values.length;
+    await expect(dayCell(comparison(page, "Temperature", "RMSE"), "GFS", 0))
+      .toHaveAccessibleName(new RegExp(`^${rmse.toFixed(2).replace(".", "\\.")} °C`), { timeout: 90_000 });
+    for (const [variable, metric, series] of METRICS) {
+      const table = comparison(page, variable, metric, series);
+      await expect(table).toBeVisible({ timeout: 90_000 });
+      await expect(firstScore(table)).toBeVisible();
+      await expect(table.locator(".score-gap [data-direction]:not([data-direction=equal])").first()).toBeVisible();
+    }
   }
 });
+
+test("Washington station means, coverage and places across the forecast agree with independent calculations", async ({ page }) => {
+  const module = await gotoScorecard(page, WASHINGTON);
+  await expectScores(comparison(page, "Temperature", "RMSE"));
+  const stations = new Set(await page.locator("#station-list a").evaluateAll((links) =>
+    links.map((link) => new URL(link.href).pathname.split("/").at(-2)),
+  ));
+  expect(stations.size).toBeGreaterThan(1);
+  const entries = [
+    ["Temperature", "RMSE", "raw", TEMP, "RMSE"],
+    ["Temperature", "RMSE", "calibrated", TEMP, "RMSE_bc"],
+    ["Precipitation", "ETS", "raw", PRECIP, "ETS"],
+    ["Precipitation", "MAE", "raw", PRECIP, "MAE"],
+  ];
+  const raw = await publishedRows(page, module, `
+    SELECT variable, metric, station_id, lead_time, value FROM ${STATS}
+    WHERE model = 'ECMWF IFS ENS' AND "window" IN (${180 * DAY}, ${180 * DAY / 1000})
+      AND metric IN ('RMSE', 'RMSE_bc', 'ETS', 'MAE')
+  `);
+  for (const [variable, metric, series, dataVariable, key] of entries) {
+    const table = comparison(page, variable, metric, series);
+    await expectScores(table);
+    const rate = variable === "Precipitation" && metric === "MAE";
+    if (rate) await expect(table).toHaveAccessibleDescription(/Perfect · 0 mm\/h$/);
+    const decimals = variable === "Temperature" ? 2 : 3;
+    const counts = [];
+    const ref = /IFS ENS.*reference/i;
+    for (let day = 0; day < 10; day++) {
+      const bin = raw.filter((row) => row.variable === dataVariable && row.metric === key &&
+        row.lead_time === day * DAY && stations.has(row.station_id) && Number.isFinite(row.value));
+      const cell = dayCell(table, ref, day);
+      expect(bin.length, `${metric}, day ${day} independent station data`).toBeGreaterThan(0);
+      const numbers = bin.map(({ value }) => value);
+      const average = numbers.reduce((sum, value) => sum + value, 0) / numbers.length;
+      const score = average * (rate ? 3600 : 1);
+      const rounded = score.toFixed(decimals);
+      const displayed = Number(rounded) !== 0 ? rounded.replace("-", "−")
+        : metric !== "ETS" && score > 0 ? "<" + (10 ** -decimals).toFixed(decimals)
+        : (0).toFixed(decimals);
+      await expect(cell.locator(":scope > :first-child"), `${metric}, day ${day}`).toHaveText(displayed);
+      const count = new Set(bin.map(({ station_id }) => station_id)).size;
+      await expect(cell).toHaveAccessibleName(new RegExp(`\\b${count} stations?$`));
+      counts.push(count);
+    }
+    const sites = modelRow(table, ref).getByRole("cell").last();
+    await expect.soft(sites, `${metric} fewest contributing stations`).toHaveText(String(Math.min(...counts)), { timeout: 2_000 });
+    await expect.soft(sites, `${metric} contributing stations by lead day`)
+      .toHaveAttribute("title", counts.map((count, day) => `Day ${day}: ${count}`).join(", "), { timeout: 2_000 });
+  }
+
+  const stateStations = [...stations].map((station) => `'${station.replaceAll("'", "''")}'`).join(",");
+  const means = await publishedRows(page, module, `
+    SELECT model, lead_time, avg(value) AS score
+    FROM ${STATS}
+    WHERE isfinite(value) AND "window" IN (${180 * DAY}, ${180 * DAY / 1000})
+      AND variable = '${TEMP}' AND metric = 'RMSE' AND lead_time BETWEEN 0 AND ${9 * DAY}
+      AND station_id IN (${stateStations})
+    GROUP BY model, lead_time
+  `);
+  const scores = new Map();
+  for (const { model, lead_time, score } of means) {
+    if (!scores.has(model)) scores.set(model, []);
+    scores.get(model)[lead_time / DAY] = score;
+  }
+  const table = comparison(page, "Temperature", "RMSE");
+  // Washington lies in the domain of all known models. Derive places from
+  // the published scores and independently recorded model horizons.
+  const models = forecastModels.map(([short, name, hours]) => ({ short, name, hours }));
+  expect((await forecastOrder(table)).sort()).toEqual(models.map(({ short }) => short).sort());
+  for (const [start, end] of [[0, 1], [2, 5], [6, 9]]) {
+    const leads = Array.from({ length: end - start + 1 }, (_, index) => start + index);
+    const complete = models.flatMap(({ short, name, hours }) => {
+      const days = scores.get(name);
+      if (hours < 24 * (end + 1) || !leads.every((day) => Number.isFinite(days?.[day]))) return [];
+      return [[short, leads.reduce((sum, day) => sum + Math.abs(days[day]), 0) / leads.length]];
+    });
+    complete.sort((a, b) => a[1] - b[1]);
+    const places = new Map();
+    let leader;
+    let place = 0;
+    for (const [model, mean] of complete) {
+      if (leader === undefined || mean > leader && mean >= leader * 1.01) {
+        leader = mean;
+        place += 1;
+      }
+      places.set(model, place);
+    }
+    for (const { short } of models) {
+      const rowHeader = short === "IFS ENS" ? /IFS ENS.*reference/i : short;
+      const cell = placeCell(table, rowHeader, `${start}-${end}`);
+      if (places.has(short)) await expect(cell).toHaveText(String(places.get(short)));
+      else await expect(cell).toHaveAccessibleName("No place");
+    }
+  }
+});
+
+async function expectShortStationWindow(page, variable, table, days) {
+  const precip = variable === "precipitation";
+  const panel = page.locator(precip ? "#precipitation-ets" : "#temperature-rmse");
+  const obs = page.locator(`#${precip ? PRECIP : TEMP}-obs`);
+  const empty = new RegExp(`^No (?:${variable} data|${variable} \\w+ scores) for the last ${days} days\\.$`, "i");
+  await expect(firstScore(table).or(panel.getByText(empty)).first()).toBeVisible({ timeout: 90_000 });
+  await expect(obs.locator("svg").or(obs.getByText(`No ${variable} observations for the last ${days} days.`)).first())
+    .toBeVisible({ timeout: 90_000 });
+}
+
+test("Yakima's independent lookbacks redraw the station observations and the matching scores", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route(/^https:\/\/cdn\.jsdelivr\.net\/npm\/(?:@observablehq\/plot|d3)(?:[@/-]|$)/, (route) => route.abort());
+  await gotoScorecard(page, YAKIMA);
+  const temp = comparison(page, "Temperature", "RMSE");
+  const precip = comparison(page, "Precipitation", "ETS");
+  const tempPlot = page.locator("#temperature_2m-obs svg");
+  const precipPlot = page.locator("#precipitation_surface-obs svg");
+  await expectScores(temp);
+  await expectScores(precip);
+  await expect(tempPlot).toBeVisible({ timeout: 90_000 });
+  await expect(precipPlot).toBeVisible({ timeout: 90_000 });
+  const firstTemp = await tempPlot.elementHandle();
+  const firstPrecip = await precipPlot.elementHandle();
+  const firstTempTable = await temp.elementHandle();
+  const firstPrecipTable = await precip.elementHandle();
+  const precipScore = await dayCell(precip, "GFS", 0).textContent();
+  await page.getByRole("combobox", { name: "Temperature lookback" }).selectOption("14");
+  await expectShortStationWindow(page, "temperature", temp, 14);
+  expect(await firstTemp.evaluate((element) => element.isConnected)).toBe(false);
+  expect(await firstTempTable.evaluate((element) => element.isConnected)).toBe(false);
+  expect(await firstPrecip.evaluate((element) => element.isConnected)).toBe(true);
+  expect(await dayCell(precip, "GFS", 0).textContent()).toBe(precipScore);
+  await page.getByRole("combobox", { name: "Precipitation lookback" }).selectOption("30");
+  await expectShortStationWindow(page, "precipitation", precip, 30);
+  expect(await firstPrecip.evaluate((element) => element.isConnected)).toBe(false);
+  expect(await firstPrecipTable.evaluate((element) => element.isConnected)).toBe(false);
+  await expect(page.getByRole("combobox", { name: "Temperature lookback" })).toHaveValue("14");
+  await expect(temp.getByRole("columnheader", { name: /^Sites\b/ })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// Substitute stable synthetic rows inside the real DuckDB connection. The
+// timetable's filtering, aggregation and duration conversion still run in SQL.
+const DUCKDB = "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.28.0/+esm";
+const FIXTURE_DATE = "2026-12-17T16:00:00Z";
+
+function fixtureConnection(connection, stored, stats, date, microsecondsPerDay, descendingLeads) {
+  return {
+    close: () => connection.close(),
+    async query(sql) {
+      const fixture = window.fixture;
+      const observation = sql.includes("SELECT valid AS t");
+      const kind = observation ? "observation" : "score";
+      const since = observation && sql.match(/valid >= '([^']+)'/)[1];
+      const duration = sql.match(/"window" IN \((\d+),/);
+      const days = observation
+        ? Math.round((Date.parse(date) - Date.parse(since)) / 86_400_000)
+        : duration && Number(duration[1]) / microsecondsPerDay;
+      if (days) fixture.calls.push({ kind, days });
+      const initialHold = fixture.holdDays !== null && days === fixture.holdDays;
+      if (initialHold || fixture.hold && days === 90) {
+        const key = initialHold && observation && sql.includes("p01m AS value") ? "precipitation" : kind;
+        await new Promise((resolve) => { fixture.holds[key] = resolve; });
+      }
+      if (fixture.fail && days === 30 && !observation) throw new Error("Fixture statistics unavailable");
+      const observations = `SELECT * FROM (VALUES
+        (TIMESTAMP '${since}', 'YKM', ${days}),
+        (TIMESTAMP '${since}' + INTERVAL '1 day', 'YKM', ${days + 3})
+      ) AS observation(t, station, value)
+      ${days === 14 && sql.includes("p01m AS value") ? "WHERE false" : ""}`;
+      // Give the Sites test a deterministic score order without changing inventory queries.
+      const order = descendingLeads && duration ? " ORDER BY lead DESC" : "";
+      const result = await connection.query(observation ? observations : sql.replaceAll(stats, stored) + order);
+      fixture.completed.push({ kind, days });
+      return result;
+    },
+  };
+}
+
+async function useFixture(page, extraRows = [], { descendingLeads = false, holdDays = null } = {}) {
+  const rows = [
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 180, 2],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 180, 4],
+    ["AAA", TEMP, "RMSE", "NOAA GFS", 0, 180, 6],
+    ["BBB", TEMP, "RMSE", "NOAA GFS", 0, 180, "NaN"],
+    ["CCC", TEMP, "RMSE", "NOAA GFS", 0, 180, "Infinity"],
+    ["DDD", TEMP, "RMSE", "NOAA GFS", 0, 180, "-Infinity"],
+    ["EEE", TEMP, "RMSE", "NOAA GFS", 0, 180, null],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 0, 180, 4],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 1, 180, 2],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 2, 180, 1],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 3, 180, 0],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 5, 180, 1],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 9, 180, 1],
+    ["YKM", TEMP, "RMSE", "NOAA GEFS", 0, 180, 4.02],
+    ["AAA", TEMP, "RMSE", "NOAA GEFS", 0, 180, 4.02],
+    ["YKM", TEMP, "RMSE", "NOAA GEFS", 3, 180, 0.2],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 1, 180, 0],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 2, 180, 0],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 3, 180, 0.1],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 4, 180, 1],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 5, 180, 2],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 7, 180, 2],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 7, 180, 1.99],
+    ["YKM", TEMP, "RMSE", "NOAA GEFS", 7, 180, 1.1],
+    ["AAA", TEMP, "RMSE", "NOAA GEFS", 7, 180, 1.1],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 9, 180, 0],
+    ["YKM", TEMP, "RMSE", "NOAA GEFS", 9, 180, 1.3],
+    ["AAA", TEMP, "RMSE", "NOAA GEFS", 9, 180, 1.3],
+    ["YKM", TEMP, "RMSE", "NOAA GEFS", 1, 180, null],
+    ["YKM", TEMP, "RMSE", "NOAA HRRR", 0, 180, 0.8],
+    ["YKM", TEMP, "RMSE", "NOAA HRRR", 1, 180, 0.8],
+    ["YKM", TEMP, "RMSE", "NOAA RRFS, virtual", 0, 180, 0.4],
+    ["YKM", TEMP, "RMSE", "NOAA RRFS, virtual", 1, 180, 0.8],
+    ["YKM", TEMP, "RMSE", "NOAA RRFS, virtual", 2, 180, 4],
+    ["YKM", TEMP, "RMSE", "NOAA REFS, virtual", 0, 180, 0.2],
+    ["YKM", TEMP, "RMSE", "NOAA REFS, virtual", 1, 180, 0.9],
+    ["YKM", TEMP, "RMSE", "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual", 0, 180, 4.5],
+    ["YKM", TEMP, "RMSE", "Fixture Forecast", 9, 180, 15],
+    ["YKM", TEMP, "RMSE_bc", "NOAA GFS", 0, 180, 1],
+    ["YKM", TEMP, "RMSE_bc", "ECMWF IFS ENS", 0, 180, 2],
+    ["YKM", TEMP, "RMSE_bc", "NOAA GFS", 1, 180, 1.5],
+    ["YKM", TEMP, "RMSE_bc", "ECMWF IFS ENS", 6, 180, 21.4],
+    ["YKM", TEMP, "RMSE_bc", "NOAA GFS", 9, 180, 1e-16],
+    ["YKM", TEMP, "RMSE_bc", "ECMWF IFS ENS", 9, 180, 2e-16],
+    ["YKM", TEMP, "CRPS", "NOAA GFS", 0, 180, 0],
+    ["YKM", TEMP, "CRPS", "NOAA GFS", 9, 180, 99],
+    ["YKM", TEMP, "CRPS_bc", "NOAA GFS", 0, 180, 0],
+    ["YKM", TEMP, "CRPS", "NOAA REFS, virtual", 0, 180, 0],
+    ["YKM", TEMP, "CRPS", "ECMWF IFS ENS", 0, 180, 2],
+    ["YKM", TEMP, "CRPS_bc", "ECMWF IFS ENS", 0, 180, 1],
+    ["YKM", PRECIP, "CRPS", "NOAA GFS", 0, 180, 0],
+    ["YKM", PRECIP, "CRPS", "ECMWF IFS ENS", 0, 180, 0.0001],
+    ["YKM", PRECIP, "ETS", "NOAA GFS", 0, 180, -0.3],
+    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 0, 180, -0.01],
+    ["YKM", PRECIP, "ETS", "NOAA GEFS", 0, 180, 0.06],
+    ["YKM", PRECIP, "ETS", "NOAA HRRR", 0, 180, 0.13],
+    ["YKM", PRECIP, "ETS", "NOAA REFS, virtual", 0, 180, 0.13],
+    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 1, 180, 0.25],
+    ["YKM", PRECIP, "ETS", "NOAA GFS", 1, 180, 0.18],
+    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 2, 180, 0.8],
+    ["YKM", PRECIP, "ETS", "NOAA GFS", 2, 180, 0.6],
+    ["YKM", PRECIP, "ETS", "NOAA GEFS", 2, 180, 0.5999],
+    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 4, 180, 0.6],
+    ["YKM", PRECIP, "ETS", "NOAA GFS", 4, 180, 0.66],
+    ["YKM", PRECIP, "ETS", "NOAA GEFS", 4, 180, 0.54],
+    ["YKM", PRECIP, "ETS", "ECMWF IFS ENS", 9, 180, -0.000445],
+    ["YKM", PRECIP, "ETS", "NOAA GFS", 9, 180, -0.000445],
+    ["YKM", PRECIP, "FSS", "NOAA HRRR", 0, 180, -3e-17],
+    ["YKM", PRECIP, "FSS", "ECMWF IFS ENS", 0, 180, 0],
+    ["YKM", PRECIP, "FSS", "NOAA HRRR", 1, 180, 0.475],
+    ["YKM", PRECIP, "FSS", "ECMWF IFS ENS", 1, 180, 0.4],
+    ["YKM", PRECIP, "HSS", "NOAA GFS", 0, 180, 0.5],
+    ["YKM", PRECIP, "HSS", "ECMWF IFS ENS", 0, 180, 0.6],
+    ["YKM", PRECIP, "HSS", "ECMWF IFS ENS", 5, 180, 0.5],
+    ["YKM", PRECIP, "HSS", "NOAA GFS", 5, 180, 1],
+    ["YKM", PRECIP, "HSS", "NOAA GEFS", 5, 180, 1 - Number.EPSILON / 2],
+    ["YKM", PRECIP, "HSS", "NOAA GFS", 0, 90, 1],
+    ["YKM", PRECIP, "HSS", "ECMWF IFS ENS", 0, 90, 1],
+    ["YKM", PRECIP, "MAE", "NOAA GFS", 0, 180, 0.0000314],
+    ["YKM", PRECIP, "MAE", "NOAA GFS", 1, 180, 0.00000001],
+    ["YKM", PRECIP, "MAE", "NOAA GEFS", 1, 180, 0.0000001],
+    ["YKM", PRECIP, "MAE", "ECMWF IFS ENS", 1, 180, 0.0000003],
+    ["YKM", PRECIP, "MAE", "NOAA GFS", 9, 30, 0.00000001],
+    ["YKM", PRECIP, "MAE", "NOAA GEFS", 9, 30, 0.0000001],
+    ["YKM", PRECIP, "MAE", "ECMWF IFS ENS", 9, 30, 0],
+    ["YKM", TEMP, "Bias", "NOAA GFS", 0, 180, -0.004],
+    ["YKM", TEMP, "Bias", "ECMWF IFS ENS", 1, 180, -0.8],
+    ["YKM", TEMP, "Bias", "NOAA GFS", 1, 180, -0.2],
+    ["YKM", PRECIP, "Bias", "NOAA GFS", 0, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "NOAA GEFS", 0, 180, 0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 0, 180, 0],
+    ["YKM", PRECIP, "Bias", "NOAA GFS", 1, 180, -0.00000201],
+    ["YKM", PRECIP, "Bias", "NOAA GEFS", 1, 180, 0.000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 1, 180, 0.000003],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 2, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "NOAA GFS", 2, 180, 0],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 3, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 4, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 5, 180, 0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 6, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 7, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 8, 180, -0.0000000001],
+    ["YKM", PRECIP, "Bias", "ECMWF IFS ENS", 9, 180, 0.0000000001],
+    ["YKM", PRECIP, "Bias", "NOAA GFS", 9, 180, -9.9999e-11],
+    ["YKM", PRECIP, "Bias", "NOAA GEFS", 9, 180, 1.00001e-10],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 0, 180, 567],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 0, 180, 1.104],
+    ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 0, 180, 0.899],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 1, 180, 1.014],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 1, 180, 1.004],
+    ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 1, 180, 0.996],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 2, 180, 1.1],
+    ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 2, 180, 0.9],
+    ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 3, 180, 567],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 4, 180, 0.57],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 4, 180, 0.5700000000000001],
+    ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 4, 180, 1.43],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 5, 180, 1.999],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 5, 180, 1.9990000000000003],
+    ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 5, 180, 0.001000000000000001],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GFS", 6, 180, 1 + Number.EPSILON],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 6, 180, 1],
+    ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 6, 180, 1],
+    ["YKM", PRECIP, "FrequencyBias", "NOAA GEFS", 9, 180, 0.57],
+    ["YKM", PRECIP, "FrequencyBias", "ECMWF IFS ENS", 9, 180, 1.43],
+    ["YKM", PRECIP, "ETS", "NOAA GFS", 0, 30, 0.25],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 90, 9],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 0, 90, 0],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 1, 90, 1],
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 1, 90, 2],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 14, 1.4],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 0, 30, 3],
+    ...extraRows,
+  ];
+  const values = rows.map(([station, variable, metric, model, lead, days, value]) => {
+    // Exercise the prior microsecond encoding for the 14-day lookback.
+    const duration = days * (days === 14 ? DAY / 1000 : DAY);
+    return `('${station}', '${variable}', '${metric}', '${model}', ${lead * DAY}, ${duration}, ${value === null ? "NULL" : `'${value}'`})`;
+  });
+  const stored = `(SELECT station_id, variable, metric, model, lead_time, "window", CAST(score AS DOUBLE) AS value
+    FROM (VALUES ${values.join(",")}) AS fixture(station_id, variable, metric, model, lead_time, "window", score))`;
+  await page.clock.setFixedTime(new Date(FIXTURE_DATE));
+  await page.addInitScript((holdDays) => {
+    window.fixture = { calls: [], holds: {}, completed: [], errors: [], hold: false, holdDays, fail: false };
+    window.Sentry = { captureException: (error) => window.fixture.errors.push(error.message) };
+  }, holdDays);
+  await page.route(DUCKDB, (route) => route.fulfill({
+    contentType: "text/javascript",
+    headers: { "access-control-allow-origin": "*" },
+    body: `
+      export * from "${DUCKDB}?scorecard-test";
+      import { AsyncDuckDB as DuckDB } from "${DUCKDB}?scorecard-test";
+      export class AsyncDuckDB extends DuckDB {
+        async connect() {
+          return (${fixtureConnection.toString()})(
+            await super.connect(), ${JSON.stringify(stored)}, ${JSON.stringify(STATS)},
+            ${JSON.stringify(FIXTURE_DATE)}, ${DAY / 1000}, ${descendingLeads}
+          );
+        }
+      }
+    `,
+  }));
+}
+
+test("phone Sites includes hidden scored days and omits coverage gaps from its detail", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page, [], { descendingLeads: true });
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  await expectScores(rmse);
+  await expect(dayCell(rmse, "GEFS", 3)).toBeHidden();
+  await expect(dayCell(rmse, "GEFS", 1)).toHaveAccessibleName("Score unavailable");
+  await expect(dayCell(rmse, "GEFS", 9)).toBeVisible();
+  await expect(dayCell(rmse, "GEFS", 9)).toHaveAccessibleName(/2 stations$/);
+  const sites = (model) => modelRow(rmse, model).getByRole("cell").last();
+  const detail = expect.configure({ soft: true, timeout: 2_000 });
+  await detail(rmse.getByRole("columnheader", { name: /^Sites\b.*fewest stations on any scored day/i })).toBeVisible();
+  await detail(sites("GEFS")).toHaveText("1");
+  await detail(sites("GEFS")).toHaveAttribute("title", "Day 0: 2, Day 3: 1, Day 7: 2, Day 9: 2");
+  await detail(sites("HRRR")).toHaveText("1");
+  await detail(sites("HRRR")).toHaveAttribute("title", "Day 0: 1, Day 1: 1");
+  await detail(sites("AIFS")).toHaveText("—");
+  await detail(sites("AIFS")).not.toHaveAttribute("title", /.+/);
+  await rangeOrder(rmse, "6–9").click();
+  await rmse.getByRole("button", { name: "Order by Day 9" }).click();
+  expect((await forecastOrder(rmse)).slice(0, 3)).toEqual(["GFS", "IFS ENS", "GEFS"]);
+  await expect(sites("GEFS")).toHaveText("1");
+  await expect(sites("GEFS")).toHaveAttribute("title", "Day 0: 2, Day 3: 1, Day 7: 2, Day 9: 2");
+  await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
+  await expect(sites("GFS")).toHaveAttribute("title", "Day 0: 1, Day 1: 1");
+  await expect(sites("GEFS")).toHaveText("—");
+});
+
+test("eligible forecasts count finite stations and CRPS excludes models without published members", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const reference = /IFS ENS.*reference/i;
+  await expectScores(rmse);
+  await expect(dayCell(rmse, "GFS", 0)).toHaveAccessibleName(/2 stations$/);
+  await expect(dayCell(rmse, "Fixture Forecast", 9)).toHaveAccessibleName(/^15\.00 °C.*1400% worse.*1 station/);
+  await expect(page.locator("#model-key")).toContainText("Fixture Forecast");
+  await expect(rmse.getByRole("rowheader", { name: "HRDPS", exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => window.fixture.calls.filter(({ kind }) => kind === "score").length)).toBe(1);
+
+  for (const [variable, series] of [["Temperature", "raw"], ["Temperature", "calibrated"], ["Precipitation", "raw"]]) {
+    const crps = comparison(page, variable, "CRPS", series);
+    await expectScores(crps);
+    await expect(crps.getByRole("rowheader", { name: /^(GFS|REFS)$/ })).toHaveCount(0);
+    await expect(crps.getByRole("rowheader", { name: reference })).toBeVisible();
+  }
+  await expect(rmse.getByRole("rowheader", { name: "WN3 stn", exact: true })).toBeVisible();
+  await expect(comparison(page, "Precipitation", "ETS").getByRole("rowheader", { name: "WN3 stn", exact: true }))
+    .toHaveCount(0);
+});
+
+test("errors printed below the same decimal step still compare to a genuine zero and to one another", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, YAKIMA);
+  const mae = comparison(page, "Precipitation", "MAE");
+  const reference = /IFS ENS.*reference/i;
+  const lookback = page.getByRole("combobox", { name: "Precipitation lookback" });
+  await lookback.selectOption("30");
+  await expect(firstScore(mae)).toHaveText("0.000", { timeout: 90_000 });
+  await expect(dayCell(mae, "GFS", 9)).toHaveAccessibleName(/^<0\.001 mm\/h from perfect\. 0\.000036 mm\/h worse/);
+  await expect(dayCell(mae, "GEFS", 9)).toHaveAccessibleName(/^<0\.001 mm\/h.*0\.00036 mm\/h worse/);
+  await expect(dayCell(mae, reference, 9)).toHaveAccessibleName(/^0\.000 mm\/h.*Perfect score/i);
+  await mae.getByRole("button", { name: "Order by Day 9" }).click();
+  expect((await forecastOrder(mae)).slice(0, 3)).toEqual(["IFS ENS", "GFS", "GEFS"]);
+  await lookback.selectOption("180");
+  await expect(dayCell(mae, "GFS", 1)).toHaveAccessibleName(/^<0\.001 .*0\.001044 mm\/h better/i);
+  await expect(dayCell(mae, "GEFS", 1)).toHaveAccessibleName(/^<0\.001 .*0\.00072 mm\/h better/);
+  await mae.getByRole("button", { name: "Order by Day 1" }).click();
+  expect((await forecastOrder(mae)).slice(0, 3)).toEqual(["GFS", "GEFS", "IFS ENS"]);
+});
+
+test("rate conversion and distance from a target preserve the signed scores and directions", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const reference = /IFS ENS.*reference/i;
+  const ets = comparison(page, "Precipitation", "ETS");
+  await expectScores(ets);
+  await expect(dayCell(ets, reference, 0)).toHaveAccessibleName(/^−0\.010.*IFS ENS reference/);
+  await expect(dayCell(ets, "GFS", 9)).toHaveAccessibleName(/^0\.000.*equal to IFS ENS/i);
+
+  const frequency = comparison(page, "Precipitation", "Frequency Bias");
+  await expect(frequency).toHaveAccessibleDescription(/Perfect · 1$/);
+  await expect(dayCell(frequency, "GFS", 0)).toHaveAccessibleName(/^567\.00.*565\.9 score points worse.*beyond the scale/);
+  await expect(dayCell(frequency, "GEFS", 0)).toHaveAccessibleName(/^1\.10.*0\.003 score points worse/);
+  await expect(dayCell(frequency, reference, 0)).toHaveAccessibleName(/^0\.90.*IFS ENS reference/);
+  await expect(dayCell(frequency, "GEFS", 1)).toHaveAccessibleName(/^1\.00.*equal to IFS ENS/i);
+  await expect(dayCell(frequency, reference, 1)).toHaveAccessibleName(/^1\.00.*0\.004 score points from perfect/);
+  await expect(dayCell(frequency, reference, 3).locator(":scope > :first-child")).toHaveText("567.00");
+
+  const bias = comparison(page, "Precipitation", "Bias");
+  await expect(bias).toHaveAccessibleDescription(/Perfect · 0 mm\/h$/);
+  await expect(dayCell(bias, "GFS", 0)).toHaveAccessibleName(/^−<0\.0001 mm\/h.*worse/);
+  await expect(dayCell(bias, "GEFS", 0)).toHaveAccessibleName(/^\+<0\.0001 mm\/h.*worse/);
+  await expect(dayCell(bias, reference, 0)).toHaveAccessibleName(/^0\.0000.*Perfect score/i);
+  await expect(dayCell(bias, "GFS", 1)).toHaveAccessibleName(/^−0\.0072.*0\.003564 mm\/h better/);
+  await expect(dayCell(bias, "GEFS", 1)).toHaveAccessibleName(/^0\.0036.*0\.0072 mm\/h better/i);
+  await expect(dayCell(bias, reference, 3).locator(":scope > :first-child")).toHaveText("−<0.0001");
+  await expect(dayCell(bias, reference, 9).locator(":scope > :first-child")).toHaveText("+<0.0001");
+  const tiny = dayCell(bias, "GEFS", 0);
+  await expect(tiny).toHaveAccessibleName(/mm\/h worse than IFS ENS/i);
+  const amount = await tiny.getByText(/worse than IFS ENS/i).textContent();
+  const decimal = amount.match(/\b(\d+\.\d+) mm\/h worse/i);
+  expect(decimal, amount).not.toBeNull();
+  expect(Number(decimal[1]) / 3.6e-7).toBeCloseTo(1, 3);
+});
+
+test("an unavailable bar still exposes the score, distance and any comparable gap", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const reference = /IFS ENS.*reference/i;
+  const raw = comparison(page, "Temperature", "RMSE");
+  const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
+  const bias = comparison(page, "Precipitation", "Bias");
+  const expectSymbol = async (cell, symbol, name) => {
+    await expect(cell.locator(":scope > :first-child")).toHaveText(symbol);
+    await expect(cell).toHaveAccessibleName(name);
+  };
+
+  await expectScores(raw);
+  await expectSymbol(dayCell(bias, "GFS", 0), "×",
+    /−<0\.0001 mm\/h.*0\.00000036 mm\/h worse.*IFS ENS is perfect.*0\.00000036 mm\/h from perfect/i);
+  await expectSymbol(dayCell(raw, "GFS", 4), "×", /^1\.00 °C from perfect\. IFS ENS score unavailable/);
+  await expectSymbol(dayCell(raw, "GFS", 3), "×", /0\.10 °C from perfect.*IFS ENS is perfect.*1 station/);
+  await expectSymbol(dayCell(raw, "GEFS", 1), "·", "Score unavailable");
+  await expectSymbol(dayCell(raw, "HRRR", 2), "—", "Beyond full-day forecast horizon");
+  await expect(dayCell(raw, "GFS", 2)).toHaveAccessibleName(/100% better.*Perfect score/);
+
+  const ets = comparison(page, "Precipitation", "ETS");
+  await expect(ets).toHaveAccessibleDescription(/Perfect · 1$/);
+  await expect(dayCell(ets, "GFS", 0)).toHaveAccessibleName(/−0\.300.*0\.29 score points worse.*1\.3 score points from perfect/i);
+
+  await expect(dayCell(bias, "GFS", 1)).toHaveAccessibleName(/^−0\.0072 mm\/h.*0\.007236 mm\/h from perfect/i);
+
+  const frequency = comparison(page, "Precipitation", "Frequency Bias");
+  await expect(dayCell(frequency, "GFS", 0)).toHaveAccessibleName(/^567\.00.*566 score points from perfect/i);
+
+  for (const [variable, metric, series] of METRICS) {
+    const table = comparison(page, variable, metric, series);
+    await expect(table.locator("[data-reference] .score-gap")).toHaveCount(0);
+  }
+  await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
+  await expectSymbol(dayCell(raw, "GFS", 0), "×", /^9\.00 °C from perfect\. IFS ENS is perfect/);
+  await expect(calibrated).toHaveCount(0);
+  const hss = comparison(page, "Precipitation", "HSS");
+  const perfectTie = dayCell(hss, "GFS", 0);
+  await expect(perfectTie).toHaveAccessibleName(/^1\.000.*Equal to IFS ENS.*IFS ENS is perfect.*Perfect score/);
+  const ring = await measureBar(perfectTie);
+  expect(ring.round && ring.barVisible).toBe(true);
+  expect(ring.centerVisible || ring.perfectVisible).toBe(false);
+  await expectSymbol(dayCell(hss, reference, 0), "1.000", /^1\.000.*IFS ENS reference.*Perfect score/);
+});
+
+test("unavailable symbols align with the bar and reference labels stay legible at layout breakpoints", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const bias = comparison(page, "Precipitation", "Bias");
+  const ets = comparison(page, "Precipitation", "ETS");
+  const frequency = comparison(page, "Precipitation", "Frequency Bias");
+  await expectScores(bias);
+  await expectScores(ets);
+  await expectScores(frequency);
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const upper = (day) => dayCell(ets, "HRRR", day).locator(":scope > :first-child");
+    await expect(upper(1)).toHaveText("·");
+    await expect(upper(2)).toHaveText("—");
+    const centers = await Promise.all([0, 1, 2].map(async (day) => {
+      const { y, height } = await upper(day).boundingBox();
+      return y + height / 2;
+    }));
+    for (const center of centers.slice(1)) {
+      expect(Math.abs(center - centers[0]), `HRRR upper marks at ${width}px`).toBeLessThanOrEqual(1);
+    }
+  }
+
+  for (const width of [556, 600, 355, 359, 360, 515, 516, 546, 555, 680, 681, 755, 756, 773, 774, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [table, title] of [[bias, "Bias"], [ets, "ETS"], [frequency, "Frequency Bias"]]) {
+      const measured = await modelRow(table, /IFS ENS.*reference/i).evaluate((row) => {
+        const { left, right } = row.getBoundingClientRect();
+        const labels = [...row.querySelectorAll("td[data-day] > :first-child")]
+          .filter((label) => label.getClientRects().length)
+          .map((label) => ({ text: label.textContent, box: label.getBoundingClientRect() }));
+        const places = [...row.querySelectorAll("td[data-place]")].map((cell) => cell.firstElementChild ?? cell);
+        const neighbors = [row.querySelector("th"), ...places, row.lastElementChild].flatMap((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          return Array.from(range.getClientRects(), (box) => ({ text: cell.textContent, box }));
+        });
+        const gap = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+        const bounds = row.getBoundingClientRect();
+        return {
+          labels: labels.length,
+          outside: labels.filter(({ box }) =>
+            box.left < left || box.right > right || box.top < bounds.top || box.bottom > bounds.bottom)
+            .map(({ text }) => text),
+          crowded: labels.flatMap((a, i) => [...labels.slice(i + 1), ...neighbors]
+            .filter((b) => gap(a.box, b.box) < 1)
+            .map((b) => [a.text, b.text, gap(a.box, b.box)])),
+        };
+      });
+      expect(measured.labels, `${title} at ${width}px`).toBeGreaterThanOrEqual(6);
+      expect(measured.outside, `${title} at ${width}px`).toEqual([]);
+      expect(measured.crowded, `${title} at ${width}px`).toEqual([]);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width}px`).toBe(width);
+  }
+});
+
+async function measureBar(cell) {
+  const track = cell.locator(".score-gap");
+  await expect(track).toBeVisible();
+  return track.evaluate((track) => {
+    const bar = track.firstElementChild;
+    const bounds = track.getBoundingClientRect();
+    const mark = bar.getBoundingClientRect();
+    const barStyle = getComputedStyle(bar);
+    const axis = getComputedStyle(track, "::after");
+    const perfect = getComputedStyle(track, "::before");
+    const cell = track.closest("td").getBoundingClientRect();
+    const slash = getComputedStyle(bar, "::after");
+    const pixel = document.createElement("canvas").getContext("2d");
+    const brightness = (...colors) => {
+      pixel.clearRect(0, 0, 1, 1);
+      for (const color of colors) {
+        pixel.fillStyle = color;
+        pixel.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = pixel.getImageData(0, 0, 1, 1).data;
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const background = getComputedStyle(document.body).backgroundColor;
+    const trackColor = getComputedStyle(track).backgroundColor;
+    const contrastOnTrack = (color) =>
+      Math.abs(brightness(background, trackColor, color) - brightness(background, trackColor));
+    const visibleOnTrack = (style, color = style.backgroundColor) => {
+      return style.display !== "none" && style.visibility === "visible" &&
+        contrastOnTrack(color) * Number(style.opacity) > 10 && parseFloat(style.width) > 0 && parseFloat(style.height) > 0;
+    };
+    const rulePosition = (rule) => {
+      const translation = new DOMMatrixReadOnly(rule.transform === "none" ? undefined : rule.transform).m41;
+      return (parseFloat(rule.left) + parseFloat(rule.width) / 2 + translation) / bounds.width;
+    };
+    return {
+      left: (mark.left - bounds.left) / bounds.width,
+      right: (mark.right - bounds.left) / bounds.width,
+      center: rulePosition(axis),
+      perfect: rulePosition(perfect),
+      centerVisible: axis.content !== "none" && visibleOnTrack(axis),
+      perfectVisible: perfect.content !== "none" && visibleOnTrack(perfect),
+      perfectContrast: contrastOnTrack(perfect.backgroundColor),
+      barVisible: visibleOnTrack(barStyle, parseFloat(barStyle.borderTopWidth) > 0 ? barStyle.borderTopColor : barStyle.backgroundColor),
+      centerOffset: bounds.top + bounds.height / 2 - (cell.top + cell.height / 2),
+      leftInset: bounds.left - cell.left,
+      rightInset: cell.right - bounds.right,
+      width: mark.width,
+      trackWidth: bounds.width,
+      contrast: Math.abs(brightness(background, trackColor, barStyle.color) - brightness(background, trackColor)),
+      outline: parseFloat(barStyle.borderTopWidth),
+      round: parseFloat(barStyle.borderTopLeftRadius) > 0,
+      clipped: slash.content !== "none",
+    };
+  });
+}
+
+function expectPosition(mark, edge, fraction) {
+  expect(Math.abs(mark[edge] - fraction) * mark.trackWidth).toBeLessThan(0.1);
+}
+
+function expectDirectionalBar(mark, direction, proportion) {
+  const half = mark.trackWidth / 2;
+  const width = Math.min(half, Math.max(2.5, half * proportion)) / mark.trackWidth;
+  const better = direction === "better";
+  expectPosition(mark, "left", better ? 0.5 : 0.5 - width);
+  expectPosition(mark, "right", better ? 0.5 + width : 0.5);
+}
+
+async function scorePaint(mark) {
+  return mark.evaluate((element) => {
+    const pixel = document.createElement("canvas").getContext("2d");
+    const layers = [];
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      layers.unshift(getComputedStyle(node).backgroundColor);
+    }
+    const luminance = (colors) => {
+      pixel.clearRect(0, 0, 1, 1);
+      for (const color of colors) {
+        pixel.fillStyle = color;
+        pixel.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = [...pixel.getImageData(0, 0, 1, 1).data].slice(0, 3).map((channel) => {
+        const s = channel / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const { color, backgroundColor } = getComputedStyle(element);
+    const page = luminance(layers);
+    const surface = luminance([...layers, backgroundColor]);
+    return {
+      surfaceContrast: contrast(page, surface),
+      inkContrast: contrast(luminance([...layers, backgroundColor, color]), surface),
+    };
+  });
+}
+
+test("Frequency Bias reflections share rings and stable day order without chaining across same-side scores", async ({ page }) => {
+  await useFixture(page, [
+    // At 48 h, HRRR has no full Day 2. This value shares GFS's distance from 1
+    // and fails the reflection check, so including it would split the Day 2 tie.
+    ["YKM", PRECIP, "FrequencyBias", "NOAA HRRR", 2, 180, 0.8999999999999999],
+  ]);
+  await gotoScorecard(page, COUNTRY);
+  const frequency = comparison(page, "Precipitation", "Frequency Bias");
+  for (const [day, model, order] of [
+    [1, "GEFS", ["GEFS", "IFS ENS", "GFS"]],
+    [2, "GFS", ["GFS", "IFS ENS"]],
+    [4, "GEFS", ["GEFS", "IFS ENS", "GFS"]],
+    [5, "GFS", ["GFS", "IFS ENS", "GEFS"]],
+    [9, "GEFS", ["GEFS", "IFS ENS"]],
+  ]) {
+    const cell = dayCell(frequency, model, day);
+    const mark = await measureBar(cell);
+    expect.soft((mark.left + mark.right) / 2).toBeCloseTo(0.5, 3);
+    expect.soft(mark.outline).toBeGreaterThan(0);
+    expect.soft(mark.round).toBe(true);
+    await expect.soft(cell).toHaveAccessibleName(/Equal to IFS ENS/i, { timeout: 1_000 });
+    await expect.soft(cell).not.toHaveAccessibleName(/(?:better|worse) than IFS ENS/i, { timeout: 1_000 });
+    await frequency.getByRole("button", { name: `Order by Day ${day}` }).click();
+    expect.soft((await forecastOrder(frequency)).slice(0, order.length), `order for Day ${day}`).toEqual(order);
+  }
+  for (const [model, day] of [["GFS", 4], ["GEFS", 5]]) {
+    const loss = dayCell(frequency, model, day);
+    await expect(loss).toHaveAccessibleName(/worse than IFS ENS/i);
+    expectDirectionalBar(await measureBar(loss), "worse", 0);
+  }
+  const nearPerfect = dayCell(frequency, "GFS", 6);
+  await expect(nearPerfect).toHaveAccessibleName(/worse than IFS ENS, IFS ENS is perfect/i);
+  await expect(nearPerfect.locator(":scope > :first-child")).toHaveText("×");
+  const perfect = dayCell(frequency, "GEFS", 6);
+  await expect(perfect).toHaveAccessibleName(/Equal to IFS ENS, IFS ENS is perfect.*Perfect score/);
+  const ring = await measureBar(perfect);
+  expect(ring.round && ring.barVisible).toBe(true);
+  expect(ring.centerVisible || ring.perfectVisible).toBe(false);
+  await frequency.getByRole("button", { name: "Order by Day 6" }).click();
+  expect((await forecastOrder(frequency)).slice(0, 3)).toEqual(["GEFS", "IFS ENS", "GFS"]);
+});
+
+test("a near-zero skill loss and a near-perfect skill gain stay distinct on the track", async ({ page }) => {
+  await useFixture(page);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await gotoScorecard(page, COUNTRY);
+  const fss = comparison(page, "Precipitation", "FSS");
+  const nearZero = dayCell(fss, "HRRR", 0);
+  const loss = await measureBar(nearZero);
+  expect.soft(loss.round).toBe(false);
+  expect.soft(loss.left).toBeLessThan(loss.center);
+  await expect.soft(nearZero).toHaveAccessibleName(/0\.00000000000000003 score points worse than IFS ENS/i, { timeout: 2_000 });
+  await expect(nearZero).not.toHaveAccessibleName(/equal/i);
+  await fss.getByRole("button", { name: "Order by Day 0" }).click();
+  expect((await forecastOrder(fss)).slice(0, 2)).toEqual(["IFS ENS", "HRRR"]);
+
+  const hss = comparison(page, "Precipitation", "HSS");
+  const perfect = dayCell(hss, "GFS", 5);
+  const nearPerfect = dayCell(hss, "GEFS", 5);
+  await expect(perfect).toHaveAccessibleName(/Perfect score/i);
+  await expect(nearPerfect).toHaveAccessibleName(/better than IFS ENS.*from perfect/i);
+  await expect(nearPerfect).not.toHaveAccessibleName(/Perfect score/i);
+  const full = await measureBar(perfect);
+  const short = await measureBar(nearPerfect);
+  expectPosition(full, "right", 1);
+  expect(full.perfectContrast).toBeGreaterThan(short.perfectContrast);
+  await hss.getByRole("button", { name: "Order by Day 5" }).click();
+  expect((await forecastOrder(hss)).slice(0, 3)).toEqual(["GFS", "GEFS", "IFS ENS"]);
+});
+
+test("bar geometry preserves the approved endpoints, knees, tails and minimum widths", async ({ page }) => {
+  await useFixture(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const ets = comparison(page, "Precipitation", "ETS");
+  const bias = comparison(page, "Precipitation", "Bias");
+  const reference = /IFS ENS.*reference/i;
+  await expectScores(rmse);
+
+  const cap = 1;
+  const minimum = 2.5;
+  const curve = 0.8;
+  const exponent = 0.6;
+  const tail = 0.2;
+  const skillKnee = 0.15;
+  const errorKnee = 0.30;
+
+  for (const [table, model, day, score, baseline, target, skill] of [
+    [rmse, "GFS", 2, 0, 1, 0, false],
+    [rmse, "GFS", 5, 2, 1, 0, false],
+    [rmse, "GEFS", 9, 1.3, 1, 0, false],
+    [rmse, "GEFS", 7, 1.1, 2, 0, false],
+    [ets, "GFS", 4, 0.66, 0.6, 1, true],
+    [ets, "GEFS", 4, 0.54, 0.6, 1, true],
+    [ets, "GEFS", 0, 0.06, -0.01, 1, true],
+    [ets, "GEFS", 2, 0.5999, 0.8, 1, true],
+    [comparison(page, "Precipitation", "Frequency Bias"), "GEFS", 0, 1.104, 0.899, 1, false],
+    [bias, "GFS", 9, -9.9999e-11, 1e-10, 0, false],
+    [comparison(page, "Precipitation", "FSS"), "HRRR", 1, 0.475, 0.4, 1, true],
+    [comparison(page, "Precipitation", "HSS"), "GFS", 0, 0.5, 0.6, 1, true],
+  ]) {
+    const mark = await measureBar(dayCell(table, model, day));
+    const referenceError = Math.abs(baseline - target);
+    const gain = (referenceError - Math.abs(score - target)) / referenceError;
+    const u = Math.min(Math.abs(gain), cap);
+    const k = skill ? skillKnee : errorKnee;
+    const f = u <= k ? curve * (u / k) ** exponent : curve + tail * (u - k) / (1 - k);
+    const half = mark.trackWidth / 2;
+    const endpoint = (half + Math.sign(gain) * Math.min(half, Math.max(minimum, half * f))) / mark.trackWidth;
+    expectPosition(mark, gain > 0 ? "right" : "left", endpoint);
+    expect(mark.clipped).toBe(gain < -1);
+    expectPosition(mark, gain > 0 ? "left" : "right", 0.5);
+    expectPosition(mark, "center", 0.5);
+    expectPosition(mark, "perfect", 1);
+  }
+
+  const tied = await measureBar(dayCell(rmse, "GFS", 0));
+  expect((tied.left + tied.right) / 2).toBeCloseTo(0.5, 3);
+  expect(tied.outline).toBeGreaterThan(0);
+  expect(tied.round).toBe(true);
+  const biasTie = await measureBar(dayCell(comparison(page, "Precipitation", "Frequency Bias"), "GEFS", 1));
+  expect(biasTie.round).toBe(true);
+  expect((biasTie.left + biasTie.right) / 2).toBeCloseTo(0.5, 3);
+
+  const worse = await measureBar(dayCell(ets, "GFS", 0));
+  const better = await measureBar(dayCell(ets, "GEFS", 0));
+  const best = await measureBar(dayCell(ets, "HRRR", 0));
+  const tiedBest = await measureBar(dayCell(ets, "REFS", 0));
+  expect(tiedBest).toEqual(best);
+  expect(worse.contrast).toBeLessThan(better.contrast);
+  expect(best.contrast).toBe(better.contrast);
+  await expect(dayCell(ets, "HRRR", 0)).toHaveAccessibleName(/0\.14 score points better/i);
+  await expect(dayCell(ets, "REFS", 0)).toHaveAccessibleName(/0\.14 score points better/i);
+  for (const [metric, model, day, amount] of [
+    ["FSS", "HRRR", 1, /0\.075 score points better/],
+    ["HSS", "GFS", 0, /0\.1 score points worse/],
+  ]) {
+    await expect(dayCell(comparison(page, "Precipitation", metric), model, day)).toHaveAccessibleName(amount);
+  }
+  await ets.getByRole("button", { name: "Order by Day 2" }).click();
+  expect((await forecastOrder(ets)).slice(0, 3)).toEqual(["IFS ENS", "GFS", "GEFS"]);
+  await ets.getByRole("button", { name: "Order by Day 9" }).click();
+  expect((await forecastOrder(ets)).slice(0, 2)).toEqual(["GFS", "IFS ENS"]);
+});
+
+test("indistinguishable printed scores keep a visible direction on phone and in paired tables", async ({ page }) => {
+  await useFixture(page, [
+    ["YKM", TEMP, "RMSE", "ECMWF IFS ENS", 6, 180, 2],
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 6, 180, 1.99],
+  ]);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const bias = comparison(page, "Precipitation", "Bias");
+  for (const [width, theme] of [[360, "light"], [360, "dark"], [556, "light"], [1280, "light"]]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ colorScheme: theme });
+    for (const [table, model, day, direction] of [
+      [rmse, "GFS", width === 360 ? 6 : 7, "better"],
+      [rmse, "GEFS", 0, "worse"],
+      [bias, "GFS", 9, "better"],
+      [bias, "GEFS", 9, "worse"],
+    ]) {
+      const mark = await measureBar(dayCell(table, model, day));
+      expect(mark.width, [model, day, width].join(", ")).toBeCloseTo(2.5, 1);
+      expectDirectionalBar(mark, direction, 0);
+      expect(mark.round).toBe(false);
+      expect(mark.barVisible, "comparison bar").toBe(true);
+      expect(mark.centerVisible, "IFS ENS center line").toBe(true);
+      expect(mark.perfectVisible, "perfect end line").toBe(true);
+      expectPosition(mark, "center", 0.5);
+      expectPosition(mark, "perfect", 1);
+      expect(Math.abs(mark.centerOffset)).toBeLessThan(0.6);
+      expect(Math.min(mark.leftInset, mark.rightInset)).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(mark.leftInset - mark.rightInset)).toBeLessThan(0.1);
+    }
+  }
+  const tinyRmse = dayCell(comparison(page, "Temperature", "RMSE", "calibrated"), "GFS", 9);
+  await expect(tinyRmse).toHaveAccessibleName(/50% better than IFS ENS/i);
+  expectDirectionalBar(await measureBar(tinyRmse), "better", 0.8 + 0.2 * (0.5 - 0.3) / 0.7);
+  await expect(dayCell(bias, "GFS", 9)).toHaveAccessibleName(/0\.0000000000036 mm\/h better than IFS ENS/i);
+  await expect(dayCell(bias, "GEFS", 9)).toHaveAccessibleName(/0\.0000000000036 mm\/h worse than IFS ENS/i);
+  await page.addStyleTag({ content: ".score-gap { inset-inline: 4px auto; width: 4px; }" });
+  expectDirectionalBar(await measureBar(dayCell(rmse, "GFS", 7)), "better", 0);
+  expectDirectionalBar(await measureBar(dayCell(rmse, "GEFS", 0)), "worse", 0);
+});
+
+test("only distances beyond twice the reference get a slash at the left end", async ({ page }) => {
+  await useFixture(page);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await gotoScorecard(page, COUNTRY);
+  const ets = comparison(page, "Precipitation", "ETS");
+  // 1 − 0.6 is mathematically twice 1 − 0.8, despite floating-point rounding.
+  const exact = dayCell(ets, "GFS", 2);
+  const excess = dayCell(ets, "GEFS", 2);
+  const atCap = await measureBar(exact);
+  const clipped = await measureBar(excess);
+  expect(atCap.clipped).toBe(false);
+  expect(clipped.clipped).toBe(true);
+  expectDirectionalBar(atCap, "worse", 1);
+  expectDirectionalBar(clipped, "worse", 1);
+  await expect(exact).not.toHaveAccessibleName(/beyond the scale/i);
+  await expect(excess).toHaveAccessibleName(/beyond the scale/i);
+  const perfect = await measureBar(dayCell(comparison(page, "Temperature", "RMSE"), "GFS", 2));
+  expectDirectionalBar(perfect, "better", 1);
+  expect(perfect.clipped).toBe(false);
+});
+
+test("signed temperature Bias uses the same distance from zero for station and aggregate comparisons", async ({ page }) => {
+  await useFixture(page);
+  const bias = comparison(page, "Temperature", "Bias");
+  for (const path of [COUNTRY, YAKIMA]) {
+    await gotoScorecard(page, path);
+    await expect(bias).toHaveAccessibleDescription(/Perfect · 0 °C$/);
+    const better = dayCell(bias, "GFS", 1);
+    await expect(better).toHaveAccessibleName(/−0\.20 °C.*0\.6 °C better.*0\.2 °C from perfect/i);
+    expectDirectionalBar(await measureBar(better), "better", 0.8 + 0.2 * (0.75 - 0.3) / 0.7);
+  }
+});
+
+test("late scores and observations cannot replace a newer station lookback, and errors release the reserved space", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await useFixture(page);
+  await gotoScorecard(page, YAKIMA);
+  const temp = comparison(page, "Temperature", "RMSE");
+  const precip = comparison(page, "Precipitation", "ETS");
+  const temperature = page.getByRole("combobox", { name: "Temperature lookback" });
+  const obs = page.locator("#temperature_2m-obs svg");
+  await expectScores(temp);
+  await expectScores(precip);
+  await expect(obs).toBeVisible({ timeout: 90_000 });
+
+  await page.evaluate(() => { window.fixture.hold = true; });
+  await temperature.selectOption("90");
+  await expect.poll(() => page.evaluate(() => Object.keys(window.fixture.holds).sort()))
+    .toEqual(["observation", "score"]);
+  await expect(page.locator("#temperature-rmse").getByRole("status")).toHaveText("Loading…");
+  await temperature.selectOption("14");
+  await expect(dayCell(temp, "GFS", 0)).toHaveAccessibleName(/^1\.40/);
+  await expect(obs).toBeVisible();
+  const current = await obs.elementHandle();
+  await page.evaluate(() => Object.values(window.fixture.holds).forEach((release) => release()));
+  await expect.poll(() => page.evaluate(() => window.fixture.completed.filter(({ days }) => days === 90).length)).toBe(2);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(dayCell(temp, "GFS", 0)).toHaveAccessibleName(/^1\.40/);
+  expect(await current.evaluate((element) => element.isConnected)).toBe(true);
+  await expectScores(precip);
+
+  await page.evaluate(() => { window.fixture.fail = true; });
+  await temperature.selectOption("30");
+  await expect(page.locator("#temperature-rmse").getByRole("status")).toContainText(/error/i);
+  await expect(temp).toHaveCount(0);
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect((await page.locator("#temperature-rmse").boundingBox()).height, `error height at ${width}px`).toBeLessThan(100);
+    expect((await page.locator("#temperature-tables").boundingBox()).height).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await expect.poll(() => page.evaluate(() => window.fixture.errors)).toContain("Fixture statistics unavailable");
+  await temperature.selectOption("180");
+  await expect(dayCell(temp, "GFS", 0)).toHaveAccessibleName(/^3\.00/);
+});
+
+test("the station precipitation lookback changes the score and observations together", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page);
+  await gotoScorecard(page, YAKIMA);
+  const precip = comparison(page, "Precipitation", "ETS");
+  const observation = page.locator("#precipitation_surface-obs");
+  const svg = observation.locator("svg");
+  await expect(dayCell(precip, "GFS", 0)).toHaveAccessibleName(/^−0\.300.*0\.29 score points worse/, { timeout: 90_000 });
+  await expect(svg.getByText("180", { exact: true })).toBeVisible({ timeout: 90_000 });
+  const plotHeight = (await observation.boundingBox()).height;
+  const oldPlot = await svg.elementHandle();
+  await page.getByRole("combobox", { name: "Precipitation lookback" }).selectOption("30");
+  await expect(dayCell(precip, "GFS", 0)).toHaveAccessibleName(/^0\.250.*IFS ENS score unavailable/i);
+  await expect(svg.getByText("30", { exact: true })).toBeVisible();
+  expect(await oldPlot.evaluate((element) => element.isConnected)).toBe(false);
+  await page.getByRole("combobox", { name: "Precipitation lookback" }).selectOption("14");
+  await expectShortStationWindow(page, "precipitation", precip, 14);
+  await expect(precip).toHaveCount(0);
+  await expect(svg).toHaveCount(0);
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect((await observation.boundingBox()).height, `plot height at ${width}px`).toBeCloseTo(plotHeight, 0);
+    expect((await page.locator("#precipitation-tables").boundingBox()).height).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await expect(page.getByRole("combobox", { name: "Temperature lookback" })).toHaveValue("180");
+});
+
+test("an empty station selection stays out of the country query and a missing published window reports drift", async ({ page }) => {
+  await useFixture(page);
+  const module = await gotoScorecard(page, WASHINGTON);
+  await expectScores(comparison(page, "Temperature", "RMSE"));
+
+  const results = await page.evaluate(async (url) => {
+    const { renderTimetables } = await import(url);
+    const root = document.querySelector("#forecast-comparison");
+    const status = () => root.querySelector("#temperature-rmse [role=status]")?.textContent;
+    const before = window.fixture.calls.length;
+    await renderTimetables(root, { scope: "state", stationIds: [], windowDays: 180 });
+    const empty = { status: status(), calls: window.fixture.calls.length - before };
+    window.fixture.errors = [];
+    await renderTimetables(root, { scope: "state", stationIds: ["NO_SUCH_STATION"], windowDays: 180 });
+    const gap = { status: status(), errors: [...window.fixture.errors] };
+    await renderTimetables(root, { scope: "state", stationIds: ["YKM"], windowDays: 999 });
+    return { empty, gap, missing: { status: status(), errors: window.fixture.errors } };
+  }, module);
+
+  expect(results.empty.calls).toBe(0);
+  expect(results.empty.status).toMatch(/no stations/i);
+  expect(results.gap.status).toMatch(/no .* data/i);
+  expect(results.gap.errors).toEqual([]);
+  expect(results.missing.status).toMatch(/error/i);
+  expect(results.missing.errors).toEqual([expect.stringContaining("holds no 999-day window")]);
+});
+
+test("Models maps every chart abbreviation to its catalog product and leaves unknown forecasts unlinked", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page, [
+    ["YKM", TEMP, "RMSE", "Fixture Forecast", 0, 180, 2],
+    ["YKM", TEMP, "RMSE", "ECCC HRDPS", 0, 180, 2],
+  ]);
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  await expectScores(rmse);
+  await expect(rmse.getByRole("rowheader", { name: "HRDPS", exact: true })).toHaveCount(0);
+
+  const jump = page.getByRole("navigation", { name: "On this scorecard" }).getByRole("link", { name: "Models" });
+  await jump.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#model-key$/);
+  const models = page.getByRole("table", { name: "Models", exact: true });
+  await expect(models.getByRole("columnheader")).toHaveText(["Model", "Data product ID"], { timeout: 2_000 });
+  await expect(models.getByRole("link")).toHaveCount(forecastModels.length);
+  await page.keyboard.press("Tab");
+  await expect(models.getByRole("link").first()).toBeFocused();
+
+  for (const [short, name, , id] of forecastModels) {
+    const product = page.getByRole("link", { name: id, exact: true });
+    const row = models.getByRole("row").filter({ has: product });
+    const link = row.getByRole("link");
+    await expect(row.getByRole("rowheader", { name: new RegExp(short) })).toBeVisible();
+    if (short.startsWith("WN3")) {
+      await expect(row.getByRole("rowheader")).toContainText(name.split(", ").slice(0, -1).join(", "));
+    }
+    await expect(link).toHaveAttribute("href", `/catalog/${id}/`);
+    const status = await page.evaluate(async (path) => (await fetch(path)).status, `/catalog/${id}/`);
+    expect(status, id).toBe(200);
+  }
+  const unknown = models.getByRole("row").filter({ has: page.getByRole("rowheader", { name: "Fixture Forecast" }) });
+  await expect(unknown).toBeVisible();
+  await expect(unknown.getByRole("link")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  const bounds = await models.boundingBox();
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(360);
+  expect(await models.getByRole("link").evaluateAll((links) => links.every((link) =>
+    link.parentElement.scrollWidth <= link.parentElement.clientWidth,
+  ))).toBe(true);
+});
+
+function scorecardPositions(page) {
+  return page.evaluate(() => Object.fromEntries([
+    "map-container", "temperature-rmse", "precipitation-ets", "temperature-tables", "precipitation-tables", "model-key",
+    "station-observations", "station-details", "temperature_2m-obs", "precipitation_surface-obs",
+  ].flatMap((id) => {
+    const element = document.getElementById(id);
+    if (!element) return [];
+    const box = element.getBoundingClientRect();
+    return [[id, { top: box.top + scrollY, height: box.height }]];
+  })));
+}
+
+for (const [width, path] of [[360, COUNTRY], [1280, YAKIMA]]) {
+  test(`initial and repeat loading keep scorecard jump targets close to their loaded positions at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const status = page.locator("#temperature-rmse").getByRole("status");
+    const statusAppearance = async () => {
+      const appearance = {};
+      for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        appearance[colorScheme] = await status.evaluate((paragraph) => {
+          const { fontSize, color } = getComputedStyle(paragraph);
+          return { fontSize, color };
+        });
+      }
+      return appearance;
+    };
+    const station = path === YAKIMA;
+    const complete = [180, 90].flatMap((days) => [
+      ...["RMSE_bc", "MAE", "MAE_bc", "Bias", "CRPS", "CRPS_bc"].map((metric) => ["YKM", TEMP, metric, "ECMWF IFS ENS", 0, days, 1]),
+      ...["ETS", "MAE", "Bias", "CRPS", "FrequencyBias", "HSS", "FSS"].map((metric) => ["YKM", PRECIP, metric, "ECMWF IFS ENS", 0, days, 0.2]),
+    ]);
+    await useFixture(page, complete, { holdDays: 180 });
+    let releaseModule;
+    const moduleGate = new Promise((resolve) => { releaseModule = resolve; });
+    await page.route(/\/scorecard\.js\?v=/, async (route) => {
+      await moduleGate;
+      await route.fallback();
+    });
+    try {
+      await page.goto(path, { waitUntil: "commit" });
+      await expect(page.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const initial = await scorecardPositions(page);
+      const initialStatus = await statusAppearance();
+      releaseModule();
+      const pending = station ? ["observation", "precipitation", "score"] : ["score"];
+      await expect.poll(() => page.evaluate(() => Object.keys(window.fixture.holds).sort()), { timeout: 60_000 }).toEqual(pending);
+      await expect(status).toContainText(/loading/i);
+      const loading = await scorecardPositions(page);
+      await page.evaluate(() => {
+        Object.values(window.fixture.holds).forEach((release) => release());
+        window.fixture.holds = {};
+      });
+      await expectScores(comparison(page, "Precipitation", "FSS"));
+      if (station) await expect(page.locator("#precipitation_surface-obs svg")).toBeVisible();
+      const settled = await scorecardPositions(page);
+      for (const [id, expected] of Object.entries(settled)) {
+        const tolerance = id === "map-container" || id.endsWith("-obs") ? 2 : Math.max(45, expected.height * 0.07);
+        for (const [phase, positions] of Object.entries({ initial, loading })) {
+          expect.soft(Math.abs(positions[id].height - expected.height), `${phase} ${id} height`).toBeLessThanOrEqual(tolerance);
+          expect.soft(Math.abs(positions[id].top - expected.top), `${phase} ${id} position`).toBeLessThanOrEqual(120);
+        }
+      }
+
+      await page.evaluate(() => { window.fixture.hold = true; });
+      const lookback = page.getByRole("combobox", { name: station ? "Temperature lookback" : "Lookback", exact: true });
+      await lookback.selectOption("90");
+      await expect.poll(() => page.evaluate(() => Object.keys(window.fixture.holds).sort()))
+        .toEqual(station ? ["observation", "score"] : ["score"]);
+      const refresh = await scorecardPositions(page);
+      expect.soft(initialStatus, "initial loading status matches refresh in both themes").toEqual(await statusAppearance());
+      for (const [id, expected] of Object.entries(settled)) {
+        expect.soft(Math.abs(refresh[id].top - expected.top), `refresh ${id} position`).toBeLessThanOrEqual(2);
+        expect.soft(Math.abs(refresh[id].height - expected.height), `refresh ${id} height`).toBeLessThanOrEqual(2);
+      }
+      await page.evaluate(() => Object.values(window.fixture.holds).forEach((release) => release()));
+      await expect(dayCell(comparison(page, "Temperature", "RMSE"), "GFS", 0)).toHaveAccessibleName(/^9\.00/);
+      await expectScores(comparison(page, "Temperature", "CRPS", "calibrated"));
+    } finally {
+      releaseModule();
+    }
+  });
+}

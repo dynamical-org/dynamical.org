@@ -1,6 +1,6 @@
 name: Scorecard charts
 
-# Renders the scorecard charts in a real browser against the published parquet
+# Renders the scorecard tables and charts in a browser against the published parquet
 # files. Nothing in the Eleventy build reads those files, so this is the only
 # check that notices when the data they depend on changes shape — the failure
 # mode that emptied every metric chart for nine days in July 2026.
@@ -21,6 +21,8 @@ on:
       - public/vendor/plot-*.mjs
       - scripts/vendor-plot.mjs
       - content/scorecard*.njk
+      - content/scorecard-metrics.md
+      - _includes/scorecard-*.njk
       # The station and state pages the specs navigate to are generated from
       # this data, so a change here can 404 the paths they hardcode.
       - _data/scorecard/**
@@ -38,8 +40,8 @@ permissions:
 jobs:
   render:
     runs-on: ubuntu-latest
-    # DuckDB-WASM scans tens of MB per chart over the network, and the suite
-    # walks every window and metric option.
+    # DuckDB-WASM scans published rows over the network, and the suite
+    # walks the lookback windows and validates the tables against those rows.
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4

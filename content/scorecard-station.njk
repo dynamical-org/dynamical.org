@@ -13,23 +13,32 @@ eleventyComputed:
 ---
 
 <style>
-  .station-layout {
+  .scorecard-chart figure {
+    margin: 0;
+  }
+
+  /* Use the site's font for the observation charts' Plot axes. */
+  .scorecard-chart svg {
+    font-family: inherit;
+  }
+
+  /* The status uses the same footprint as the plot it replaces. */
+  .scorecard-chart p {
     display: flex;
-    flex-wrap: wrap;
-    gap: 1em;
-  }
-  .station-details,
-  .station-map {
-    flex: 1 1 45%;
-    min-width: 300px;
-  }
-  @media(max-width: 768px) {
-    .station-layout {
-      flex-direction: column;
-    }
+    align-items: center;
+    justify-content: center;
+    height: {{ scorecard.index.observationHeight }}px;
+    margin: 0;
+    padding: 0 1em;
+    border: 1px dotted var(--border-muted-color);
+    border-radius: var(--radius-sm);
+    background: var(--surface-muted);
+    color: var(--muted-text);
+    text-align: center;
   }
 </style>
-<div class="content">
+
+<div class="content scorecard">
   <div>
     <a href="/scorecard">Scorecard</a>
     >
@@ -37,203 +46,57 @@ eleventyComputed:
     > {{ station.name }}
   </div>
   <h1>{{ station.name }}</h1>
-  <div class="station-layout">
-    <div class="station-details">
-      <table>
-        <tr>
-          <th>ID</th>
-          <td>{{ station.id }}</td>
-        </tr>
-        <tr>
-          <th>State</th>
-          <td>{{ station.state_name }}</td>
-        </tr>
-        {% if station.county %}
-        <tr>
-          <th>County</th>
-          <td>{{ station.county }}</td>
-        </tr>
-        {% endif %}
-        <tr>
-          <th>Latitude</th>
-          <td>{{ station.latitude }}</td>
-        </tr>
-        <tr>
-          <th>Longitude</th>
-          <td>{{ station.longitude }}</td>
-        </tr>
-        <tr>
-          <th>Elevation</th>
-          <td>{{ station.elev }} m</td>
-        </tr>
-        {% if station.wfo %}
-        <tr>
-          <th>WFO</th>
-          <td>{{ station.wfo }}</td>
-        </tr>
-        {% endif %}
-        {% if station.tzname %}
-        <tr>
-          <th>Timezone</th>
-          <td>{{ station.tzname }}</td>
-        </tr>
-        {% endif %}
-      </table>
-    </div>
-    <div class="station-map">
-      <div
-        id="map-container" style="width: 100%; max-width: 600px; overflow: hidden;"><!-- D3.js map will be rendered here -->
-      </div>
-    </div>
-  </div>
-  <div>
-    <p class="small-note">
-      Station and observation data are from
-      <a href="/catalog/asos-parquet/">asos-parquet</a>. See
-      <a href="/scorecard/observation-data/">observation data details</a> and
-      <a href="/scorecard/metrics/">how metrics are computed</a>.
-    </p>
-  </div>
-  <div class='responsive-flex'>
-    <h2>Temperature</h2>
-    <div>
-      <select id="temp-metric"></select>
-      <select id="temp-window">
-        <option value="180" selected>180 days</option>
-        <option value="90">90 days</option>
-        <option value="30">30 days</option>
-        <option value="14">14 days</option>
-        <option value="7">7 days</option>
-      </select>
-    </div>
-  </div>
-  <div id="temperature_2m-obs" class="scorecard-chart"></div>
-  <div id="temperature_2m-score" class="scorecard-chart"></div>
-  <div class='responsive-flex'>
-    <h2>Precipitation</h2>
-    <div>
-      <select id="precip-metric"></select>
-      <select id="precip-window">
-        <option value="180" selected>180 days</option>
-        <option value="90">90 days</option>
-        <option value="30">30 days</option>
-        <option value="14">14 days</option>
-        <option value="7">7 days</option>
-      </select>
-    </div>
-  </div>
-  <div id="precipitation_surface-obs" class="scorecard-chart"></div>
-  <div id="precipitation_surface-score" class="scorecard-chart"></div>
+  {% include "scorecard-map.njk" %}
+  {% include "scorecard-timetable.njk" %}
+  <section id="station-observations" class="content">
+    <h2>Station observations</h2>
+    <p class="small-note">Observations use the lookback selected above for each variable.</p>
+    <h3>Temperature</h3>
+    <div id="temperature_2m-obs" class="scorecard-chart"><p>Loading…</p></div>
+    <h3>Precipitation</h3>
+    <div id="precipitation_surface-obs" class="scorecard-chart"><p>Loading…</p></div>
+  </section>
+  <section id="station-details" class="content">
+    <h2>Station details</h2>
+    <table>
+      <tr>
+        <th>ID</th>
+        <td>{{ station.id }}</td>
+      </tr>
+      <tr>
+        <th>State</th>
+        <td>{{ station.state_name }}</td>
+      </tr>
+      {% if station.county %}
+      <tr>
+        <th>County</th>
+        <td>{{ station.county }}</td>
+      </tr>
+      {% endif %}
+      <tr>
+        <th>Latitude</th>
+        <td>{{ station.latitude }}</td>
+      </tr>
+      <tr>
+        <th>Longitude</th>
+        <td>{{ station.longitude }}</td>
+      </tr>
+      <tr>
+        <th>Elevation</th>
+        <td>{{ station.elev }} m</td>
+      </tr>
+      {% if station.wfo %}
+      <tr>
+        <th>WFO</th>
+        <td>{{ station.wfo }}</td>
+      </tr>
+      {% endif %}
+      {% if station.tzname %}
+      <tr>
+        <th>Timezone</th>
+        <td>{{ station.tzname }}</td>
+      </tr>
+      {% endif %}
+    </table>
+  </section>
 </div>
-<script src="https://d3js.org/d3.v7.min.js"></script>
-<script src="https://unpkg.com/topojson-client@3"></script>
-<script>
-  // d3 and topojson load from third-party CDNs and the atlas geometry is
-  // fetched from another; any can be unavailable for a given visitor, so guard
-  // on the libraries and catch the fetch — a missing map degrades silently
-  // rather than throwing an uncaught error.
-  (() => {
-    if (typeof d3 === "undefined" || typeof topojson === "undefined") return;
-    const station = {{ station | dump | safe }};
-    const width = 600;
-    const height = 400;
-    const svg = d3
-      .select("#map-container")
-      .append("svg")
-      .attr("viewBox", [0, 0, width, height])
-      .attr("width", "100%")
-      .attr("style", "max-width: 100%; height: auto;");
-    d3.json("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json").then(us => {
-      const state = topojson
-        .feature(us, us.objects.states)
-        .features
-        .find(d => d.properties.name === station.state_name);
-      if (! state) {
-        console.error("Could not find state for station:", station);
-        return;
-      }
-      let projection = d3.geoIdentity().reflectY(true);
-      // Use Albers projection for Alaska and Hawaii
-      if (station.state_abbr === "AK" || station.state_abbr === "HI") {
-        projection = d3.geoAlbersUsa();
-      }
-      const path = d3.geoPath(projection);
-      // Fit the projection to the state
-      projection.fitExtent([
-        [
-          0, 0
-        ],
-        [
-          width, height
-        ]
-      ], state);
-      svg
-        .append("g")
-        .attr("fill", "#fff")
-        .attr("stroke", "#000")
-        .selectAll("path")
-        .data([state])
-        .join("path")
-        .attr("d", path);
-      svg
-        .append("circle")
-        .attr("cx", projection([station.longitude, station.latitude])[0])
-        .attr("cy", projection([station.longitude, station.latitude])[1])
-        .attr("r", 5)
-        .attr("fill", "blue");
-    }).catch(() => {});
-  })();
-
-</script>
-<script type="module">
-  import { renderMetric, renderObs, VARIABLE_METRICS, DEFAULT_METRIC, METRIC_CONFIG } from '/scorecard.js?v={{ "public/scorecard.js" | fileHash }}';
-
-  function populateMetricSelect(selectEl, variable) {
-    const metrics = VARIABLE_METRICS[variable];
-    const defaultMetric = DEFAULT_METRIC[variable];
-    metrics.forEach(m => {
-      const opt = document.createElement('option');
-      opt.value = m;
-      opt.textContent = METRIC_CONFIG[m]?.label || m;
-      if (m === defaultMetric) opt.selected = true;
-      selectEl.appendChild(opt);
-    });
-  }
-
-  const tempMetricEl = document.getElementById('temp-metric');
-  const precipMetricEl = document.getElementById('precip-metric');
-  populateMetricSelect(tempMetricEl, 'temperature_2m');
-  populateMetricSelect(precipMetricEl, 'precipitation_surface');
-
-  const stationId = '{{ station.id }}';
-  const charts = {
-    temp: { obs: document.getElementById('temperature_2m-obs'), score: document.getElementById('temperature_2m-score'), variable: 'temperature_2m', metricEl: tempMetricEl, windowDays: 180 },
-    precip: { obs: document.getElementById('precipitation_surface-obs'), score: document.getElementById('precipitation_surface-score'), variable: 'precipitation_surface', metricEl: precipMetricEl, windowDays: 180 },
-  };
-
-  function renderScore(kind) {
-    const c = charts[kind];
-    renderMetric(c.score, { variable: c.variable, metric: c.metricEl.value, stationIds: [stationId], windowDays: c.windowDays, scope: 'station' });
-  }
-  function renderVar(kind) {
-    const c = charts[kind];
-    renderObs(c.obs, { station: stationId, variable: c.variable, windowDays: c.windowDays });
-    renderScore(kind);
-  }
-
-  renderVar('temp');
-  renderVar('precip');
-
-  document.getElementById('temp-window').addEventListener('change', (e) => {
-    charts.temp.windowDays = Number(e.target.value);
-    renderVar('temp');
-  });
-  document.getElementById('precip-window').addEventListener('change', (e) => {
-    charts.precip.windowDays = Number(e.target.value);
-    renderVar('precip');
-  });
-
-  // Metric change only re-renders the score chart, not the observation timeseries.
-  tempMetricEl.addEventListener('change', () => renderScore('temp'));
-  precipMetricEl.addEventListener('change', () => renderScore('precip'));
-</script>
