@@ -430,6 +430,7 @@ function groupFrequencyBiasTies(scores) {
 function drawComparison(cell, fraction, knee, clipped, direction, perfect) {
   const track = decorative(element("span"));
   track.className = "score-gap";
+  if (direction === "equal" && perfect) track.dataset.unscaled = "";
   const bar = element("span");
   bar.dataset.direction = direction;
   if (direction !== "equal") {
@@ -463,14 +464,14 @@ function placeModels(models, byModel, { direction }) {
     means.sort((a, b) => a.mean - b.mean);
     let best = 0;
     let place = 0;
-    for (const [index, { row, mean }] of means.entries()) {
+    for (const { row, mean } of means) {
       // Allow rounding noise at the 1% boundary in the ratio. A perfect mean
       // shares its place only with another perfect mean.
       const sharesPlace = mean === best ||
         (!exactPlaces && best > 0 && mean / best < 1.01 - 4 * Number.EPSILON);
-      if (index === 0 || !sharesPlace) {
+      if (place === 0 || !sharesPlace) {
         best = mean;
-        place = index + 1;
+        place += 1;
       }
       row.places[range] = place;
     }
@@ -621,7 +622,7 @@ function gapCell(score, panel, model, day, aggregate) {
     cell.append(decorative(element(leading ? "strong" : "span", score.text)));
     comparison = "IFS ENS reference";
   } else if (!baseline) {
-    cell.append(decorative(element(leading ? "strong" : "span", "×")));
+    cell.append(decorative(element("span", "×")));
     comparison = "IFS ENS score unavailable";
   } else {
     const referenceDistance = baseline.perfectDistance;
@@ -629,7 +630,8 @@ function gapCell(score, panel, model, day, aggregate) {
     const gap = config.percent && referenceDistance > 0 ? 100 * (difference / referenceDistance) : difference;
     const direction = gap === 0 ? "equal" : gap > 0 ? "better" : "worse";
     if (referenceDistance === 0) {
-      cell.append(decorative(element(leading ? "strong" : "span", "×")));
+      if (leading && direction === "equal") drawComparison(cell, 0, 0, false, direction, true);
+      else cell.append(decorative(element("span", "×")));
       comparison = config.percent ? "IFS ENS is perfect, so no percent gap" : "IFS ENS is perfect";
     } else {
       const fraction = config.percent ? gap / 100 : gap / referenceDistance;
@@ -682,6 +684,15 @@ const orderLabel = (range) => `Days ${range.replace("-", "–")}`;
 const orderDay = (order) => /^day-\d$/.test(order) ? Number(order.slice(4)) : null;
 const dayOrderLabel = (day) => `Ordered by Day ${day}`;
 
+function orderButton(value, label) {
+  const button = element("button");
+  button.type = "button";
+  button.value = value;
+  button.setAttribute("aria-label", `Order by ${label}`);
+  button.setAttribute("aria-pressed", "false");
+  return button;
+}
+
 function timetable(panel, aggregate, windowDays, order) {
   const { title, unit, signed, config, hasScores, places } = panel;
   const wrapper = element("div");
@@ -714,11 +725,7 @@ function timetable(panel, aggregate, windowDays, order) {
     const head = dayColumn(header(undefined, "col"), day);
     head.rowSpan = 2;
     head.setAttribute("aria-label", `Day ${day}`);
-    const button = element("button");
-    button.type = "button";
-    button.value = `day-${day}`;
-    button.setAttribute("aria-label", `Order by Day ${day}`);
-    button.setAttribute("aria-pressed", "false");
+    const button = orderButton(`day-${day}`, `Day ${day}`);
     button.append(element("span", "Day "), String(day));
     head.append(button);
     columns.append(head);
@@ -733,9 +740,12 @@ function timetable(panel, aggregate, windowDays, order) {
   const rangeHeaders = new Map();
   const placeColumns = table.tHead.insertRow();
   for (const range of ranges) {
-    const head = header(range.replace("-", "–"), "col");
+    const head = header(undefined, "col");
     head.dataset.place = range;
     head.setAttribute("aria-label", `Place for ${orderLabel(range)}`);
+    const button = orderButton(range, orderLabel(range));
+    button.textContent = range.replace("-", "–");
+    head.append(button);
     placeColumns.append(head);
     rangeHeaders.set(range, head);
   }
@@ -755,7 +765,11 @@ function timetable(panel, aggregate, windowDays, order) {
       cell.dataset.place = range;
       const place = entry.places[range];
       if (place === undefined) cell.append(decorative(element("span", "—")), visuallyHidden("No place"));
-      else if (place <= 3) cell.append(element("mark", String(place)));
+      else if (place <= 3) {
+        const mark = element("mark", String(place));
+        mark.dataset.rank = place;
+        cell.append(mark);
+      }
       else cell.textContent = String(place);
       row.append(cell);
     }
@@ -768,11 +782,11 @@ function timetable(panel, aggregate, windowDays, order) {
   const reorder = (nextOrder) => {
     if (nextOrder === table.dataset.order) return;
     activeHeader?.removeAttribute("aria-sort");
-    activeHeader?.querySelector("button")?.setAttribute("aria-pressed", "false");
+    activeHeader?.firstElementChild.setAttribute("aria-pressed", "false");
     const day = orderDay(nextOrder);
     activeHeader = day === null ? rangeHeaders.get(nextOrder) : dayHeaders[day];
     activeHeader.setAttribute("aria-sort", day === null ? "ascending" : daySortDirection[config.direction]);
-    activeHeader.querySelector("button")?.setAttribute("aria-pressed", "true");
+    activeHeader.firstElementChild.setAttribute("aria-pressed", "true");
     table.dataset.order = nextOrder;
     table.setAttribute("aria-describedby", day === null ? `${id}-scale` : `${id}-scale scorecard-day-order`);
     compactOrder.textContent = day !== null && !COMPACT_DAYS.has(day) ? dayOrderLabel(day) : "";
@@ -860,34 +874,25 @@ export async function renderTimetables(root, { variables = [TEMPERATURE, PRECIPI
 }
 
 export function mountScorecard(root, region) {
-  const order = root.querySelector("#scorecard-order");
-  if (order) {
-    const dayStatus = root.querySelector("#scorecard-day-order");
-    const choices = order.querySelectorAll("input");
-    const showOrder = (nextOrder) => {
-      pageOrders.set(root, nextOrder);
-      for (const choice of choices) choice.checked = choice.value === nextOrder;
-      const day = orderDay(nextOrder);
-      dayStatus.textContent = day === null ? "" : dayOrderLabel(day);
-    };
-    const requestedOrder = new URL(location.href).searchParams.get("order");
-    const validOrder = Object.hasOwn(PLACE_RANGES, requestedOrder) || orderDay(requestedOrder) !== null;
-    showOrder(validOrder ? requestedOrder : DEFAULT_ORDER);
-    const changeOrder = (nextOrder) => {
-      if (pageOrders.get(root) === nextOrder) return;
-      showOrder(nextOrder);
-      const url = new URL(location.href);
-      if (nextOrder === DEFAULT_ORDER) url.searchParams.delete("order");
-      else url.searchParams.set("order", nextOrder);
-      history.replaceState(history.state, "", url);
-      for (const table of root.querySelectorAll(".scorecard-table table")) tableOrders.get(table)(nextOrder);
-    };
-    order.addEventListener("change", (event) => changeOrder(event.target.value));
-    root.addEventListener("click", (event) => {
-      const button = event.target.closest("th[data-day] button");
-      if (button) changeOrder(button.value);
-    });
-  }
+  const dayStatus = root.querySelector("#scorecard-day-order");
+  const showOrder = (order) => {
+    pageOrders.set(root, order);
+    const day = orderDay(order);
+    dayStatus.textContent = day === null ? "" : dayOrderLabel(day);
+  };
+  const requestedOrder = new URL(location.href).searchParams.get("order");
+  const validOrder = Object.hasOwn(PLACE_RANGES, requestedOrder) || orderDay(requestedOrder) !== null;
+  showOrder(validOrder ? requestedOrder : DEFAULT_ORDER);
+  root.addEventListener("click", (event) => {
+    const button = event.target.closest("th:is([data-day], [data-place]) button");
+    if (!button || pageOrders.get(root) === button.value) return;
+    showOrder(button.value);
+    const url = new URL(location.href);
+    if (button.value === DEFAULT_ORDER) url.searchParams.delete("order");
+    else url.searchParams.set("order", button.value);
+    history.replaceState(history.state, "", url);
+    for (const table of root.querySelectorAll(".scorecard-table table")) tableOrders.get(table)(button.value);
+  });
   const update = (variables, windowDays) => {
     renderTimetables(root, { variables, windowDays, ...region });
     if (region.scope !== "station") return;

@@ -25,21 +25,6 @@
     padding: 0;
     border: 0;
   }
-  .scorecard fieldset + fieldset {
-    margin-top: 0.7rem;
-  }
-  #scorecard-order legend {
-    padding: 0;
-    margin-bottom: 0.25rem;
-  }
-  #scorecard-order label {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-  }
-  #scorecard-order input {
-    margin: 0;
-  }
   #scorecard-day-order {
     display: block;
     font-weight: 650;
@@ -77,6 +62,7 @@
     --rule: color-mix(in srgb, var(--text-color) 16%, transparent);
     --worse: color-mix(in srgb, var(--text-color) 48%, var(--bg-color));
     --better: color-mix(in srgb, var(--text-color) 74%, var(--bg-color));
+    --winner-surface: color-mix(in srgb, var(--text-color) 82%, var(--bg-color));
     --place-width: 2.6rem;
     --model-width: 11rem;
     --sites-width: 6.7rem;
@@ -149,8 +135,11 @@
   .scorecard-table th[scope="colgroup"] {
     width: calc(3 * var(--place-width));
   }
-  .scorecard-table thead :is(th[scope="colgroup"], th[data-place]) {
+  .scorecard-table thead th[scope="colgroup"] {
     height: auto;
+  }
+  .scorecard-table th[data-place] {
+    height: 2.5rem;
   }
   .scorecard-table [data-place] {
     padding-inline: 0;
@@ -164,24 +153,24 @@
     color: var(--text-color);
     font-weight: 650;
   }
-  .scorecard-table th[data-day] button {
+  .scorecard-table thead button {
     position: absolute;
     inset: 0;
     border: 0;
     padding: 0;
     background: transparent;
-    color: inherit;
+    color: var(--link-color);
     font: inherit;
     cursor: pointer;
   }
-  .scorecard-table th[data-day] button:focus-visible {
+  .scorecard-table thead button:focus-visible {
     outline: 2px solid var(--link-color);
     outline-offset: -2px;
   }
-  .scorecard-table th[data-day] button:is(:hover, [aria-pressed="true"]) {
+  .scorecard-table thead button:is(:hover, [aria-pressed="true"]) {
     color: var(--text-color);
   }
-  .scorecard-table th[data-day] button[aria-pressed="true"] {
+  .scorecard-table thead button[aria-pressed="true"] {
     background: color-mix(in srgb, var(--link-color) 24%, var(--bg-color));
     font-weight: 650;
     text-decoration: underline 0.2rem;
@@ -202,15 +191,18 @@
   .scorecard-table td[data-day]:not([data-best]) {
     color: var(--muted-text);
   }
-  .scorecard-table td[data-best]::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 50%;
-    width: min(40%, 1.2rem);
-    height: 2px;
-    transform: translateX(-50%);
+  .scorecard-table mark,
+  .scorecard-table [data-reference] [data-best] > strong {
+    padding-inline: 0.12em;
+    border-radius: var(--radius-sm);
     background: var(--text-color);
+    color: var(--bg-color);
+  }
+  .scorecard-table mark[data-rank="2"] {
+    background: color-mix(in srgb, var(--text-color) 78%, var(--bg-color));
+  }
+  .scorecard-table mark[data-rank="3"] {
+    background: color-mix(in srgb, var(--text-color) 60%, var(--bg-color));
   }
   .scorecard-table .score-gap {
     position: absolute;
@@ -221,6 +213,14 @@
     background: color-mix(in srgb, var(--text-color) 6%, transparent);
     color: var(--worse);
   }
+  .scorecard-table [data-best] .score-gap {
+    border-radius: 1px;
+    background: var(--winner-surface);
+    box-shadow: 0 0 0 2px var(--winner-surface);
+    --gap-ink: var(--bg-color);
+    --gap-paper: var(--winner-surface);
+    --end-tone: 55%;
+  }
   .score-gap::before, .score-gap::after {
     content: "";
     position: absolute;
@@ -229,17 +229,21 @@
   .score-gap::before {
     inset: -1px auto -1px 100%;
     width: 0.75px;
-    background: color-mix(in srgb, var(--text-color) 36%, var(--bg-color));
+    background: color-mix(in srgb, var(--gap-ink, var(--text-color)) var(--end-tone, 36%), var(--gap-paper, var(--bg-color)));
+  }
+  .score-gap:not([data-unscaled])::after {
+    inset: -2px auto -2px 50%;
+    width: 0.875px;
+    background: color-mix(in srgb, var(--gap-ink, var(--muted-text)) 85%, var(--gap-paper, var(--bg-color)));
+  }
+  .score-gap[data-unscaled]::before,
+  .score-gap[data-unscaled]::after {
+    content: none;
   }
   .score-gap:has([data-perfect])::before {
     inset-block: -2px;
     z-index: 1;
-    background: var(--text-color);
-  }
-  .score-gap::after {
-    inset: -2px auto -2px 50%;
-    width: 0.875px;
-    background: color-mix(in srgb, var(--muted-text) 85%, var(--bg-color));
+    background: var(--gap-ink, var(--text-color));
   }
   .score-gap > span {
     position: absolute;
@@ -259,11 +263,11 @@
     transform: translate(-50%, -50%);
     border: 1px solid currentColor;
     border-radius: 50%;
-    background: var(--bg-color);
+    background: var(--gap-paper, var(--bg-color));
     color: var(--better);
   }
   [data-best] .score-gap > span {
-    color: var(--text-color);
+    color: var(--gap-ink);
   }
   .score-gap [data-clipped]::after {
     content: "";
@@ -271,7 +275,7 @@
     inset-block: -1px;
     left: 2px;
     width: 1.5px;
-    background: var(--bg-color);
+    background: var(--gap-paper, var(--bg-color));
     transform: skewX(-27deg);
   }
   .scorecard-table p {
@@ -395,9 +399,9 @@
   }
   @media (max-width: 680px) {
     .scorecard .scorecard-table {
-      --place-width: 2.2rem;
-      --model-width: 7.2rem;
-      --sites-width: 4.1rem;
+      --place-width: 2.4rem;
+      --model-width: 7rem;
+      --sites-width: 3.6rem;
       font-size: 1.05rem;
     }
     #model-key dl {
@@ -429,12 +433,6 @@
       {{ lookback("window", "Lookback", "temperature-rmse temperature-tables precipitation-ets precipitation-tables") }}
     {% endif %}
   </fieldset>
-  <fieldset id="scorecard-order">
-    <legend>Order rows by</legend>
-    <label><input type="radio" name="order" value="0-1" checked> Days 0–1</label>
-    <label><input type="radio" name="order" value="2-5"> Days 2–5</label>
-    <label><input type="radio" name="order" value="6-9"> Days 6–9</label>
-  </fieldset>
   <output id="scorecard-day-order"></output>
   <nav aria-label="On this scorecard">
     <ul>
@@ -453,14 +451,14 @@
   </nav>
   <p class="small-note">
     Day 0 is the first 24 hours after initialization. Tables start in Days 0–1 order because every model covers them.
-    Select a day heading to order all tables by that day. Shading and an underline mark the active day.
-    A bold place column marks a range order. Places include all days in the range, even hidden days.
+    Select a place or day heading to put the best forecasts first in all tables.
+    Places include all days in the range, even hidden days.
   </p>
   <p class="small-note">
     The shaded row shows the IFS ENS scores. Right is better and left is worse than IFS ENS.
     Compare bar lengths within a day, since the scale depends on that day’s IFS ENS score. A ring is a tie.
     Tone is strongest for best scores, then other gains, then losses.
-    Slashes mark scores beyond the left end. A short rule above a score marks a daily winner, including ties.
+    Slashes mark scores beyond the left end.
   </p>
   <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 5, 6 and 9 at this width.</p>
   <h2 class="visually-hidden">Primary scores</h2>
@@ -472,6 +470,7 @@
     Places use average scores for ETS, HSS and FSS, with only exact ties sharing a place.
     For error and bias metrics, places use average daily distance from perfect. A model shares a place
     when its average distance ties or is less than 1% higher than the first model’s in that place.
+    The next distinct place follows consecutively after a tie.
   </p>
   <p class="small-note">
     — in a place column means the forecast ends early or a score is missing in that range. In day columns, — means beyond the

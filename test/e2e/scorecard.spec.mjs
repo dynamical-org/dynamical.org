@@ -29,14 +29,28 @@ async function expectScores(table) {
 async function expectReadablePlaceHeadings(table) {
   const places = table.getByRole("columnheader", { name: /^Place for Days / });
   await expect(places).toHaveCount(3);
-  const headings = await places.evaluateAll((headers) => headers.map((header) => {
+  const headings = await table.getByRole("button", { name: /^Order by Days / }).evaluateAll((buttons) => buttons.map((button) => {
     const range = document.createRange();
-    range.selectNodeContents(header);
+    range.selectNodeContents(button);
     const { left, right } = range.getBoundingClientRect();
     return { left, right };
   }));
   for (let index = 1; index < headings.length; index++) {
     expect(headings[index].left - headings[index - 1].right).toBeGreaterThanOrEqual(3);
+  }
+}
+
+async function expectPhoneSortTargets(table) {
+  const targets = await table.getByRole("button", { name: /^Order by Day/ }).evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const { x, right, width, height } = button.getBoundingClientRect();
+      return { x, right, width, height };
+    }).sort((a, b) => a.x - b.x));
+  expect(targets).toHaveLength(9);
+  for (const [index, target] of targets.entries()) {
+    expect(target.width).toBeGreaterThanOrEqual(24);
+    expect(target.height).toBeGreaterThanOrEqual(24);
+    if (index > 0) expect(target.x + 0.01).toBeGreaterThanOrEqual(targets[index - 1].right);
   }
 }
 
@@ -123,7 +137,7 @@ test("phone tables show a shared set of days through Day 9, including the last R
   }
   await expect(note).toBeHidden();
 
-  await orderChoice(page, "6–9").check();
+  await rangeOrder(rmse, "6–9").click();
   for (const width of [360, 556, 774, 800, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     for (const table of [rmse, ets, compact]) {
@@ -161,8 +175,8 @@ function placeCell(table, model, range) {
   return modelRow(table, model).locator(`td[data-place="${range}"]`);
 }
 
-function orderChoice(page, range) {
-  return page.getByRole("group", { name: "Order rows by" }).getByRole("radio", { name: `Days ${range}`, exact: true });
+function rangeOrder(table, range) {
+  return table.getByRole("button", { name: `Order by Days ${range}`, exact: true });
 }
 
 function forecastOrder(table) {
@@ -183,7 +197,7 @@ test("places require every forecast day, use each model's own scores, and keep i
   const table = comparison(page, "Temperature", "RMSE");
   const reference = /IFS ENS.*reference/i;
   await expectScores(table);
-  await expect(orderChoice(page, "0–1")).toBeChecked();
+  await expect(rangeOrder(table, "0–1")).toHaveAttribute("aria-pressed", "true");
   const defaultOrder = await forecastOrder(table);
   expect(defaultOrder.slice(0, 6)).toEqual(["REFS", "RRFS", "HRRR", "GFS", "IFS ENS", "GEFS"]);
   await expect(placeCell(table, "GFS", "0-1")).toHaveText("4");
@@ -199,7 +213,7 @@ test("places require every forecast day, use each model's own scores, and keep i
   await expect(dayCell(table, "HRRR", 2)).toHaveAccessibleName("Beyond full-day forecast horizon");
   await expect(dayCell(table, reference, 5))
     .toHaveAccessibleName("1.00 °C from perfect. IFS ENS reference. Best at this lead. 1 station");
-  await orderChoice(page, "6–9").check();
+  await rangeOrder(table, "6–9").click();
   await expect(dayCell(table, reference, 6)).toBeVisible();
   await expect(dayCell(table, reference, 9)).toBeVisible();
   await expect(dayCell(table, reference, 8)).toBeHidden();
@@ -230,6 +244,7 @@ test("missing and zero IFS ENS scores suppress comparison bars but leave complet
   const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
   await expect(dayCell(calibrated, "GFS", 0)).toHaveAccessibleName(/^1\.00 °C.*50% better/i);
   await expectMissingGap(calibrated, 1, /^1\.50 °C.*IFS ENS score unavailable/i, "1");
+  expect(await visuallyWins(dayCell(calibrated, "GFS", 1))).toBe(false);
   await expect(placeCell(calibrated, /IFS ENS.*reference/i, "0-1")).toHaveAccessibleName("No place");
 
   await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
@@ -239,13 +254,14 @@ test("missing and zero IFS ENS scores suppress comparison bars but leave complet
   await expect(placeCell(raw, /IFS ENS.*reference/i, "0-1")).toHaveText("1");
 });
 
-test("near errors share places but near-zero skill scores stay distinct and exact ties skip numbers", async ({ page }) => {
+test("multiple shared places count consecutively without chaining errors or merging distinct skill scores", async ({ page }) => {
   const scores = (variable, metric, models) => models.flatMap(([model, a, b = a]) =>
     [a, b].map((score, lead) => ["YKM", variable, metric, model, lead, 7, score]));
   await useFixture(page, [
     ...scores(TEMP, "RMSE", [
       ["NOAA GEFS", 0.3001], ["NOAA GFS", 0.3001], ["NOAA HRRR", 0.3],
       ["NOAA RRFS, virtual", 0.303], ["NOAA REFS, virtual", 0.304], ["ECMWF IFS ENS", 0.309],
+      ["ECMWF AIFS Single", 0.35],
     ]),
     ...scores(TEMP, "Bias", [
       // The exact one-percent boundary rounds slightly below 1.01 in a floating-point ratio.
@@ -276,17 +292,25 @@ test("near errors share places but near-zero skill scores stay distinct and exac
     await expectScores(table);
     for (const [model, place] of entries) await expect(placeCell(table, model, "0-1")).toHaveText(String(place));
   };
-  await expectPlaces(rmse, [["GFS", 1], ["GEFS", 1], ["HRRR", 1], ["RRFS", 4], ["REFS", 4], [reference, 6]]);
+  await expectPlaces(rmse, [["GFS", 1], ["GEFS", 1], ["HRRR", 1], ["RRFS", 2], ["REFS", 2], [reference, 3], ["AIFS", 4]]);
   expect((await forecastOrder(rmse)).slice(0, 6)).toEqual(["HRRR", "GFS", "GEFS", "RRFS", "REFS", "IFS ENS"]);
   const bias = comparison(page, "Temperature", "Bias");
   await expectPlaces(bias, [["HRRR", 1], [reference, 2], ["GFS", 3]]);
-  await expectPlaces(comparison(page, "Temperature", "CRPS"), [["GEFS", 1], ["RRFS ENS", 1], [reference, 3], ["AIFS ENS", 4]]);
+  await expectPlaces(comparison(page, "Temperature", "CRPS"), [["GEFS", 1], ["RRFS ENS", 1], [reference, 2], ["AIFS ENS", 3]]);
   await expectPlaces(comparison(page, "Precipitation", "Frequency Bias"), [["HRRR", 1], [reference, 2], ["GFS", 3]]);
-  await expectPlaces(comparison(page, "Precipitation", "HSS"), [["GFS", 1], ["HRRR", 1], [reference, 3]]);
+  await expectPlaces(comparison(page, "Precipitation", "HSS"), [["GFS", 1], ["HRRR", 1], [reference, 2]]);
   await expectPlaces(comparison(page, "Precipitation", "ETS"), [[reference, 1], ["HRRR", 2], ["GFS", 3]]);
   await expectPlaces(comparison(page, "Precipitation", "FSS"), [[reference, 1], ["GFS", 2], ["HRRR", 2]]);
-  await expect(placeCell(bias, reference, "0-1").locator("mark")).toHaveText("2");
-  await expect(rmse.locator('td[data-place="0-1"] mark')).toHaveCount(3);
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const model of ["GFS", "GEFS", "HRRR", "RRFS", "REFS", reference]) {
+      const mark = placeCell(rmse, model, "0-1").getByText(/^[123]$/);
+      const paint = await scorePaint(mark);
+      expect(paint.surfaceContrast, colorScheme + ", " + model).toBeGreaterThan(3);
+      expect(paint.inkContrast).toBeGreaterThanOrEqual(4.5);
+    }
+    expect((await scorePaint(placeCell(rmse, "AIFS", "0-1"))).surfaceContrast).toBe(1);
+  }
 });
 
 test("range and keyboard day orders survive pending station lookbacks without reloading scores or observations", async ({ page }) => {
@@ -308,16 +332,21 @@ test("range and keyboard day orders survive pending station lookbacks without re
   await expect(observations).toBeVisible({ timeout: 90_000 });
   const plot = await observations.elementHandle();
   const temperature = page.getByRole("combobox", { name: "Temperature lookback" });
-  await expect(orderChoice(page, "0–1")).toBeChecked();
+  await expect(rangeOrder(precip, "0–1")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "Order rows by" })).toHaveCount(0);
   await page.evaluate(() => { window.fixture.hold = true; });
   await temperature.selectOption("90");
   await expect.poll(() => page.evaluate(() => Object.keys(window.fixture.holds).sort()))
     .toEqual(["observation", "score"]);
   const before = await page.evaluate(() => window.fixture.calls);
-  await orderChoice(page, "0–1").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(orderChoice(page, "2–5")).toBeFocused();
-  await expect(orderChoice(page, "2–5")).toBeChecked();
+  const middle = rangeOrder(precip, "2–5");
+  await rangeOrder(precip, "0–1").focus();
+  await page.keyboard.press("Tab");
+  await expect(middle).toBeFocused();
+  await expect(middle).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Space");
+  await expect(middle).toBeFocused();
+  await expect(middle).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/\?other=keep&order=2-5#precipitation$/);
   await expect(placeCell(precip, "GFS", "2-5")).toHaveText("1");
   expect((await forecastOrder(precip))[0]).toBe("GFS");
@@ -333,7 +362,7 @@ test("range and keyboard day orders survive pending station lookbacks without re
   await page.keyboard.press("Enter");
   await expect(dayTwo).toBeFocused();
   await expect(page).toHaveURL(/\?other=keep&order=day-2#precipitation$/);
-  await expect(page.getByRole("group", { name: "Order rows by" }).getByRole("radio", { checked: true })).toHaveCount(0);
+  await expect(middle).toHaveAttribute("aria-pressed", "false");
   expect((await forecastOrder(precip)).slice(0, 3)).toEqual(["IFS ENS", "GFS", "GEFS"]);
   await expect(precip.getByRole("columnheader", { name: "Day 2", exact: true })).toHaveAttribute("aria-sort", "descending");
   await expect(placeCell(precip, "GFS", "2-5")).toHaveText("1");
@@ -346,11 +375,11 @@ test("range and keyboard day orders survive pending station lookbacks without re
   expect((await forecastOrder(temp)).slice(0, 2)).toEqual(["IFS ENS", "GFS"]);
   const referenceWinner = dayCell(temp, /IFS ENS.*reference/i, 2);
   await expect(referenceWinner).toHaveAccessibleName(/best at this lead/i);
-  expect(await winnerRule(referenceWinner)).toBe(true);
+  expect(await visuallyWins(referenceWinner)).toBe(true);
   await expect(dayCell(temp, "HRRR", 2)).not.toHaveAccessibleName(/best at this lead/i);
   const beyondHorizonTie = dayCell(temp, "HRRR", 3);
   await expect(beyondHorizonTie).not.toHaveAccessibleName(/best at this lead/i);
-  expect(await winnerRule(beyondHorizonTie)).toBe(false);
+  expect(await visuallyWins(beyondHorizonTie)).toBe(false);
   await expect(placeCell(temp, "GFS", "2-5")).toHaveText("1");
   await expect(dayTwo).toBeFocused();
   await expect(observations).toBeVisible();
@@ -358,14 +387,14 @@ test("range and keyboard day orders survive pending station lookbacks without re
   await dayTwo.press("Space");
   await expect(dayTwo).toBeFocused();
   await expect(page).toHaveURL(/order=day-2#precipitation$/);
-  await orderChoice(page, "6–9").check();
+  await rangeOrder(precip, "6–9").click();
   await expect(page).toHaveURL(/\?other=keep&order=6-9#precipitation$/);
   await expect(dayTwo).toHaveAttribute("aria-pressed", "false");
   await expect(temp.locator("[aria-sort]")).toHaveCount(1);
   expect(await currentPlot.evaluate((element) => element.isConnected)).toBe(true);
   expect(await page.evaluate(() => window.fixture.calls)).toEqual(before);
   await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(orderChoice(page, "6–9")).toBeChecked();
+  await expect(rangeOrder(temp, "6–9")).toHaveAttribute("aria-pressed", "true");
   await expect(temp.getByRole("columnheader", { name: "Place for Days 6–9", exact: true }))
     .toHaveAttribute("aria-sort", "ascending");
 });
@@ -377,6 +406,7 @@ test("the active day has its own visual cue and a hidden day keeps its order vis
   const rmse = comparison(page, "Temperature", "RMSE");
   const compact = comparison(page, "Precipitation", "Bias");
   await expectScores(rmse);
+  await expectPhoneSortTargets(rmse);
   expect((await forecastOrder(rmse)).slice(0, 3)).toEqual(["GEFS", "GFS", "IFS ENS"]);
   await expect(page.getByRole("status").filter({ hasText: "Ordered by Day 7" })).toBeVisible();
   for (const table of [rmse, compact]) {
@@ -397,7 +427,7 @@ test("the active day has its own visual cue and a hidden day keeps its order vis
   await expect(active).toHaveAttribute("aria-pressed", "false");
   const ets = comparison(page, "Precipitation", "ETS");
   expect((await forecastOrder(ets))[0]).toBe("GFS");
-  for (const day of [4, 9]) expect(await winnerRule(dayCell(ets, "GFS", day))).toBe(true);
+  for (const day of [4, 9]) expect(await visuallyWins(dayCell(ets, "GFS", day))).toBe(true);
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(dayNine).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: "Ordered by Day 9" })).toBeVisible();
@@ -409,12 +439,17 @@ test("the active day has its own visual cue and a hidden day keeps its order vis
       const selected = table.getByRole("button", { name: "Order by Day 9" });
       const idle = table.getByRole("button", { name: "Order by Day 2" });
       await expect(selected).toHaveCSS("text-decoration-line", "underline");
+      expect((await scorePaint(selected)).inkContrast).toBeGreaterThanOrEqual(4.5);
+      expect((await scorePaint(idle)).inkContrast).toBeGreaterThanOrEqual(4.5);
       const idleColor = await idle.evaluate((button) => getComputedStyle(button).backgroundColor);
       await expect(selected).not.toHaveCSS("background-color", idleColor, { timeout: 1_000 });
     }
   }
-  await orderChoice(page, "6–9").check();
+  await rangeOrder(compact, "6–9").click();
   for (const table of [rmse, ets, compact]) {
+    const selected = rangeOrder(table, "6–9");
+    await expect(selected).toHaveAttribute("aria-pressed", "true");
+    await expect(selected).toHaveCSS("text-decoration-line", "underline");
     const idle = table.getByRole("button", { name: "Order by Day 2" });
     const idleColor = await idle.evaluate((button) => getComputedStyle(button).backgroundColor);
     await expect(table.getByRole("button", { name: "Order by Day 9" })).toHaveCSS("background-color", idleColor);
@@ -569,11 +604,11 @@ test("Washington station means, coverage and places across the forecast agree wi
     complete.sort((a, b) => a[1] - b[1]);
     const places = new Map();
     let leader;
-    let place;
-    for (const [index, [model, mean]] of complete.entries()) {
+    let place = 0;
+    for (const [model, mean] of complete) {
       if (leader === undefined || mean > leader && mean >= leader * 1.01) {
         leader = mean;
-        place = index + 1;
+        place += 1;
       }
       places.set(model, place);
     }
@@ -849,7 +884,7 @@ test("phone Sites includes hidden scored days and omits coverage gaps from its d
   await detail(sites("HRRR")).toHaveAttribute("title", "Day 0: 1, Day 1: 1");
   await detail(sites("AIFS")).toHaveText("—");
   await detail(sites("AIFS")).not.toHaveAttribute("title", /.+/);
-  await orderChoice(page, "6–9").check();
+  await rangeOrder(rmse, "6–9").click();
   await rmse.getByRole("button", { name: "Order by Day 9" }).click();
   expect((await forecastOrder(rmse)).slice(0, 3)).toEqual(["GFS", "IFS ENS", "GEFS"]);
   await expect(sites("GEFS")).toHaveText("1");
@@ -974,7 +1009,12 @@ test("an unavailable bar still exposes the score, distance and any comparable ga
   await expectSymbol(dayCell(raw, "GFS", 0), "×", /^9\.00 °C from perfect\. IFS ENS is perfect/);
   await expect(calibrated).toHaveCount(0);
   const hss = comparison(page, "Precipitation", "HSS");
-  await expectSymbol(dayCell(hss, "GFS", 0), "×", /^1\.000.*Equal to IFS ENS.*IFS ENS is perfect.*Perfect score.*Best/);
+  const perfectTie = dayCell(hss, "GFS", 0);
+  await expect(perfectTie).toHaveAccessibleName(/^1\.000.*Equal to IFS ENS.*IFS ENS is perfect.*Perfect score.*Best/);
+  const ring = await measureBar(perfectTie);
+  expect(ring.round && ring.barVisible).toBe(true);
+  expect(ring.centerVisible || ring.perfectVisible).toBe(false);
+  expect(await visuallyWins(perfectTie)).toBe(true);
   await expectSymbol(dayCell(hss, reference, 0), "1.000", /^1\.000.*IFS ENS reference.*Perfect score.*Best/);
 });
 
@@ -1061,11 +1101,11 @@ async function measureBar(cell) {
     };
     const background = getComputedStyle(document.body).backgroundColor;
     const trackColor = getComputedStyle(track).backgroundColor;
-    const contrastOnTrack = (style) =>
-      Math.abs(brightness(background, trackColor, style.backgroundColor) - brightness(background, trackColor));
-    const visibleOnTrack = (style) => {
+    const contrastOnTrack = (color) =>
+      Math.abs(brightness(background, trackColor, color) - brightness(background, trackColor));
+    const visibleOnTrack = (style, color = style.backgroundColor) => {
       return style.display !== "none" && style.visibility === "visible" &&
-        contrastOnTrack(style) * Number(style.opacity) > 10 && parseFloat(style.width) > 0 && parseFloat(style.height) > 0;
+        contrastOnTrack(color) * Number(style.opacity) > 10 && parseFloat(style.width) > 0 && parseFloat(style.height) > 0;
     };
     const rulePosition = (rule) => {
       const translation = new DOMMatrixReadOnly(rule.transform === "none" ? undefined : rule.transform).m41;
@@ -1078,14 +1118,14 @@ async function measureBar(cell) {
       perfect: rulePosition(perfect),
       centerVisible: axis.content !== "none" && visibleOnTrack(axis),
       perfectVisible: perfect.content !== "none" && visibleOnTrack(perfect),
-      perfectContrast: contrastOnTrack(perfect),
-      barVisible: visibleOnTrack(barStyle),
+      perfectContrast: contrastOnTrack(perfect.backgroundColor),
+      barVisible: visibleOnTrack(barStyle, parseFloat(barStyle.borderTopWidth) > 0 ? barStyle.borderTopColor : barStyle.backgroundColor),
       centerOffset: bounds.top + bounds.height / 2 - (cell.top + cell.height / 2),
       leftInset: bounds.left - cell.left,
       rightInset: cell.right - bounds.right,
       width: mark.width,
       trackWidth: bounds.width,
-      contrast: Math.abs(brightness(background, barStyle.color) - brightness(background)),
+      contrast: Math.abs(brightness(background, trackColor, barStyle.color) - brightness(background, trackColor)),
       outline: parseFloat(barStyle.borderTopWidth),
       round: parseFloat(barStyle.borderTopLeftRadius) > 0,
       clipped: slash.content !== "none",
@@ -1105,7 +1145,41 @@ function expectDirectionalBar(mark, direction, proportion) {
   expectPosition(mark, "right", better ? 0.5 + width : 0.5);
 }
 
-async function winnerRule(cell) {
+async function scorePaint(mark) {
+  return mark.evaluate((element) => {
+    const pixel = document.createElement("canvas").getContext("2d");
+    const layers = [];
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      layers.unshift(getComputedStyle(node).backgroundColor);
+    }
+    const luminance = (...colors) => {
+      pixel.clearRect(0, 0, 1, 1);
+      for (const color of colors) {
+        pixel.fillStyle = color;
+        pixel.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = [...pixel.getImageData(0, 0, 1, 1).data].slice(0, 3).map((channel) => {
+        const s = channel / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const { color, backgroundColor } = getComputedStyle(element);
+    const page = luminance(...layers);
+    const surface = luminance(...layers, backgroundColor);
+    return {
+      surfaceContrast: contrast(page, surface),
+      inkContrast: contrast(luminance(...layers, backgroundColor, color), surface),
+    };
+  });
+}
+
+async function visuallyWins(cell) {
+  return (await scorePaint(cell.locator(":scope > :first-child"))).surfaceContrast >= 3;
+}
+
+async function hasWinnerRule(cell) {
   return cell.evaluate((node) => {
     const rule = getComputedStyle(node, "::before");
     const width = parseFloat(rule.width);
@@ -1143,7 +1217,7 @@ test("Frequency Bias reflections share rings, wins and stable day order without 
     await expect.soft(cell).toHaveAccessibleName(/Equal to IFS ENS.*Best at this lead/i, { timeout: 1_000 });
     await expect.soft(cell).not.toHaveAccessibleName(/(?:better|worse) than IFS ENS/i, { timeout: 1_000 });
     await expect(dayCell(frequency, reference, day)).toHaveAccessibleName(/Best at this lead/i);
-    expect.soft(await winnerRule(cell), `winning reflection on Day ${day}`).toBe(true);
+    expect.soft(await visuallyWins(cell), `winning reflection on Day ${day}`).toBe(true);
     await frequency.getByRole("button", { name: `Order by Day ${day}` }).click();
     expect.soft((await forecastOrder(frequency)).slice(0, order.length), `order for Day ${day}`).toEqual(order);
   }
@@ -1151,7 +1225,7 @@ test("Frequency Bias reflections share rings, wins and stable day order without 
     const loss = dayCell(frequency, model, day);
     await expect(loss).toHaveAccessibleName(/worse than IFS ENS/i);
     await expect(loss).not.toHaveAccessibleName(/Best at this lead/i);
-    expect(await winnerRule(loss)).toBe(false);
+    expect(await visuallyWins(loss)).toBe(false);
     expectDirectionalBar(await measureBar(loss), "worse", 0);
   }
   const nearPerfect = dayCell(frequency, "GFS", 6);
@@ -1248,19 +1322,25 @@ test("bars start at IFS ENS and reach both endpoints with the metric-specific kn
       [rmse, reference, 5], [fss, reference, 0], [bias, reference, 0]]) {
       const cell = dayCell(table, model, day);
       await expect(cell).toHaveAccessibleName(/best at this lead/i);
-      expect(await winnerRule(cell), `${model}, Day ${day}`).toBe(true);
+      expect(await visuallyWins(cell), `${model}, Day ${day}`).toBe(true);
+      expect(await hasWinnerRule(cell)).toBe(false);
+      if (model === reference) {
+        expect((await scorePaint(cell.locator(":scope > :first-child"))).inkContrast).toBeGreaterThanOrEqual(4.5);
+      }
     }
     const almostBest = dayCell(fss, "HRRR", 0);
     await expect(almostBest).toHaveAccessibleName(/^0\.000.*worse than IFS ENS/i);
     await expect(almostBest).not.toHaveAccessibleName(/best at this lead/i);
-    expect(await winnerRule(almostBest)).toBe(false);
-    expect(await winnerRule(dayCell(ets, "HRRR", 9))).toBe(false);
+    expect(await visuallyWins(almostBest)).toBe(false);
+    expect(await visuallyWins(dayCell(ets, "HRRR", 9))).toBe(false);
   };
+  await page.emulateMedia({ colorScheme: "light" });
   await expectWinners();
   await ets.getByRole("button", { name: "Order by Day 2" }).click();
   expect((await forecastOrder(ets)).slice(0, 3)).toEqual(["IFS ENS", "GFS", "GEFS"]);
   await ets.getByRole("button", { name: "Order by Day 9" }).click();
   expect((await forecastOrder(ets)).slice(0, 2)).toEqual(["GFS", "IFS ENS"]);
+  await page.emulateMedia({ colorScheme: "dark" });
   await expectWinners();
 });
 
