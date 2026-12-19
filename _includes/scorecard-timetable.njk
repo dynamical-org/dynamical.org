@@ -45,34 +45,11 @@
     margin-top: 1rem;
     margin-bottom: 1rem;
   }
-  #scorecard-formula {
-    line-height: 1.35;
-  }
-  #scorecard-formula figcaption {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
-    gap: 0.4rem;
-    max-width: 64ch;
-    margin-bottom: 0.45rem;
-    white-space: nowrap;
-  }
-  #scorecard-formula figcaption span:last-child {
-    text-align: end;
-  }
-  #scorecard-formula p {
-    margin: 0;
-  }
-  #scorecard-formula sup {
-    line-height: 0;
-  }
-  #scorecard-formula p > span {
-    display: inline-block;
-  }
   .scorecard-tables {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 36rem), 1fr));
     gap: 1.8rem;
   }
-  .scorecard-tables:empty {
+  .scorecard-tables:empty:not([data-loading]) {
     margin: 0;
   }
   .scorecard-primary [role="status"] {
@@ -92,6 +69,9 @@
     --model-width: 11rem;
     --sites-width: 6.7rem;
     --row-height: 2.6rem;
+    --reference-height: var(--row-height);
+    --heading-height: 4.1rem;
+    --title-size: 1.65rem;
     --mark-height: 6px;
     font-size: 1.2rem;
   }
@@ -109,8 +89,18 @@
     --model-width: 8rem;
     --sites-width: 4rem;
     --row-height: 2rem;
+    --title-size: 1.35rem;
     --mark-height: 5px;
     font-size: 1.05rem;
+  }
+  /* Budget the caption, headings, model rows, reference labels and perfect value. */
+  [data-loading] > .scorecard-table {
+    min-height: calc(var(--title-size) * 1.25 + 2.8rem + var(--heading-height) +
+      (var(--rows) - 1) * var(--row-height) + max(3.4rem, var(--reference-height)));
+  }
+  .scorecard-tables[data-loading] > .scorecard-table {
+    background: var(--surface-muted);
+    border-radius: var(--radius-sm);
   }
   .scorecard-table table {
     width: 100%;
@@ -122,12 +112,9 @@
     padding: 0 0 0.55rem;
     margin: 0;
     text-align: start;
-    font-size: 1.65rem;
+    font-size: var(--title-size);
     font-weight: 600;
     line-height: 1.25;
-  }
-  .scorecard-tables .scorecard-table :is(caption, h3) {
-    font-size: 1.35rem;
   }
   .scorecard-table caption small {
     display: none;
@@ -143,7 +130,7 @@
     text-align: center;
   }
   .scorecard-table thead th {
-    height: 4.1rem;
+    height: var(--heading-height);
     border-top: 1px solid var(--rule);
     font-weight: 500;
     color: var(--label);
@@ -220,6 +207,7 @@
     background: var(--reference);
   }
   .scorecard-table [data-reference] > th {
+    height: var(--reference-height);
     font-weight: 600;
   }
   .scorecard-table [data-reference] [data-day] > :first-child {
@@ -339,8 +327,10 @@
       right: 0.1rem;
       transform: none;
     }
-    .scorecard-table [data-reference] > :first-child {
-      height: 4rem;
+  }
+  @container scorecard (width < 76rem) {
+    .scorecard-table {
+      --reference-height: 4rem;
     }
   }
   @container scorecard (width < 48rem) {
@@ -362,8 +352,8 @@
   }
   /* Leave two clear days between labels on each line in narrow tables. */
   @container scorecard (width < 40rem) {
-    .scorecard-table [data-reference] > :first-child {
-      height: 5rem;
+    .scorecard-table {
+      --reference-height: 5rem;
     }
     .scorecard-table [data-reference] :nth-child(3n + 1 of [data-day]:not([data-extra-day])) {
       --label-line: 0;
@@ -376,8 +366,8 @@
     }
   }
   @container scorecard (48rem <= width < 51rem) {
-    .scorecard-table [data-reference] > :first-child {
-      height: 5rem;
+    .scorecard-table {
+      --reference-height: 5rem;
     }
     .scorecard-table [data-reference] :nth-child(3n + 1 of [data-day]) {
       --label-line: 0;
@@ -391,8 +381,8 @@
   }
   /* Paired 36rem panels keep ten days, so stagger over four lines. */
   @container scorecard (width >= 73.8rem) {
-    .scorecard-tables [data-reference] > :first-child {
-      height: 6.2rem;
+    .scorecard-tables .scorecard-table {
+      --reference-height: 6.2rem;
     }
     .scorecard-tables [data-reference] :nth-child(4n + 1 of [data-day]) {
       --label-line: 0;
@@ -407,22 +397,18 @@
       --label-line: 3;
     }
   }
-  #model-key dl {
-    display: grid;
-    grid-template-columns: 13rem minmax(0, 1fr);
-    gap: 0.7rem 1.2rem;
+  #model-key table {
+    width: 100%;
+    table-layout: fixed;
   }
-  #model-key dt {
-    font-weight: 600;
+  #model-key :is(th, td) {
+    padding: 0.65rem 0.5rem;
+    border-bottom: 1px solid var(--border-muted-color);
+    vertical-align: top;
     overflow-wrap: anywhere;
   }
-  #model-key dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  #model-key small {
-    display: block;
-    color: var(--muted-text);
+  #model-key tbody th {
+    font-weight: inherit;
   }
   @media (max-width: 680px) {
     .scorecard .scorecard-table {
@@ -431,11 +417,30 @@
       --sites-width: 3.6rem;
       font-size: 1.05rem;
     }
-    #model-key dl {
-      grid-template-columns: 9rem minmax(0, 1fr);
-    }
   }
 </style>
+
+{% if station %}
+  {% set loading = scorecard.index.loadingPanels({ scope: "station", stateAbbr: station.state_abbr, latitude: station.latitude, longitude: station.longitude }) %}
+{% elif state %}
+  {% set loading = scorecard.index.loadingPanels({ scope: "state", stateAbbr: state.abbr }) %}
+{% else %}
+  {% set loading = scorecard.index.loadingPanels({ scope: "country" }) %}
+{% endif %}
+
+{% macro pendingPanel(rows, primary = false) %}
+  <div class="scorecard-table" style="--rows: {{ rows }}"{% if not primary %} aria-hidden="true"{% endif %}>
+    {% if primary %}<p role="status">Loading…</p>{% endif %}
+  </div>
+{% endmacro %}
+
+{% macro pendingGroup(id, panels) %}
+  <div id="{{ id }}" class="scorecard-tables" data-loading>
+    {% for rows in panels %}
+      {% if not loop.first %}{{ pendingPanel(rows) }}{% endif %}
+    {% endfor %}
+  </div>
+{% endmacro %}
 
 {% macro lookback(id, label, panels) %}
   <label for="{{ id }}">{{ label }}
@@ -480,51 +485,37 @@
   <h2 class="visually-hidden">Primary scores</h2>
   <p id="scorecard-scale" class="visually-hidden">Compare bars within each day with IFS ENS at the center. The left end is twice its distance from perfect, the right end is perfect, and small gaps are enlarged.</p>
   <div class="scorecard-primary">
-    <div id="temperature-rmse"><p role="status">Loading…</p></div>
-    <div id="precipitation-ets"><p role="status">Loading…</p></div>
+    <div id="temperature-rmse" data-loading>{{ pendingPanel(loading.temperature_2m[0], true) }}</div>
+    <div id="precipitation-ets" data-loading>{{ pendingPanel(loading.precipitation_surface[0], true) }}</div>
   </div>
-  <figure id="scorecard-formula" class="small-note" aria-label="Score scale">
-    <figcaption>
-      <span>Left 2<var>r</var></span>
-      <span>Center IFS ENS</span>
-      <span>Right perfect</span>
-    </figcaption>
-    <p>
-      <span><var>e</var> = |score − perfect|,</span>
-      <span><var>r</var> = |IFS ENS − perfect| (same lead).</span>
-    </p>
-    <p>
-      <span>Gain <var>g</var> = (<var>r</var> − <var>e</var>)/<var>r</var>,</span>
-      <span><var>u</var> = min(|<var>g</var>|, 1).</span>
-    </p>
-    <p><var>k</var> = 0.15 (ETS/HSS/FSS), 0.30 otherwise.</p>
-    <p>
-      <span><var>f</var>(<var>u</var>) = 0.8(<var>u</var>/<var>k</var>)<sup>0.6</sup> for <var>u</var> ≤ <var>k</var>,</span>
-      <span>= 0.8 + 0.2(<var>u</var> − <var>k</var>)/(1 − <var>k</var>) for <var>u</var> &gt; <var>k</var>.</span>
-    </p>
-    <p>
-      <span>Bar end <var>x</var> = <var>H</var> + sign(<var>g</var>)<var>L</var> (from left),</span>
-      <span><var>L</var> = min(<var>H</var>, max(2.5 px, <var>H</var> <var>f</var>(<var>u</var>))).</span>
-    </p>
-    <p><var>H</var> = half the track.</p>
-    <p>For <var>r</var> &gt; 0 with both scores available.</p>
-  </figure>
+  <p class="small-note">Left = 2 × reference error · Right = perfect forecast · Reference = ECMWF IFS ENS, same lead.</p>
   <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 5, 6 and 9 at this width.</p>
-  <p id="scorecard-coverage" class="small-note" hidden><a href="#model-key">See model domains</a>.</p>
   <section aria-labelledby="temperature">
     <h2 id="temperature">More temperature scores</h2>
     <p class="small-note">
       The <a href="/scorecard/metrics/#model-calibrated-metrics">rolling temperature correction</a> can use observations from the period being scored.
     </p>
-    <div id="temperature-tables" class="scorecard-tables"></div>
+    {{ pendingGroup("temperature-tables", loading.temperature_2m) }}
   </section>
   <section aria-labelledby="precipitation">
     <h2 id="precipitation">More precipitation scores</h2>
-    <div id="precipitation-tables" class="scorecard-tables"></div>
+    {{ pendingGroup("precipitation-tables", loading.precipitation_surface) }}
   </section>
   <section id="model-key" class="content">
-    <h2>Models</h2>
-    <dl></dl>
+    <h2 id="scorecard-models">Models</h2>
+    <table aria-labelledby="scorecard-models">
+      <thead>
+        <tr><th scope="col">Model</th><th scope="col">Data product ID</th></tr>
+      </thead>
+      <tbody>
+        {% for model in scorecard.index.models %}
+          <tr>
+            <th scope="row">{{ model.name }}</th>
+            <td>{% if model.catalog %}<a href="/catalog/{{ model.catalog }}/">{{ model.catalog }}</a>{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </section>
 </section>
 <script type="module">

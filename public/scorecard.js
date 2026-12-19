@@ -6,7 +6,7 @@ const ASOS_BASE = "https://data.source.coop/dynamical/asos-parquet";
 const OBS_COLORS = { temperature_2m: "#591e71", precipitation_surface: "#253494" };
 const VAR_LABELS = { temperature_2m: "Temperature", precipitation_surface: "Precipitation" };
 const CHART_MARGINS = { marginLeft: 60, marginBottom: 30, marginRight: 20 };
-const OBS_HEIGHT = 300;
+export const OBS_HEIGHT = 300;
 
 // Whole state boundaries, not station counts: us-atlas@3 states-10m checked
 // against the HRDPS rotated grid on 2026-09-21, without an edge tolerance.
@@ -46,45 +46,45 @@ const HRDPS = "ECCC HRDPS";
 const REFERENCE_MODEL = "ECMWF IFS ENS";
 
 // Keep models from the same producer and family together in the Models key.
-const MODELS = [
+export const MODELS = [
   {
-    name: "NOAA GFS", short: "GFS", type: "point", domain: GLOBAL,
+    name: "NOAA GFS", short: "GFS", title: "NOAA Global Forecast System", type: "point", domain: GLOBAL,
     hours: 384, catalog: "noaa-gfs-forecast",
   },
   {
-    name: "NOAA GEFS", short: "GEFS", type: "members", domain: GLOBAL,
+    name: "NOAA GEFS", short: "GEFS", title: "NOAA Global Ensemble Forecast System", type: "members", domain: GLOBAL,
     hours: 840, catalog: "noaa-gefs-forecast-35-day",
   },
   {
-    name: "NOAA HRRR", short: "HRRR", type: "point", domain: CONUS,
+    name: "NOAA HRRR", short: "HRRR", title: "NOAA High-Resolution Rapid Refresh", type: "point", domain: CONUS,
     hours: 48, catalog: "noaa-hrrr-forecast-48-hour",
   },
   {
-    name: "NOAA RRFS, virtual", short: "RRFS", type: "point", domain: CONUS,
+    name: "NOAA RRFS, virtual", short: "RRFS", title: "NOAA Rapid Refresh Forecast System", type: "point", domain: CONUS,
     hours: 84, catalog: "noaa-rrfs-forecast-84-hour-virtual",
   },
   {
-    name: "NOAA RRFS ENS, virtual", short: "RRFS ENS", type: "members", domain: CONUS,
+    name: "NOAA RRFS ENS, virtual", short: "RRFS ENS", title: "NOAA Rapid Refresh Forecast System Ensemble", type: "members", domain: CONUS,
     hours: 60, catalog: "noaa-rrfs-ens-forecast-virtual",
   },
   {
-    name: "NOAA REFS, virtual", short: "REFS", type: "mean", domain: CONUS,
+    name: "NOAA REFS, virtual", short: "REFS", title: "NOAA Rapid Refresh Ensemble Forecast System", type: "mean", domain: CONUS,
     hours: 60, catalog: "noaa-refs-forecast-hourly-virtual",
   },
   {
-    name: REFERENCE_MODEL, short: "IFS ENS", type: "members", domain: GLOBAL,
+    name: REFERENCE_MODEL, short: "IFS ENS", title: "ECMWF Integrated Forecasting System Ensemble", type: "members", domain: GLOBAL,
     hours: 360, catalog: "ecmwf-ifs-ens-forecast-15-day-0-25-degree",
   },
   {
-    name: "ECMWF AIFS Single", short: "AIFS", type: "point", domain: GLOBAL,
+    name: "ECMWF AIFS Single", short: "AIFS", title: "ECMWF Artificial Intelligence Forecasting System Single", type: "point", domain: GLOBAL,
     hours: 360, catalog: "ecmwf-aifs-single-forecast",
   },
   {
-    name: "ECMWF AIFS ENS", short: "AIFS ENS", type: "members", domain: GLOBAL,
+    name: "ECMWF AIFS ENS", short: "AIFS ENS", title: "ECMWF Artificial Intelligence Forecasting System Ensemble", type: "members", domain: GLOBAL,
     hours: 360, catalog: "ecmwf-aifs-ens-forecast",
   },
   {
-    name: HRDPS, short: "HRDPS", type: "point", domain: HRDPS_DOMAIN,
+    name: HRDPS, short: "HRDPS", title: "ECCC High Resolution Deterministic Prediction System", type: "point", domain: HRDPS_DOMAIN,
     hours: 48, catalog: "eccc-hrdps-forecast",
   },
   {
@@ -98,7 +98,7 @@ const MODELS = [
   },
   {
     name: "Google WeatherNext 3, 15 day, 0.05 degree, station-trained, virtual", short: "WN3 stn",
-    type: "mean", domain: GLOBAL, hours: 360, stationTrained: true, temperatureOnly: true,
+    type: "mean", domain: GLOBAL, hours: 360, temperatureOnly: true,
     catalog: "google-weathernext3-forecast-15-day-0-05-degree-virtual",
   },
   {
@@ -108,7 +108,7 @@ const MODELS = [
   },
   {
     name: "Google WeatherNext 3, 48 hour, 0.05 degree, station-trained, virtual", short: "WN3 48h stn",
-    type: "mean", domain: GLOBAL, hours: 48, stationTrained: true, temperatureOnly: true,
+    type: "mean", domain: GLOBAL, hours: 48, temperatureOnly: true,
     catalog: "google-weathernext3-forecast-48-hour-0-05-degree-virtual",
   },
 ];
@@ -124,20 +124,14 @@ function supportsMetric({ type }, metric) {
   return metric !== "CRPS" || !type || type === "members";
 }
 
-function domainExclusion(model, { scope = "country", stateAbbr, latitude, longitude } = {}) {
-  if (model.domain === HRDPS_DOMAIN) {
-    if (scope === "country") return "its domain does not cover the whole country";
-    if (scope === "state" && !HRDPS_STATES.has(stateAbbr)) return "its domain does not cover the whole state";
-    if (scope === "station" && !hrdpsCoversStation(latitude, longitude)) return "its domain does not cover this station";
+export function modelCoversRegion(name, { scope = "country", stateAbbr, latitude, longitude } = {}) {
+  const { domain } = modelInfo(name);
+  if (domain === HRDPS_DOMAIN) {
+    if (scope === "country") return false;
+    if (scope === "state") return HRDPS_STATES.has(stateAbbr);
+    if (scope === "station") return hrdpsCoversStation(latitude, longitude);
   }
-  if (model.domain === CONUS && ["AK", "HI", "AS", "FM", "GU", "MH", "MP", "PR", "PW", "VI"].includes(stateAbbr)) {
-    return "its domain is limited to the continental United States";
-  }
-  return null;
-}
-
-export function modelCoversRegion(model, region) {
-  return !domainExclusion(modelInfo(model), region);
+  return domain !== CONUS || !["AK", "HI", "AS", "FM", "GU", "MH", "MP", "PR", "PW", "VI"].includes(stateAbbr);
 }
 
 // DuckDB exposes parquet durations as their encoded integers. The writer now
@@ -156,8 +150,7 @@ export function encodedWindowValues(windowDays) {
 }
 
 // Keep the observation chart's footprint during loading, empty and error states.
-function showStatus(container, height, message) {
-  container.style.setProperty("--chart-height", `${height}px`);
+function showStatus(container, message) {
   const p = document.createElement("p");
   p.textContent = message;
   container.replaceChildren(p);
@@ -360,6 +353,17 @@ const COMPARISONS = {
   ],
 };
 
+// Known models give the first HTML paint an estimate of each panel's rows.
+export function loadingPanels(region) {
+  const regionalModels = MODELS.filter(({ name }) => modelCoversRegion(name, region));
+  return Object.fromEntries(Object.entries(COMPARISONS).map(([variable, metrics]) => [
+    variable,
+    metrics.map(([metric]) => regionalModels.filter((model) =>
+      supportsMetric(model, metric) && (variable === TEMPERATURE || !model.temperatureOnly),
+    ).length),
+  ]));
+}
+
 const parquetMetric = (metric, series) => series === "calibrated" ? `${metric}_bc` : metric;
 const sqlString = (value) => `'${value.replaceAll("'", "''")}'`;
 
@@ -487,50 +491,16 @@ function placeModels(models, byModel, { direction }) {
   return { defaultRows, byRange, byDay };
 }
 
-const MODEL_TYPES = {
-  point: "Point forecast",
-  members: "Ensemble with individual members",
-  mean: "Supplied ensemble mean",
-};
-
-function addModelKeyEntry(list, model, region) {
-  const { name, short, type, hours, catalog, stationTrained, temperatureOnly, domain } = model;
-  const fullName = catalog ? element("a", name.replace(/, virtual$/, "")) : element("span", name);
-  if (catalog) fullName.href = `/catalog/${catalog}/`;
-  const forecastLength = hours && (hours % 24 === 0 && hours >= 240 ? `${hours / 24} days` : `${hours} hours`);
-  const excluded = domainExclusion(model, region);
-  const details = [
-    MODEL_TYPES[type], domain, forecastLength,
-    stationTrained && "Station-trained", temperatureOnly && "Temperature only",
-    name === REFERENCE_MODEL && "Reference",
-    excluded && `Excluded here because ${excluded}`,
-  ].filter(Boolean);
-  const description = element("dd");
-  description.append(fullName);
-  if (details.length) description.append(element("small", details.join(" · ")));
-  list.append(element("dt", short), description);
-}
-
 const modelKeys = new WeakMap();
 
-function updateModelKey(root, region, rows = []) {
-  let added = modelKeys.get(root);
-  const list = root.querySelector("#model-key dl");
-  if (!added) {
-    added = new Set(MODEL_BY_NAME.keys());
-    modelKeys.set(root, added);
-    for (const model of MODELS) addModelKeyEntry(list, model, region);
-    const excluded = MODELS.filter((model) => domainExclusion(model, region)).map(({ short }) => short);
-    if (excluded.length) {
-      const note = root.querySelector("#scorecard-coverage");
-      note.prepend(`The scoring domain excludes ${excluded.join(", ")}. `);
-      note.hidden = false;
-    }
-  }
+function addUnknownModels(root, rows) {
+  if (!modelKeys.has(root)) modelKeys.set(root, new Set(MODEL_BY_NAME.keys()));
+  const added = modelKeys.get(root);
+  const list = root.querySelector("#model-key tbody");
   const unknown = [...new Set(rows.map(({ model }) => model))].filter((name) => !added.has(name));
   for (const name of unknown.sort()) {
     added.add(name);
-    addModelKeyEntry(list, modelInfo(name), region);
+    list.insertRow().append(header(name, "row"), element("td"));
   }
 }
 
@@ -540,7 +510,7 @@ function prepareTimetables(variable, rows, region) {
     ...MODELS,
     ...[...present].filter((name) => !MODEL_BY_NAME.has(name)).sort().map(modelInfo),
   ].filter((model) =>
-    !domainExclusion(model, region) &&
+    modelCoversRegion(model.name, region) &&
     (!model.temperatureOnly || variable === TEMPERATURE || present.has(model.name)),
   );
   const eligible = new Set(models.map(({ name }) => name));
@@ -807,23 +777,42 @@ function scoreTargets(root, variable) {
     : { primary: root.querySelector("#precipitation-ets"), others: root.querySelector("#precipitation-tables") };
 }
 
-function showScoreStatus(container, message) {
+function scoreStatus(message) {
   const status = element("p", message);
   status.setAttribute("role", "status");
-  container.replaceChildren(status);
+  return status;
+}
+
+function startScores(container, ...content) {
+  // The initial HTML already has placeholders. A later request reserves the
+  // actual footprint, including panels with no scores in the previous window.
+  if (container.hasAttribute("data-loading") || !container.firstElementChild && content.length === 0) return;
+  container.style.minHeight = `${container.getBoundingClientRect().height}px`;
+  container.setAttribute("data-loading", "");
+  container.replaceChildren(...content);
+}
+
+function finishScores(container, ...content) {
+  container.style.removeProperty("min-height");
+  container.removeAttribute("data-loading");
+  container.replaceChildren(...content);
 }
 
 export async function renderTimetables(root, { variables = [TEMPERATURE, PRECIPITATION], windowDays, ...region }) {
   const { scope = "country", stationIds } = region;
-  updateModelKey(root, region);
   const request = {};
   const targets = new Map(variables.map((variable) => [variable, scoreTargets(root, variable)]));
   const current = (primary) => scoreRequests.get(primary) === request;
   const emptySelection = (scope !== "country" || stationIds !== undefined) && !stationIds?.length;
   for (const { primary, others } of targets.values()) {
     scoreRequests.set(primary, request);
-    showScoreStatus(primary, emptySelection ? "No stations selected." : "Loading…");
-    others.replaceChildren();
+    if (emptySelection) {
+      finishScores(primary, scoreStatus("No stations selected."));
+      finishScores(others);
+    } else {
+      startScores(primary, scoreStatus("Loading…"));
+      startScores(others);
+    }
   }
   if (emptySelection) return;
   const context = { chart: "timetable", windowDays, stations: stationIds?.length ?? "all" };
@@ -836,30 +825,31 @@ export async function renderTimetables(root, { variables = [TEMPERATURE, PRECIPI
       if (!current(primary)) continue;
       const local = rows.filter((row) => row.variable === variable);
       reportUnknownModels(local, { ...context, variable });
-      updateModelKey(root, region, local);
+      addUnknownModels(root, local);
       if (!local.some(({ model }) => modelCoversRegion(model, region))) {
-        showScoreStatus(primary, published
+        finishScores(primary, scoreStatus(published
           ? `No ${VAR_LABELS[variable].toLowerCase()} data for the last ${windowDays} days.`
-          : "There was an error loading these scores.");
+          : "There was an error loading these scores."));
+        finishScores(others);
         continue;
       }
       const panels = prepareTimetables(variable, local, region);
       const render = (panel) => timetable(panel, scope !== "station", windowDays, pageOrders.get(root) ?? DEFAULT_ORDER);
-      primary.replaceChildren(render(panels[0]));
+      finishScores(primary, render(panels[0]));
       comparisons.push({ primary, others, tables: panels.slice(1), render });
     }
     if (comparisons.length === 0) return;
     // Let the two primary comparisons paint before building the tables further down.
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     for (const { primary, others, tables, render } of comparisons) {
-      if (current(primary)) others.replaceChildren(...tables.map(render));
+      if (current(primary)) finishScores(others, ...tables.map(render));
     }
   } catch (error) {
     captureError(error, context);
     for (const [variable, { primary, others }] of targets) {
       if (!current(primary)) continue;
-      others.replaceChildren();
-      showScoreStatus(primary, `Error loading the ${VAR_LABELS[variable].toLowerCase()} scores. Try reloading the page.`);
+      finishScores(others);
+      finishScores(primary, scoreStatus(`Error loading the ${VAR_LABELS[variable].toLowerCase()} scores. Try reloading the page.`));
     }
   }
 }
@@ -924,7 +914,7 @@ export async function renderObs(
   const request = {};
   renderState.set(container, request);
   const current = () => renderState.get(container) === request;
-  showStatus(container, OBS_HEIGHT, "Loading…");
+  showStatus(container, "Loading…");
   try {
     const Plot = await getPlot();
     const now = new Date();
@@ -947,7 +937,6 @@ export async function renderObs(
     if (data.length === 0) {
       showStatus(
         container,
-        OBS_HEIGHT,
         `No ${varLabel.toLowerCase()} observations for the last ${windowDays} days.`
       );
       return;
@@ -990,7 +979,6 @@ export async function renderObs(
     if (!current()) return;
     showStatus(
       container,
-      OBS_HEIGHT,
       `Error loading the ${varLabel.toLowerCase()} observation plot. Try reloading the page.`
     );
   }

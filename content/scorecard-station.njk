@@ -22,14 +22,12 @@ eleventyComputed:
     font-family: inherit;
   }
 
-  /* Loading, empty, and error states replace the plot with a box of the same
-     footprint (JS sets --chart-height to the height it would have drawn), so a
-     failed chart is as visible as the chart it stands in for. */
+  /* The status uses the same footprint as the plot it replaces. */
   .scorecard-chart p {
     display: flex;
     align-items: center;
     justify-content: center;
-    height: var(--chart-height);
+    height: {{ scorecard.index.observationHeight }}px;
     margin: 0;
     padding: 0 1em;
     border: 1px dotted var(--border-muted-color);
@@ -54,9 +52,9 @@ eleventyComputed:
     <h2>Station observations</h2>
     <p class="small-note">Observations use the lookback selected above for each variable.</p>
     <h3>Temperature</h3>
-    <div id="temperature_2m-obs" class="scorecard-chart"></div>
+    <div id="temperature_2m-obs" class="scorecard-chart"><p>Loading…</p></div>
     <h3>Precipitation</h3>
-    <div id="precipitation_surface-obs" class="scorecard-chart"></div>
+    <div id="precipitation_surface-obs" class="scorecard-chart"><p>Loading…</p></div>
   </section>
   <section id="station-details" class="content">
     <h2>Station details</h2>

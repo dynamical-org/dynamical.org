@@ -26,6 +26,13 @@ The shaded row shows the IFS ENS scores. The center of each track represents tha
 
 Compare lengths within a day. The scale varies with each day’s reference and magnifies small gaps, so lengths are not proportional to the differences. The first 80% of either half track covers gaps up to 15% of the reference error for ETS, HSS and FSS, or 30% for the other metrics. The remaining gaps up to the endpoint are spaced linearly. Nonzero bars have a 2.5 px minimum, capped at half the track width, and losses beyond the left end stop there. Gains use a stronger tone than losses.
 
+For a model and reference with scores at the same lead, let <var>e</var> be the model’s absolute distance from perfect and <var>r</var> be the ECMWF IFS ENS distance. When <var>r</var> > 0, let <var>g</var> = (<var>r</var> − <var>e</var>)/<var>r</var>, <var>u</var> = min(|<var>g</var>|, 1), and <var>k</var> = 0.15 for ETS, HSS and FSS or 0.30 otherwise. The fraction <var>f</var> of a half track is:
+
+- 0.8(<var>u</var>/<var>k</var>)<sup>0.6</sup> when <var>u</var> ≤ <var>k</var>
+- 0.8 + 0.2(<var>u</var> − <var>k</var>)/(1 − <var>k</var>) when <var>u</var> > <var>k</var>
+
+With half-track width <var>H</var>, a nonzero bar extends min(<var>H</var>, max(2.5 px, <var>Hf</var>)) from the center, right for positive <var>g</var> and left for negative <var>g</var>.
+
 | Mark | Meaning |
 | --- | --- |
 | Ring | Tied with IFS ENS. An eligible perfect tie appears without scale ticks when IFS ENS is perfect. |
@@ -36,7 +43,7 @@ Compare lengths within a day. The scale varies with each day’s reference and m
 | × | The model has a score, but IFS ENS is missing or already perfect and a bar cannot be drawn |
 | +&lt; or −&lt; before a value | Small nonzero bias |
 
-On country and state scorecards, the Sites column shows the fewest stations contributing to any scored day for that model, including scored days hidden at narrow widths. Hover over the count to see the daily totals. The contributing stations can differ by model and day. The Models section on each scorecard lists the models and their domains.
+On country and state scorecards, the Sites column shows the fewest stations contributing to any scored day for that model, including scored days hidden at narrow widths. Hover over the count to see the daily totals. The contributing stations can differ by model and day. The Models section on each scorecard links model names to their catalog data products.
 
 ## Data and forecasts
 
