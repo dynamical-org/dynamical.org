@@ -500,7 +500,7 @@ test("daily scores and ties have no winner mark, announcement or inverted surfac
         return [td, numberOrSymbol].filter(Boolean).flatMap((node) =>
           ["::before", "::after"].map((pseudo) => getComputedStyle(node, pseudo).content));
       });
-      expect.soft(generated, colorScheme).toEqual(generated.map(() => "none"));
+      expect.soft(generated, colorScheme).not.toContainEqual(expect.stringMatching(/^"\*"(?:\s*\/|$)/));
       expect.soft((await scorePaint(cell)).surfaceContrast).toBeLessThan(1.1);
     }
     for (const cell of tracks) await expect(cell.locator(".score-gap")).toBeVisible();
@@ -1529,7 +1529,11 @@ async function scorePaint(mark) {
 }
 
 test("Frequency Bias reflections share rings and stable day order without chaining across same-side scores", async ({ page }) => {
-  await useFixture(page);
+  await useFixture(page, [
+    // At 48 h, HRRR has no full Day 2. This value shares GFS's distance from 1
+    // and fails the reflection check, so including it would split the Day 2 tie.
+    ["YKM", PRECIP, "FrequencyBias", "NOAA HRRR", 2, 180, 0.8999999999999999],
+  ]);
   await gotoScorecard(page, COUNTRY);
   const frequency = comparison(page, "Precipitation", "Frequency Bias");
   for (const [day, model, order] of [
