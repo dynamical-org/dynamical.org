@@ -129,4 +129,9 @@ test("posthog is loaded on production", () => {
   assert.equal(init[0], KEY);
   assert.equal(init[1].api_host, "https://us.i.posthog.com");
   assert.equal(init[1].person_profiles, "identified_only");
+  // Only pageviews and track() events are sent; the high-volume automatic ones stay off.
+  assert.equal(init[1].autocapture, false);
+  assert.equal(init[1].capture_pageleave, false);
+  assert.equal(init[1].capture_performance.web_vitals, false);
+  assert.equal(init[1].enable_heatmaps, false);
 });
