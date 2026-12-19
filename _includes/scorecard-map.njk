@@ -1,0 +1,171 @@
+<style>
+  #map-container {
+    margin: 0 0 1.4rem;
+  }
+  #map-container > div {
+    display: grid;
+    place-items: center;
+    height: min(57vw, 30rem);
+  }
+  #map-container[data-state] > div {
+    height: min(46vw, 25rem);
+  }
+  #map-container:has(figcaption) > div {
+    height: min(48vw, 19rem);
+  }
+  #map-container figcaption {
+    text-align: center;
+  }
+  #map-container svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  #map-container .land {
+    fill: color-mix(in srgb, var(--text-color) 9%, var(--bg-color));
+    stroke: var(--muted-text);
+  }
+  #map-container .counties {
+    fill: none;
+    stroke: var(--muted-text);
+    stroke-opacity: 0.55;
+    stroke-width: 0.7;
+  }
+  #map-container path, #map-container circle {
+    vector-effect: non-scaling-stroke;
+  }
+  #map-container .stations {
+    fill: var(--link-color);
+  }
+  #map-container:has(figcaption) .stations {
+    stroke: var(--bg-color);
+    stroke-width: 1.5;
+  }
+  #map-container a:is(:hover, :focus-visible) path {
+    fill: color-mix(in srgb, var(--link-color) 28%, var(--bg-color));
+    stroke: var(--link-color);
+  }
+  #map-container a:is(:hover, :focus-visible) circle {
+    stroke: var(--text-color);
+    stroke-width: 2;
+  }
+</style>
+
+<figure id="map-container"{% if state %} data-state{% endif %}>
+  <div><p class="small-note" role="status">Loading map…</p></div>
+  {% if station %}
+    <figcaption class="small-note">{{ station.id }} · {{ station.latitude }}°, {{ station.longitude }}°</figcaption>
+  {% endif %}
+</figure>
+<script>
+  (() => {
+    const surface = document.querySelector("#map-container > div");
+    const status = surface.querySelector("p");
+    const atlas = "https://cdn.jsdelivr.net/npm/us-atlas@3/";
+    const width = 975;
+    const height = 610;
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = src;
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.append(script);
+      });
+    }
+
+    async function renderMap() {
+      await Promise.all([
+        loadScript("https://d3js.org/d3.v7.min.js"),
+        loadScript("https://unpkg.com/topojson-client@3"),
+      ]);
+      const svg = d3.create("svg:svg");
+
+      {% if state or station %}
+        const name = {% if station %}{{ station.state_name | dump | safe }}{% else %}{{ state.name | dump | safe }}{% endif %};
+        const abbr = {% if station %}{{ station.state_abbr | dump | safe }}{% else %}{{ state.abbr | dump | safe }}{% endif %};
+        const topology = await d3.json(atlas + "states-10m.json");
+        const shape = topojson.feature(topology, topology.objects.states).features.find(d => d.properties.name === name);
+        if (!shape) throw new Error("State geometry unavailable");
+
+        let projection = d3.geoIdentity().reflectY(true);
+        if (abbr === "AK") projection = d3.geoAlbersUsa();
+        if (abbr === "HI") projection = d3.geoMercator();
+        projection.fitSize([width, height], shape);
+        const path = d3.geoPath(projection);
+        const [[x0, y0], [x1, y1]] = path.bounds(shape);
+        const padding = 14;
+        svg.attr("viewBox", [x0 - padding, y0 - padding, x1 - x0 + 2 * padding, y1 - y0 + 2 * padding]);
+        svg.append("path").attr("class", "land").attr("d", path(shape));
+
+        {% if station %}
+          const station = {{ station | dump | safe }};
+          const point = projection([station.longitude, station.latitude]);
+          if (!point?.every(Number.isFinite)) throw new Error("Station location unavailable");
+          svg.attr("role", "img").attr("aria-label", station.name + " location in " + name);
+          svg.append("circle").attr("class", "stations")
+            .attr("cx", point[0]).attr("cy", point[1]).attr("r", 16);
+        {% else %}
+          svg.attr("role", "group").attr("aria-label", "Station map for " + name);
+          const counties = svg.append("g").attr("class", "counties").attr("aria-hidden", "true");
+          d3.json(atlas + "counties-10m.json").then(topology => {
+            const stateCode = String(shape.id).padStart(2, "0");
+            counties.selectAll("path")
+              .data(topojson.feature(topology, topology.objects.counties).features
+                .filter(county => String(county.id).padStart(5, "0").startsWith(stateCode)))
+              .join("path")
+              .attr("d", path);
+          }).catch(() => {});
+
+          const stations = {{ scorecard.index.stations | dump | safe }};
+          const points = stations.filter(station => station.state_abbr === abbr)
+            .map(station => ({ station, point: projection([station.longitude, station.latitude]) }))
+            .filter(({ point }) => point?.every(Number.isFinite));
+          svg.append("g").attr("class", "stations").selectAll("a").data(points).join("a")
+            .attr("href", ({ station }) => "/scorecard/station/" + station.id + "/")
+            .attr("aria-label", ({ station }) => station.name)
+            .append("circle").attr("r", 6)
+            .attr("cx", ({ point }) => point[0]).attr("cy", ({ point }) => point[1])
+            .append("title").text(({ station }) => station.name);
+        {% endif %}
+      {% else %}
+        const topology = await d3.json(atlas + "states-albers-10m.json");
+        const states = new Map({{ scorecard.index.states | dump | safe }}.map(state => [state.name, state.abbr]));
+        const path = d3.geoPath();
+        svg.attr("viewBox", [0, 0, width, height]).attr("role", "group").attr("aria-label", "United States station map");
+        svg.append("g").attr("class", "land").selectAll("a")
+          .data(topojson.feature(topology, topology.objects.states).features)
+          .join("a")
+          .attr("href", d => {
+            const abbr = states.get(d.properties.name);
+            return abbr ? "/scorecard/us-state/" + abbr.toLowerCase() + "/" : null;
+          })
+          .attr("aria-label", d => d.properties.name)
+          .append("path").attr("d", path)
+          .append("title").text(d => d.properties.name);
+
+        const projection = d3.geoAlbersUsa().scale(1300).translate([487.5, 305]);
+        const stations = {{ scorecard.index.stations | dump | safe }};
+        svg.append("g").attr("class", "stations").attr("aria-hidden", "true").attr("pointer-events", "none")
+          .selectAll("circle").data(stations.map(d => projection([d.longitude, d.latitude])).filter(Boolean))
+          .join("circle").attr("cx", d => d[0]).attr("cy", d => d[1]).attr("r", 3);
+      {% endif %}
+
+      // Loading, success and failure use the same space above the jump targets.
+      surface.replaceChildren(svg.node());
+    }
+
+    renderMap().catch(() => {
+      const link = document.createElement("a");
+      {% if station %}
+        link.href = "#station-details";
+        link.textContent = "See station details";
+      {% else %}
+        link.href = "#scorecard-stations";
+        link.textContent = "Browse stations";
+      {% endif %}
+      status.replaceChildren("Map unavailable. ", link, ".");
+    });
+  })();
+</script>

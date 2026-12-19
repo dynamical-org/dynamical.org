@@ -10,11 +10,35 @@ permalink: /scorecard/metrics/
 
 # How Metrics Are Computed
 
-Scorecard metrics compare forecast values against surface observations at each station and lead time. All metrics are computed over daily lead-time bins and averaged across initialization times within the selected window (90 or 180 days).
+Scorecard metrics compare forecast values against surface observations at each station and lead time. All metrics use daily lead-time bins and the initialization times within the selected lookback of 7, 14, 30, 90 or 180 days.
+
+## Reading the scorecard tables
+
+Day 0 is the first 24 hours after initialization. Day 1 is the following 24 hours. Rank averages each model’s gaps from IFS ENS on Days 0 and 1 and requires both comparisons. Ties share a rank.
+
+The shaded row shows the IFS ENS scores. The center of each track represents that day’s IFS ENS score. Bars extend right toward the metric’s perfect value and left toward twice the IFS ENS distance from perfect. For example, with an IFS ENS RMSE of 2 °C, the right end is 0 °C and the left end is 4 °C. With IFS ENS at 0.6 ETS, the right end is 1 and the left end is 0.2.
+
+Compare lengths within a day. The scale varies with each day’s reference and magnifies small gaps, so lengths are not proportional to the differences. Very small gaps can give bars of the same length. The strongest tone marks the best scores, followed by other gains and then losses. Underlined IFS ENS scores are best.
+
+| Mark | Meaning |
+| --- | --- |
+| Ring | Tied with IFS ENS |
+| Slash on a bar | Score beyond the left end |
+| — in the rank column | Unranked |
+| — in a day column | Beyond the full-day forecast horizon |
+| · | Score unavailable |
+| × | The IFS ENS score is missing or perfect |
+| +&lt; or −&lt; before a value | Small nonzero bias |
+
+The Sites column shows the fewest stations contributing to any scored day for that model, including scored days hidden at narrow widths. Hover over the count to see the daily totals. The contributing stations can differ by model and day. The Models section on each scorecard lists the models and their domains.
+
+## Data and forecasts
+
+Station and observation data are from [asos-parquet](/catalog/asos-parquet/). See the [observation data details](/scorecard/observation-data/).
 
 Deterministic metrics (RMSE, MAE, Bias, ETS, Frequency Bias, HSS, FSS) are applied to the ensemble mean for ensemble models, or directly for deterministic models. The scorecard publishes CRPS only for ensembles with individual members. Point forecasts and products that provide only an ensemble mean are excluded from CRPS.
 
-For precipitation, both forecast and observed values are first resampled to 6-hour averages before any metric is computed.
+For precipitation, both forecast and observed values are resampled to 6-hour mean rates before any metric is computed. Precipitation MAE, Bias and CRPS are shown in mm/h.
 
 ## RMSE (Root Mean Square Error)
 
@@ -142,13 +166,13 @@ def fss(forecast, observed):
     return 1 - mse / ref
 ```
 
-## Model-Calibrated Metrics
+<h2 id="model-calibrated-metrics">Model-Calibrated Metrics</h2>
 
 Raw scores are the default. Temperature also has model-calibrated variants (RMSE_bc, MAE_bc, CRPS_bc) that apply a mean shift before scoring. The scorecard offers Bias only for raw forecasts.
 
 NWP grid cells represent area-averages, but weather stations measure point values. A station in the upland corner of a grid cell can systematically read cooler than the cell average.
 
-The correction is each model's mean forecast error (forecast minus observed) at a station over a recent 180-day window, pooled across all lead times.
+The correction is each model's mean forecast error (forecast minus observed) at a station over a rolling 180-day window, pooled across all lead times.
 
 ```
 correction = mean(forecast - observed)  # per station, per model, 180 days
@@ -156,7 +180,7 @@ correction = mean(forecast - observed)  # per station, per model, 180 days
 
 The correction is subtracted from every forecast value before scoring. For an ensemble, subtracting the same offset from every member leaves the spread unchanged. The shift can remove persistent forecast bias as well as the systematic mismatch between the model grid cell and the station.
 
-Daily updates recompute recent scores as observations arrive. For models scored in these updates, some observations used for scoring can also have contributed to fitting the correction. Historical backfills fit the correction using observations from before each batch.
+Daily updates recompute recent scores as observations arrive. The rolling correction for these updates can use observations from the period being scored. Historical backfills fit the correction using observations from before each batch.
 
 Model-calibrated metrics are available for temperature only. Precipitation bias is multiplicative rather than additive, so a constant offset correction does not apply.
 

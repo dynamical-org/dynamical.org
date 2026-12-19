@@ -627,7 +627,7 @@ function dayColumn(cell, day) {
 }
 
 function timetable(panel, aggregate, windowDays) {
-  const { title, unit, signed, config, hasScores, modelsByRank } = panel;
+  const { title, unit, config, hasScores, modelsByRank } = panel;
   const wrapper = element("div");
   wrapper.className = "scorecard-table";
   if (!hasScores) {
@@ -639,7 +639,7 @@ function timetable(panel, aggregate, windowDays) {
   }
   const id = title.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "");
   const table = element("table");
-  table.setAttribute("aria-describedby", `${id}-scale`);
+  table.setAttribute("aria-describedby", `scorecard-scale ${id}-target`);
   table.append(element("caption", title));
   const columns = table.createTHead().insertRow();
   const rankHeader = header("#", "col");
@@ -672,13 +672,9 @@ function timetable(panel, aggregate, windowDays) {
     if (aggregate) row.append(countCell(scores));
   }
   const target = config.unitless ? config.perfect : `${config.perfect} ${unit}`;
-  const left = config.direction === "lower"
-    ? "Left is twice the IFS ENS error"
-    : `Left is twice as far from ${target} as IFS ENS`;
-  const scale = element("p", `${left}, center is IFS ENS, right is perfect (${target}). Small gaps are enlarged.`);
-  if (signed) scale.append(" A sign before < marks a small nonzero bias.");
-  scale.id = `${id}-scale`;
-  wrapper.append(table, scale);
+  const perfect = element("p", `Perfect · ${target}`);
+  perfect.id = `${id}-target`;
+  wrapper.append(table, perfect);
   return wrapper;
 }
 

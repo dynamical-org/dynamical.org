@@ -26,6 +26,128 @@ async function expectScores(table) {
   await expect(firstScore(table)).toBeVisible({ timeout: 90_000 });
 }
 
+test("a late top map keeps the table jump steady and links through to the station", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page);
+  let release;
+  const delayed = new Promise((resolve) => { release = resolve; });
+  await page.route("**/us-atlas@3/states-albers-10m.json", async (route) => {
+    await delayed;
+    await route.continue();
+  });
+
+  const map = page.locator("#map-container");
+  const scores = comparison(page, "Temperature", "RMSE");
+  try {
+    await gotoScorecard(page, COUNTRY);
+    await expectScores(scores);
+    const jump = page.getByRole("navigation", { name: "On this scorecard" })
+      .getByRole("link", { name: "Temperature", exact: true });
+    await jump.focus();
+    await jump.press("Enter");
+    await expect(page).toHaveURL(/#temperature-rmse$/);
+    await expect(map.getByRole("link", { name: "Washington", exact: true })).toHaveCount(0);
+    const before = await scores.boundingBox();
+    const loading = await map.boundingBox();
+    expect.soft(loading.y).toBeLessThan(before.y);
+    release();
+    await expect(map.getByRole("link", { name: "Washington", exact: true })).toBeVisible();
+    expect.soft((await scores.boundingBox()).y).toBeCloseTo(before.y, 0);
+    expect((await map.boundingBox()).height).toBeCloseTo(loading.height, 0);
+  } finally {
+    release();
+  }
+  expect((await map.boundingBox()).y).toBeLessThan((await scores.boundingBox()).y);
+  expect((await page.locator("#station-list").boundingBox()).y).toBeGreaterThan((await scores.boundingBox()).y);
+
+  const washington = map.getByRole("link", { name: "Washington", exact: true });
+  await washington.scrollIntoViewIfNeeded();
+  await washington.click();
+  await expect(page).toHaveURL(new RegExp(WASHINGTON + "$"));
+  await expectScores(scores);
+  expect((await map.boundingBox()).y).toBeLessThan((await scores.boundingBox()).y);
+  expect((await page.locator("#station-list").boundingBox()).y).toBeGreaterThan((await scores.boundingBox()).y);
+
+  const yakima = map.getByRole("link", { name: /Yakima/i });
+  await yakima.scrollIntoViewIfNeeded();
+  await yakima.click();
+  await expect(page).toHaveURL(new RegExp(YAKIMA + "$"));
+  await expect(map.getByRole("img", { name: /Yakima/i })).toBeVisible();
+  await expectScores(scores);
+  expect((await map.boundingBox()).y).toBeLessThan((await scores.boundingBox()).y);
+  for (const section of ["Station observations", "Station details"]) {
+    const heading = page.getByRole("heading", { name: section });
+    expect((await heading.boundingBox()).y).toBeGreaterThan((await scores.boundingBox()).y);
+  }
+});
+
+test("when the map fails, phone scores and a compact key stay readable with methods one click away", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.route("**/us-atlas@3/states-albers-10m.json", (route) => route.abort());
+  await useFixture(page);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  await expectScores(rmse);
+  const map = page.locator("#map-container");
+  await expect.soft(map.locator("svg")).toHaveCount(0, { timeout: 2_000 });
+  const directory = map.getByRole("link");
+  await expect.soft(directory).toBeVisible({ timeout: 2_000 });
+  if (await directory.isVisible()) {
+    await directory.click();
+    await expect(page).toHaveURL(/#scorecard-stations$/);
+  }
+
+  const methods = page.locator('#forecast-comparison a[href="/scorecard/metrics/"]').first();
+  const nav = page.getByRole("navigation", { name: "On this scorecard" });
+  const caption = await rmse.locator("caption").boundingBox();
+  const navBox = await nav.boundingBox();
+  expect.soft((await methods.boundingBox()).y).toBeLessThan(caption.y);
+  expect.soft(caption.y - navBox.y - navBox.height).toBeLessThan(105);
+  await expect.soft(rmse).toHaveAccessibleDescription(/within a day.*twice.*IFS ENS.*perfect.*0 °C/i, { timeout: 2_000 });
+
+  const contrasts = await rmse.evaluate((table) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const luminance = (...layers) => {
+      ctx.clearRect(0, 0, 1, 1);
+      for (const layer of layers) {
+        ctx.fillStyle = layer;
+        ctx.fillRect(0, 0, 1, 1);
+      }
+      const channels = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3);
+      const [r, g, b] = Array.from(channels, (byte) => {
+        const srgb = byte / 255;
+        return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    const bg = getComputedStyle(document.body).backgroundColor;
+    const mark = table.querySelector('[data-direction="worse"]');
+    const track = getComputedStyle(mark.parentElement).backgroundColor;
+    const fill = getComputedStyle(mark).backgroundColor;
+    const reference = table.querySelector("[data-reference]");
+    const text = (selector) => getComputedStyle(reference.querySelector(selector)).color;
+    const band = getComputedStyle(reference).backgroundColor;
+    return {
+      loss: ratio(luminance(bg, track, fill), luminance(bg, track)),
+      track: ratio(luminance(bg, track), luminance(bg)),
+      sites: ratio(luminance(bg, band, text("td:last-child")), luminance(bg, band)),
+    };
+  });
+  expect.soft(contrasts.loss).toBeGreaterThanOrEqual(3);
+  expect.soft(contrasts.track).toBeGreaterThanOrEqual(1.5);
+  expect.soft(contrasts.sites).toBeGreaterThanOrEqual(4.5);
+  await methods.click();
+  await expect(page).toHaveURL(/\/scorecard\/metrics\/$/);
+  await expect(page.getByRole("heading", { name: /read.*tables/i })).toBeVisible({ timeout: 2_000 });
+  expect(errors).toEqual([]);
+});
+
 test("primary comparisons stack at article width while secondary scores fit side by side", async ({ page }) => {
   await gotoScorecard(page, COUNTRY);
   const rmse = comparison(page, "Temperature", "RMSE");
@@ -247,7 +369,7 @@ test("Washington station means, coverage and first-48-hour ranks agree with inde
     const table = comparison(page, variable, metric, series);
     await expectScores(table);
     const rate = variable === "Precipitation" && metric === "MAE";
-    if (rate) await expect(table).toHaveAccessibleDescription(/right is perfect \(0 mm\/h\)/);
+    if (rate) await expect(table).toHaveAccessibleDescription(/right is perfect.*Perfect · 0 mm\/h/i);
     const decimals = variable === "Temperature" ? 2 : 3;
     const counts = [];
     const ref = /IFS ENS.*reference/i;
@@ -604,7 +726,7 @@ test("rate conversion and distance from a target preserve the signed scores and 
   await expect(dayCell(ets, "GFS", 9)).toHaveAccessibleName(/^0\.000.*equal to IFS ENS.*best/i);
 
   const frequency = comparison(page, "Precipitation", "Frequency Bias");
-  await expect(frequency).toHaveAccessibleDescription(/twice as far from 1.*right is perfect \(1\)/i);
+  await expect(frequency).toHaveAccessibleDescription(/twice as far from perfect.*right is perfect.*Perfect · 1$/i);
   await expect(dayCell(frequency, "GFS", 0)).toHaveAccessibleName(/^567\.00.*565\.9 score points worse.*beyond the scale/);
   await expect(dayCell(frequency, "GEFS", 0)).toHaveAccessibleName(/^1\.10.*0\.003 score points worse/);
   await expect(dayCell(frequency, reference, 0)).toHaveAccessibleName(/^0\.90.*best/i);
@@ -613,7 +735,7 @@ test("rate conversion and distance from a target preserve the signed scores and 
   await expect(dayCell(frequency, reference, 3).locator(":scope > :first-child")).toHaveText("567.00");
 
   const bias = comparison(page, "Precipitation", "Bias");
-  await expect(bias).toHaveAccessibleDescription(/twice as far from 0 mm\/h.*right is perfect \(0 mm\/h\)/i);
+  await expect(bias).toHaveAccessibleDescription(/twice as far from perfect.*right is perfect.*Perfect · 0 mm\/h/i);
   await expect(dayCell(bias, "GFS", 0)).toHaveAccessibleName(/^−<0\.0001 mm\/h.*worse/);
   await expect(dayCell(bias, "GEFS", 0)).toHaveAccessibleName(/^\+<0\.0001 mm\/h.*worse/);
   await expect(dayCell(bias, reference, 0)).toHaveAccessibleName(/^0\.0000.*best/i);
@@ -652,7 +774,7 @@ test("an unavailable bar still exposes the score, distance and any comparable ga
   await expect(dayCell(raw, "GFS", 2)).toHaveAccessibleName(/100% better.*Perfect score.*Best/);
 
   const ets = comparison(page, "Precipitation", "ETS");
-  await expect(ets).toHaveAccessibleDescription(/twice as far from 1.*right is perfect \(1\).*Small gaps are enlarged/i);
+  await expect(ets).toHaveAccessibleDescription(/twice as far from perfect.*right is perfect.*gaps are enlarged.*Perfect · 1$/i);
   await expect(dayCell(ets, "GFS", 0)).toHaveAccessibleName(/−0\.300.*0\.29 score points worse.*1\.3 score points from perfect/i);
 
   await expect(dayCell(bias, "GFS", 1)).toHaveAccessibleName(/^−0\.0072 mm\/h.*0\.007236 mm\/h from perfect/i);
@@ -935,7 +1057,7 @@ test("signed temperature Bias uses the same distance from zero for station and a
   const bias = comparison(page, "Temperature", "Bias");
   for (const path of [COUNTRY, YAKIMA]) {
     await gotoScorecard(page, path);
-    await expect(bias).toHaveAccessibleDescription(/twice as far from 0 °C.*right is perfect \(0 °C\)/i);
+    await expect(bias).toHaveAccessibleDescription(/twice as far from perfect.*right is perfect.*Perfect · 0 °C/i);
     const better = dayCell(bias, "GFS", 1);
     await expect(better).toHaveAccessibleName(/−0\.20 °C.*0\.6 °C better.*0\.2 °C from perfect/i);
     expectDirectionalBar(await measureBar(better), "better", 0.8 + 0.2 * (0.75 - 0.3) / 0.7);
