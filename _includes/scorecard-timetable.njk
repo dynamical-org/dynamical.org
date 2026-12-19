@@ -336,7 +336,7 @@
   </label>
 {% endmacro %}
 
-<section id="forecast-comparison" aria-label="Forecast comparison">
+<section id="forecast-comparison" aria-label="Forecast comparison"{% if not station %} tabindex="-1"{% endif %}>
   <fieldset>
     {% if station %}
       <legend class="visually-hidden">Lookback for scores and observations</legend>

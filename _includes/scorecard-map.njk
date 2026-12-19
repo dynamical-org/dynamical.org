@@ -1,6 +1,19 @@
 <style>
   #map-container {
+    position: relative;
     margin: 0 0 1.4rem;
+  }
+  #map-container > a {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    padding: 0.4rem 0.8rem;
+    background: var(--bg-color);
+    outline: 2px solid var(--link-color);
+    border-radius: var(--radius-sm);
+  }
+  #map-container > a:not(:focus) {
+    clip-path: inset(50%);
   }
   #map-container > div {
     display: grid;
@@ -52,6 +65,9 @@
 </style>
 
 <figure id="map-container"{% if state %} data-state{% endif %}>
+  {% if not station %}
+    <a href="#forecast-comparison">Skip to forecast comparison</a>
+  {% endif %}
   <div><p class="small-note" role="status">Loading map…</p></div>
   {% if station %}
     <figcaption class="small-note">{{ station.id }} · {{ station.latitude }}°, {{ station.longitude }}°</figcaption>
@@ -133,7 +149,7 @@
         const topology = await d3.json(atlas + "states-albers-10m.json");
         const states = new Map({{ scorecard.index.states | dump | safe }}.map(state => [state.name, state.abbr]));
         const path = d3.geoPath();
-        svg.attr("viewBox", [0, 0, width, height]).attr("role", "group").attr("aria-label", "United States station map");
+        svg.attr("viewBox", [0, 0, width, height]).attr("role", "group").attr("aria-label", "Map of states with scorecards");
         svg.append("g").attr("class", "land").selectAll("a")
           .data(topojson.feature(topology, topology.objects.states).features)
           .join("a")
