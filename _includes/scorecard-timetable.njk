@@ -45,6 +45,9 @@
     gap: 2rem;
     margin: 1.8rem 0;
   }
+  .scorecard-primary {
+    margin-top: 1rem;
+  }
   .scorecard-tables {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 36rem), 1fr));
     gap: 1.8rem;
@@ -60,8 +63,11 @@
   .scorecard-table {
     container: scorecard-table / inline-size;
     --rule: color-mix(in srgb, var(--text-color) 16%, transparent);
-    --worse: color-mix(in srgb, var(--text-color) 48%, var(--bg-color));
+    --worse: color-mix(in srgb, var(--text-color) 51%, var(--bg-color));
     --better: color-mix(in srgb, var(--text-color) 74%, var(--bg-color));
+    --track: color-mix(in srgb, var(--text-color) 6%, transparent);
+    --reference: var(--surface-muted);
+    --label: var(--muted-text);
     --winner-surface: color-mix(in srgb, var(--text-color) 82%, var(--bg-color));
     --place-width: 2.6rem;
     --model-width: 11rem;
@@ -69,6 +75,15 @@
     --row-height: 2.6rem;
     --mark-height: 6px;
     font-size: 1.2rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    .scorecard-table {
+      --worse: color-mix(in srgb, var(--text-color) 64%, var(--bg-color));
+      --better: color-mix(in srgb, var(--text-color) 83%, var(--bg-color));
+      --track: color-mix(in srgb, var(--text-color) 21%, transparent);
+      --reference: color-mix(in srgb, var(--text-color) 12%, var(--bg-color));
+      --label: color-mix(in srgb, var(--text-color) 28%, var(--muted-text));
+    }
   }
   .scorecard-tables .scorecard-table {
     --place-width: 2.3rem;
@@ -98,7 +113,7 @@
   .scorecard-table caption small {
     display: none;
     margin-inline-start: 0.65rem;
-    color: var(--muted-text);
+    color: var(--label);
     font-weight: 500;
   }
   .scorecard-table :is(th, td) {
@@ -111,7 +126,7 @@
   .scorecard-table thead th {
     border-top: 1px solid var(--rule);
     font-weight: 500;
-    color: var(--muted-text);
+    color: var(--label);
   }
   .scorecard-table thead tr:first-child > th:first-child,
   .scorecard-table th[scope="row"] {
@@ -122,14 +137,14 @@
   }
   .scorecard-table th small {
     display: block;
-    color: var(--muted-text);
+    color: var(--label);
     font-size: 0.9em;
   }
   .scorecard-table thead tr:first-child > th:last-child:not([data-day]),
   .scorecard-table td:last-child:not([data-day]) {
     width: var(--sites-width);
     font-size: 0.9em;
-    color: var(--muted-text);
+    color: var(--label);
     overflow-wrap: normal;
   }
   .scorecard-table th[scope="colgroup"] {
@@ -143,7 +158,7 @@
   }
   .scorecard-table [data-place] {
     padding-inline: 0;
-    color: var(--muted-text);
+    color: var(--label);
     white-space: nowrap;
     font-size: 0.95em;
   }
@@ -177,7 +192,7 @@
     text-underline-offset: 0.2em;
   }
   .scorecard-table [data-reference] {
-    background: var(--surface-muted);
+    background: var(--reference);
   }
   .scorecard-table [data-reference] > th {
     font-weight: 600;
@@ -189,7 +204,7 @@
     padding-inline: 0.1rem;
   }
   .scorecard-table td[data-day]:not([data-best]) {
-    color: var(--muted-text);
+    color: var(--label);
   }
   .scorecard-table mark,
   .scorecard-table [data-reference] [data-best] > strong {
@@ -210,7 +225,7 @@
     top: 50%;
     height: var(--mark-height);
     transform: translateY(-50%);
-    background: color-mix(in srgb, var(--text-color) 6%, transparent);
+    background: var(--track);
     color: var(--worse);
   }
   .scorecard-table [data-best] .score-gap {
@@ -219,7 +234,7 @@
     box-shadow: 0 0 0 2px var(--winner-surface);
     --gap-ink: var(--bg-color);
     --gap-paper: var(--winner-surface);
-    --end-tone: 55%;
+    --gap-center: color-mix(in srgb, var(--gap-ink) 85%, var(--gap-paper));
   }
   .score-gap::before, .score-gap::after {
     content: "";
@@ -229,12 +244,12 @@
   .score-gap::before {
     inset: -1px auto -1px 100%;
     width: 0.75px;
-    background: color-mix(in srgb, var(--gap-ink, var(--text-color)) var(--end-tone, 36%), var(--gap-paper, var(--bg-color)));
+    background: color-mix(in srgb, var(--gap-ink, var(--text-color)) 55%, var(--gap-paper, var(--bg-color)));
   }
   .score-gap:not([data-unscaled])::after {
     inset: -2px auto -2px 50%;
     width: 0.875px;
-    background: color-mix(in srgb, var(--gap-ink, var(--muted-text)) 85%, var(--gap-paper, var(--bg-color)));
+    background: var(--gap-center, var(--muted-text));
   }
   .score-gap[data-unscaled]::before,
   .score-gap[data-unscaled]::after {
@@ -280,7 +295,7 @@
   }
   .scorecard-table p {
     margin: 0.45rem 0 0;
-    color: var(--muted-text);
+    color: var(--label);
     font-size: 1.1rem;
   }
   .scorecard-tables th[data-day] button span {
@@ -422,7 +437,7 @@
   </label>
 {% endmacro %}
 
-<section id="forecast-comparison" aria-label="Forecast comparison">
+<section id="forecast-comparison" aria-label="Forecast comparison"{% if not station %} tabindex="-1"{% endif %}>
   <fieldset>
     {% if station %}
       <legend class="visually-hidden">Lookback for scores and observations</legend>
@@ -450,56 +465,25 @@
     </ul>
   </nav>
   <p class="small-note">
-    Day 0 is the first 24 hours after initialization. Tables start in Days 0–1 order because every model covers them.
-    Select a place or day heading to put the best forecasts first in all tables.
-    Places include all days in the range, even hidden days.
+    <span id="scorecard-scale">Compare within a day. Left is twice as far from perfect as IFS ENS (center), and right is perfect. Small gaps are enlarged.</span>
+    <a href="/scorecard/metrics/">Scorecard methods</a>
   </p>
-  <p class="small-note">
-    The shaded row shows the IFS ENS scores. Right is better and left is worse than IFS ENS.
-    Compare bar lengths within a day, since the scale depends on that day’s IFS ENS score. A ring is a tie.
-    Tone is strongest for best scores, then other gains, then losses.
-    Slashes mark scores beyond the left end.
-  </p>
-  <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 5, 6 and 9 at this width.</p>
   <h2 class="visually-hidden">Primary scores</h2>
   <div class="scorecard-primary">
     <div id="temperature-rmse"><p role="status">Loading…</p></div>
     <div id="precipitation-ets"><p role="status">Loading…</p></div>
   </div>
-  <p class="small-note">
-    Places use average scores for ETS, HSS and FSS, with only exact ties sharing a place.
-    For error and bias metrics, places use average daily distance from perfect. A model shares a place
-    when its average distance ties or is less than 1% higher than the first model’s in that place.
-    The next distinct place follows consecutively after a tie.
-  </p>
-  <p class="small-note">
-    — in a place column means the forecast ends early or a score is missing in that range. In day columns, — means beyond the
-    full-day forecast horizon, · means score unavailable, and × means the IFS ENS score is missing or perfect.
-  </p>
-  {% if not station %}
-    <p class="small-note">Sites shows the fewest stations contributing on any scored day for that model. Station sets can differ by model and day.</p>
-  {% endif %}
+  <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 5, 6 and 9 at this width.</p>
   <p id="scorecard-coverage" class="small-note" hidden><a href="#model-key">See model domains</a>.</p>
-  <p class="small-note">
-    Station and observation data are from
-    <a href="/catalog/asos-parquet/">asos-parquet</a>. See
-    <a href="/scorecard/observation-data/">observation data details</a> and
-    <a href="/scorecard/metrics/">how metrics are computed</a>.
-  </p>
   <section aria-labelledby="temperature">
     <h2 id="temperature">More temperature scores</h2>
-    <p class="small-note">Raw RMSE appears above, with model-calibrated RMSE below. Model calibration subtracts each model’s recent mean error at each station. Recent scores can share observations with the calibration period.
-      <a href="/scorecard/metrics/">How calibration works</a>.
+    <p class="small-note">
+      The <a href="/scorecard/metrics/#model-calibrated-metrics">rolling temperature correction</a> can use observations from the period being scored.
     </p>
     <div id="temperature-tables" class="scorecard-tables"></div>
   </section>
   <section aria-labelledby="precipitation">
     <h2 id="precipitation">More precipitation scores</h2>
-    <p class="small-note">
-      ETS measures forecasts of a 6-hour mean precipitation rate of 0.1 mm/h or higher.
-      Precipitation MAE, Bias and CRPS are shown in mm/h.
-      CRPS uses only ensembles with individual members. Other metrics use the ensemble mean or the point forecast.
-    </p>
     <div id="precipitation-tables" class="scorecard-tables"></div>
   </section>
   <section id="model-key" class="content">

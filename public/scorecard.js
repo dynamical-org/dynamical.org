@@ -694,7 +694,7 @@ function orderButton(value, label) {
 }
 
 function timetable(panel, aggregate, windowDays, order) {
-  const { title, unit, signed, config, hasScores, places } = panel;
+  const { title, unit, config, hasScores, places } = panel;
   const wrapper = element("div");
   wrapper.className = "scorecard-table";
   if (!hasScores) {
@@ -788,7 +788,8 @@ function timetable(panel, aggregate, windowDays, order) {
     activeHeader.setAttribute("aria-sort", day === null ? "ascending" : daySortDirection[config.direction]);
     activeHeader.firstElementChild.setAttribute("aria-pressed", "true");
     table.dataset.order = nextOrder;
-    table.setAttribute("aria-describedby", day === null ? `${id}-scale` : `${id}-scale scorecard-day-order`);
+    const dayDescription = day === null ? "" : "scorecard-day-order ";
+    table.setAttribute("aria-describedby", `${dayDescription}scorecard-scale ${id}-target`);
     compactOrder.textContent = day !== null && !COMPACT_DAYS.has(day) ? dayOrderLabel(day) : "";
     const ranked = day === null ? places.byRange.get(nextOrder) : places.byDay(day);
     const placed = new Set(ranked);
@@ -798,13 +799,9 @@ function timetable(panel, aggregate, windowDays, order) {
   tableOrders.set(table, reorder);
   reorder(order);
   const target = config.unitless ? config.perfect : `${config.perfect} ${unit}`;
-  const left = config.direction === "lower"
-    ? "Left is twice the IFS ENS error"
-    : `Left is twice as far from ${target} as IFS ENS`;
-  const scale = element("p", `${left}, center is IFS ENS, right is perfect (${target}). Small gaps are enlarged.`);
-  if (signed) scale.append(" A sign before < marks a small nonzero bias.");
-  scale.id = `${id}-scale`;
-  wrapper.append(table, scale);
+  const perfect = element("p", `Perfect · ${target}`);
+  perfect.id = `${id}-target`;
+  wrapper.append(table, perfect);
   return wrapper;
 }
 
