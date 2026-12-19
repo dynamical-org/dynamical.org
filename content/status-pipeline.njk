@@ -23,6 +23,9 @@ pageStylesheet: /pipeline.css
         </select>
       </label>
     </p>
+    <p data-slot="mirror-control" hidden>
+      <label><input type="checkbox"> Show additional mirrors</label>
+    </p>
   {% endcall %}
 
   <div class="md-toc-rail" data-slot="pipeline-toc-rail" hidden>
@@ -48,6 +51,11 @@ pageStylesheet: /pipeline.css
   {{ tocCSS | safe }}
   [data-slot="pipeline-toc"] .toc-h2 > ul { display: block; }
   [data-slot="pipeline-toc"] .toc-h3 > a { white-space: normal; }
+  [data-slot="mirror-control"] label { white-space: nowrap; }
+  [data-slot="mirror-control"] input {
+    accent-color: var(--link-color);
+    vertical-align: middle;
+  }
 </style>
 <script>{{ tocJS | safe }}</script>
 <script type="module" src="/pipeline.mjs?v={{ "public/pipeline.mjs" | fileHash }}"></script>
