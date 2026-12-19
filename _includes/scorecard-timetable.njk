@@ -40,6 +40,32 @@
   }
   .scorecard-primary {
     margin-top: 1rem;
+    margin-bottom: 1rem;
+  }
+  #scorecard-formula {
+    line-height: 1.35;
+  }
+  #scorecard-formula figcaption {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.4rem;
+    max-width: 64ch;
+    margin-bottom: 0.45rem;
+  }
+  #scorecard-formula figcaption span:nth-child(2) {
+    text-align: center;
+  }
+  #scorecard-formula figcaption span:last-child {
+    text-align: end;
+  }
+  #scorecard-formula p {
+    margin: 0;
+  }
+  #scorecard-formula sup {
+    line-height: 0;
+  }
+  #scorecard-formula p > span {
+    display: inline-block;
   }
   .scorecard-tables {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 36rem), 1fr));
@@ -61,7 +87,6 @@
     --track: color-mix(in srgb, var(--text-color) 6%, transparent);
     --reference: var(--surface-muted);
     --label: var(--muted-text);
-    --winner-surface: color-mix(in srgb, var(--text-color) 82%, var(--bg-color));
     --place-width: 2.6rem;
     --model-width: 11rem;
     --sites-width: 6.7rem;
@@ -201,12 +226,9 @@
   }
   .scorecard-table td[data-day] {
     padding-inline: 0.1rem;
-  }
-  .scorecard-table td[data-day]:not([data-best]) {
     color: var(--label);
   }
-  .scorecard-table mark,
-  .scorecard-table [data-best] > strong {
+  .scorecard-table mark {
     padding-inline: 0.12em;
     border-radius: var(--radius-sm);
     background: var(--text-color);
@@ -227,13 +249,22 @@
     background: var(--track);
     color: var(--worse);
   }
-  .scorecard-table [data-best] .score-gap {
-    border-radius: 1px;
-    background: var(--winner-surface);
-    box-shadow: 0 0 0 2px var(--winner-surface);
-    --gap-ink: var(--bg-color);
-    --gap-paper: var(--winner-surface);
-    --gap-center: color-mix(in srgb, var(--gap-ink) 85%, var(--gap-paper));
+  .scorecard-table [data-best]:has(.score-gap)::after,
+  .scorecard-table [data-best] > span:not(.score-gap):first-child::after {
+    content: "*" / "";
+    display: inline-block;
+    font-family: Arial, sans-serif;
+    font-size: 1.1rem;
+    line-height: 0;
+  }
+  .scorecard-table [data-best]:has(.score-gap)::after {
+    position: absolute;
+    top: calc(50% - var(--mark-height) / 2 - 2px);
+    left: calc(50% + 4px);
+    transform: translateX(-50%);
+  }
+  .scorecard-table [data-best] > span:not(.score-gap):first-child::after {
+    margin-inline-start: 0.1em;
   }
   .score-gap::before, .score-gap::after {
     content: "";
@@ -243,12 +274,12 @@
   .score-gap::before {
     inset: -1px auto -1px 100%;
     width: 0.75px;
-    background: color-mix(in srgb, var(--gap-ink, var(--text-color)) 55%, var(--gap-paper, var(--bg-color)));
+    background: color-mix(in srgb, var(--text-color) 55%, var(--bg-color));
   }
   .score-gap:not([data-unscaled])::after {
     inset: -2px auto -2px 50%;
     width: 0.875px;
-    background: var(--gap-center, var(--muted-text));
+    background: var(--muted-text);
   }
   .score-gap[data-unscaled]::before,
   .score-gap[data-unscaled]::after {
@@ -257,7 +288,7 @@
   .score-gap:has([data-perfect])::before {
     inset-block: -2px;
     z-index: 1;
-    background: var(--gap-ink, var(--text-color));
+    background: var(--text-color);
   }
   .score-gap > span {
     position: absolute;
@@ -277,11 +308,8 @@
     transform: translate(-50%, -50%);
     border: 1px solid currentColor;
     border-radius: 50%;
-    background: var(--gap-paper, var(--bg-color));
+    background: var(--bg-color);
     color: var(--better);
-  }
-  [data-best] .score-gap > span {
-    color: var(--gap-ink);
   }
   .score-gap [data-clipped]::after {
     content: "";
@@ -289,7 +317,7 @@
     inset-block: -1px;
     left: 2px;
     width: 1.5px;
-    background: var(--gap-paper, var(--bg-color));
+    background: var(--bg-color);
     transform: skewX(-27deg);
   }
   .scorecard-table p {
@@ -461,18 +489,40 @@
       {% else %}
         <li><a href="#scorecard-stations">Stations</a></li>
       {% endif %}
+      <li><a href="/scorecard/metrics/">Methods</a></li>
     </ul>
   </nav>
-  <p class="small-note">
-    Day 0 is the first 24 hours after initialization. Select a range or day heading to sort all tables.
-    <span id="scorecard-scale">Compare within a day. Left is twice as far from perfect as IFS ENS (center), and right is perfect. Small gaps are enlarged.</span>
-    <a href="/scorecard/metrics/">Scorecard methods</a>
-  </p>
   <h2 class="visually-hidden">Primary scores</h2>
   <div class="scorecard-primary">
     <div id="temperature-rmse"><p role="status">Loading…</p></div>
     <div id="precipitation-ets"><p role="status">Loading…</p></div>
   </div>
+  <figure id="scorecard-formula" class="small-note" aria-label="Score scale">
+    <figcaption id="scorecard-scale">
+      <span>Left · Twice reference error</span>
+      <span>Center · IFS ENS (same lead)</span>
+      <span>Right · Perfect</span>
+    </figcaption>
+    <p>
+      <span><var>e</var> = |score−perfect|,</span>
+      <span><var>r</var> = IFS ENS error.</span>
+    </p>
+    <p>
+      <span>Gain <var>g</var> = (<var>r</var>−<var>e</var>)/<var>r</var>,</span>
+      <span><var>u</var> = min(|<var>g</var>|, 1).</span>
+    </p>
+    <p><var>k</var> = 0.15 (ETS/HSS/FSS), 0.30 otherwise.</p>
+    <p>
+      <span><var>f</var>(<var>u</var>) = 0.8(<var>u</var>/<var>k</var>)<sup>0.6</sup> for <var>u</var> ≤ <var>k</var>,</span>
+      <span>= 0.8 + 0.2(<var>u</var> − <var>k</var>)/(1 − <var>k</var>) for <var>u</var> &gt; <var>k</var>.</span>
+    </p>
+    <p>
+      <span><var>x</var> = <var>H</var> + sign(<var>g</var>)<var>L</var> (from left),</span>
+      <span><var>L</var> = min(<var>H</var>, max(2.5 px, <var>H</var> <var>f</var>(<var>u</var>))).</span>
+    </p>
+    <p><var>H</var> = half track · <var>r</var> &gt; 0, both scores present.</p>
+    <p>* Daily best, including ties.</p>
+  </figure>
   <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 5, 6 and 9 at this width.</p>
   <p id="scorecard-coverage" class="small-note" hidden><a href="#model-key">See model domains</a>.</p>
   <section aria-labelledby="temperature">

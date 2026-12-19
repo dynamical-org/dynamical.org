@@ -619,10 +619,10 @@ function gapCell(score, panel, model, day, aggregate) {
   if (leading) cell.dataset.best = "";
   let comparison;
   if (isReference) {
-    cell.append(decorative(element(leading ? "strong" : "span", score.text)));
+    cell.append(decorative(element("span", score.text)));
     comparison = "IFS ENS reference";
   } else if (!baseline) {
-    cell.append(decorative(element(leading ? "strong" : "span", "×")));
+    cell.append(decorative(element("span", "×")));
     comparison = "IFS ENS score unavailable";
   } else {
     const referenceDistance = baseline.perfectDistance;
