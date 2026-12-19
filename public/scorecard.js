@@ -68,7 +68,7 @@ export const MODELS = [
     hours: 60, catalog: "noaa-rrfs-ens-forecast-virtual",
   },
   {
-    name: "NOAA REFS, virtual", short: "REFS", title: "NOAA Rapid Refresh Ensemble Forecast System", type: "mean", domain: CONUS,
+    name: "NOAA REFS, virtual", short: "REFS", title: "NOAA RRFS Ensemble Forecast System", type: "mean", domain: CONUS,
     hours: 60, catalog: "noaa-refs-forecast-hourly-virtual",
   },
   {

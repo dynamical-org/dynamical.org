@@ -98,6 +98,9 @@
     min-height: calc(var(--title-size) * 1.25 + 2.8rem + var(--heading-height) +
       (var(--rows) - 1) * var(--row-height) + max(3.4rem, var(--reference-height)));
   }
+  .scorecard-primary [data-loading] > .scorecard-table {
+    font-size: inherit;
+  }
   .scorecard-tables[data-loading] > .scorecard-table {
     background: var(--surface-muted);
     border-radius: var(--radius-sm);
@@ -293,7 +296,7 @@
     background: var(--bg-color);
     transform: skewX(-27deg);
   }
-  .scorecard-table p {
+  .scorecard-table :is(h3, table) + p {
     margin: 0.45rem 0 0;
     color: var(--label);
     font-size: 1.1rem;

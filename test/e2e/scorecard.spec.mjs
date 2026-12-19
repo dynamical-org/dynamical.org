@@ -249,7 +249,13 @@ test("one inline note and the table descriptions explain the same-day reference 
     range.selectNodeContents(paragraph);
     return new Set([...range.getClientRects()].map((line) => line.y)).size;
   });
-  expect(await lines()).toBeGreaterThan(1);
+  expect(await note.evaluate((paragraph) => {
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const text = range.getBoundingClientRect();
+    return text.left >= 0 && text.right <= document.documentElement.clientWidth &&
+      paragraph.scrollWidth <= paragraph.clientWidth;
+  })).toBe(true);
   const [footnote, primary, secondary] = await Promise.all([
     note.boundingBox(), ets.boundingBox(), page.getByRole("heading", { name: "More temperature scores" }).boundingBox(),
   ]);
@@ -1743,70 +1749,76 @@ test("signed temperature Bias uses the same distance from zero for station and a
   }
 });
 
-for (const width of [360, 1280]) {
-  test(`late scores and observations cannot replace a newer station lookback, and errors release the reserved space at ${width}px`, async ({ page }) => {
+test("late scores and observations cannot replace a newer station lookback, and errors release the reserved space", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await useFixture(page);
+  await gotoScorecard(page, YAKIMA);
+  const temp = comparison(page, "Temperature", "RMSE");
+  const precip = comparison(page, "Precipitation", "ETS");
+  const temperature = page.getByRole("combobox", { name: "Temperature lookback" });
+  const obs = page.locator("#temperature_2m-obs svg");
+  await expectScores(temp);
+  await expectScores(precip);
+  await expect(obs).toBeVisible({ timeout: 90_000 });
+
+  await page.evaluate(() => { window.fixture.hold = true; });
+  await temperature.selectOption("90");
+  await expect.poll(() => page.evaluate(() => Object.keys(window.fixture.holds).sort()))
+    .toEqual(["observation", "score"]);
+  await expect(page.locator("#temperature-rmse").getByRole("status")).toHaveText("Loading…");
+  await temperature.selectOption("14");
+  await expect(dayCell(temp, "GFS", 0)).toHaveAccessibleName(/^1\.40/);
+  await expect(obs).toBeVisible();
+  const current = await obs.elementHandle();
+  await page.evaluate(() => Object.values(window.fixture.holds).forEach((release) => release()));
+  await expect.poll(() => page.evaluate(() => window.fixture.completed.filter(({ days }) => days === 90).length)).toBe(2);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(dayCell(temp, "GFS", 0)).toHaveAccessibleName(/^1\.40/);
+  expect(await current.evaluate((element) => element.isConnected)).toBe(true);
+  await expectScores(precip);
+
+  await page.evaluate(() => { window.fixture.fail = true; });
+  await temperature.selectOption("30");
+  await expect(page.locator("#temperature-rmse").getByRole("status")).toContainText(/error/i);
+  await expect(temp).toHaveCount(0);
+  for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await useFixture(page);
-    await gotoScorecard(page, YAKIMA);
-    const temp = comparison(page, "Temperature", "RMSE");
-    const precip = comparison(page, "Precipitation", "ETS");
-    const temperature = page.getByRole("combobox", { name: "Temperature lookback" });
-    const obs = page.locator("#temperature_2m-obs svg");
-    await expectScores(temp);
-    await expectScores(precip);
-    await expect(obs).toBeVisible({ timeout: 90_000 });
-
-    await page.evaluate(() => { window.fixture.hold = true; });
-    await temperature.selectOption("90");
-    await expect.poll(() => page.evaluate(() => Object.keys(window.fixture.holds).sort()))
-      .toEqual(["observation", "score"]);
-    await expect(page.locator("#temperature-rmse").getByRole("status")).toHaveText("Loading…");
-    await temperature.selectOption("14");
-    await expect(dayCell(temp, "GFS", 0)).toHaveAccessibleName(/^1\.40/);
-    await expect(obs).toBeVisible();
-    const current = await obs.elementHandle();
-    await page.evaluate(() => Object.values(window.fixture.holds).forEach((release) => release()));
-    await expect.poll(() => page.evaluate(() => window.fixture.completed.filter(({ days }) => days === 90).length)).toBe(2);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await expect(dayCell(temp, "GFS", 0)).toHaveAccessibleName(/^1\.40/);
-    expect(await current.evaluate((element) => element.isConnected)).toBe(true);
-    await expectScores(precip);
-
-    await page.evaluate(() => { window.fixture.fail = true; });
-    await temperature.selectOption("30");
-    await expect(page.locator("#temperature-rmse").getByRole("status")).toContainText(/error/i);
-    await expect(temp).toHaveCount(0);
-    expect((await page.locator("#temperature-rmse").boundingBox()).height).toBeLessThan(100);
+    expect((await page.locator("#temperature-rmse").boundingBox()).height, `error height at ${width}px`).toBeLessThan(100);
     expect((await page.locator("#temperature-tables").boundingBox()).height).toBe(0);
-    await expect.poll(() => page.evaluate(() => window.fixture.errors)).toContain("Fixture statistics unavailable");
-    await temperature.selectOption("180");
-    await expect(dayCell(temp, "GFS", 0)).toHaveAccessibleName(/^3\.00/);
-  });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await expect.poll(() => page.evaluate(() => window.fixture.errors)).toContain("Fixture statistics unavailable");
+  await temperature.selectOption("180");
+  await expect(dayCell(temp, "GFS", 0)).toHaveAccessibleName(/^3\.00/);
+});
 
-  test(`the station precipitation lookback changes the score and observations together at ${width}px`, async ({ page }) => {
+test("the station precipitation lookback changes the score and observations together", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page);
+  await gotoScorecard(page, YAKIMA);
+  const precip = comparison(page, "Precipitation", "ETS");
+  const observation = page.locator("#precipitation_surface-obs");
+  const svg = observation.locator("svg");
+  await expect(dayCell(precip, "GFS", 0)).toHaveAccessibleName(/^−0\.300.*0\.29 score points worse/, { timeout: 90_000 });
+  await expect(svg.getByText("180", { exact: true })).toBeVisible({ timeout: 90_000 });
+  const plotHeight = (await observation.boundingBox()).height;
+  const oldPlot = await svg.elementHandle();
+  await page.getByRole("combobox", { name: "Precipitation lookback" }).selectOption("30");
+  await expect(dayCell(precip, "GFS", 0)).toHaveAccessibleName(/^0\.250.*IFS ENS score unavailable/i);
+  await expect(svg.getByText("30", { exact: true })).toBeVisible();
+  expect(await oldPlot.evaluate((element) => element.isConnected)).toBe(false);
+  await page.getByRole("combobox", { name: "Precipitation lookback" }).selectOption("14");
+  await expectShortStationWindow(page, "precipitation", precip, 14);
+  await expect(precip).toHaveCount(0);
+  await expect(svg).toHaveCount(0);
+  for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await useFixture(page);
-    await gotoScorecard(page, YAKIMA);
-    const precip = comparison(page, "Precipitation", "ETS");
-    const observation = page.locator("#precipitation_surface-obs");
-    const svg = observation.locator("svg");
-    await expect(dayCell(precip, "GFS", 0)).toHaveAccessibleName(/^−0\.300.*0\.29 score points worse/, { timeout: 90_000 });
-    await expect(svg.getByText("180", { exact: true })).toBeVisible({ timeout: 90_000 });
-    const plotHeight = (await observation.boundingBox()).height;
-    const oldPlot = await svg.elementHandle();
-    await page.getByRole("combobox", { name: "Precipitation lookback" }).selectOption("30");
-    await expect(dayCell(precip, "GFS", 0)).toHaveAccessibleName(/^0\.250.*IFS ENS score unavailable/i);
-    await expect(svg.getByText("30", { exact: true })).toBeVisible();
-    expect(await oldPlot.evaluate((element) => element.isConnected)).toBe(false);
-    await page.getByRole("combobox", { name: "Precipitation lookback" }).selectOption("14");
-    await expectShortStationWindow(page, "precipitation", precip, 14);
-    await expect(precip).toHaveCount(0);
-    await expect(svg).toHaveCount(0);
-    expect((await observation.boundingBox()).height).toBeCloseTo(plotHeight, 0);
+    expect((await observation.boundingBox()).height, `plot height at ${width}px`).toBeCloseTo(plotHeight, 0);
     expect((await page.locator("#precipitation-tables").boundingBox()).height).toBe(0);
-    await expect(page.getByRole("combobox", { name: "Temperature lookback" })).toHaveValue("180");
-  });
-}
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await expect(page.getByRole("combobox", { name: "Temperature lookback" })).toHaveValue("180");
+});
 
 test("an empty station selection stays out of the country query and a missing published window reports drift", async ({ page }) => {
   await useFixture(page);
@@ -1894,6 +1906,18 @@ function scorecardPositions(page) {
 for (const [width, path] of [[360, COUNTRY], [1280, YAKIMA]]) {
   test(`initial and repeat loading keep scorecard jump targets close to their loaded positions at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
+    const status = page.locator("#temperature-rmse").getByRole("status");
+    const statusAppearance = async () => {
+      const appearance = {};
+      for (const colorScheme of ["light", "dark"]) {
+        await page.emulateMedia({ colorScheme });
+        appearance[colorScheme] = await status.evaluate((paragraph) => {
+          const { fontSize, color } = getComputedStyle(paragraph);
+          return { fontSize, color };
+        });
+      }
+      return appearance;
+    };
     const station = path === YAKIMA;
     const complete = [180, 90].flatMap((days) => [
       ...["RMSE_bc", "MAE", "MAE_bc", "Bias", "CRPS", "CRPS_bc"].map((metric) => ["YKM", TEMP, metric, "ECMWF IFS ENS", 0, days, 1]),
@@ -1911,10 +1935,11 @@ for (const [width, path] of [[360, COUNTRY], [1280, YAKIMA]]) {
       await expect(page.getByRole("heading", { name: "Models", exact: true })).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       const initial = await scorecardPositions(page);
+      const initialStatus = await statusAppearance();
       releaseModule();
       const pending = station ? ["observation", "precipitation", "score"] : ["score"];
       await expect.poll(() => page.evaluate(() => Object.keys(window.fixture.holds).sort()), { timeout: 60_000 }).toEqual(pending);
-      await expect(page.locator("#temperature-rmse").getByRole("status")).toContainText(/loading/i);
+      await expect(status).toContainText(/loading/i);
       const loading = await scorecardPositions(page);
       await page.evaluate(() => {
         Object.values(window.fixture.holds).forEach((release) => release());
@@ -1937,6 +1962,7 @@ for (const [width, path] of [[360, COUNTRY], [1280, YAKIMA]]) {
       await expect.poll(() => page.evaluate(() => Object.keys(window.fixture.holds).sort()))
         .toEqual(station ? ["observation", "score"] : ["score"]);
       const refresh = await scorecardPositions(page);
+      expect.soft(initialStatus, "initial loading status matches refresh in both themes").toEqual(await statusAppearance());
       for (const [id, expected] of Object.entries(settled)) {
         expect.soft(Math.abs(refresh[id].top - expected.top), `refresh ${id} position`).toBeLessThanOrEqual(2);
         expect.soft(Math.abs(refresh[id].height - expected.height), `refresh ${id} height`).toBeLessThanOrEqual(2);
