@@ -18,6 +18,7 @@ const POLL_INTERVAL_MS = 15_000;
 const HEALTH_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const STALE_AFTER_MS = 10 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;
+const MIRROR_MODE_KEY = "wxopticon:show-additional-mirrors";
 const DASHBOARD_VERSIONS = new Set([2, 3]); // granular schemas; the lead-only shape is gone
 // Field geometry. JS owns these because the run count is computed from them;
 // the CSS reads them back off the field as custom properties.
@@ -395,8 +396,10 @@ function columnKey({ init_time, variant }) {
    when the section has more than one. */
 export function mergeVariantRows(products) {
   const rows = [];
-  const byLabel = new Map();
+  const sourceLabels = new Map();
+  const mirrorLabels = new Map();
   for (const product of products) {
+    const byLabel = product.additional_mirror === true ? mirrorLabels : sourceLabels;
     let members = product.variant ? byLabel.get(product.row_label) : null;
     if (!members) {
       members = [];
@@ -510,6 +513,20 @@ export function mergeVariantRows(products) {
 
 function productsOf(dashboard) {
   return dashboard.groups.flatMap((group) => group.products);
+}
+
+function pipelineAnchorId(hash) {
+  try {
+    return decodeURIComponent(hash.slice(1));
+  } catch {
+    return hash.slice(1);
+  }
+}
+
+function linksToAdditionalMirror(payload, anchorId) {
+  return anchorId.startsWith("pipeline-product-") && productsOf(payload).some(
+    (product) => product.additional_mirror === true && `pipeline-product-${product.id}` === anchorId,
+  );
 }
 
 function formatLatency(seconds) {
@@ -3122,6 +3139,7 @@ function Row({
       )}
       <strong>${product.rowTitle ?? displayRowLabel(product.row_label)}</strong>
       <div class="pipeline-source-meta">
+        ${product.additional_mirror === true && html`<div>Additional mirror</div>`}
         <div>${product.memberSources?.join(", ") || displaySource(product.source)}</div>
         <div>${`${product.cadence_hours ?? "—"}h init cadence`}</div>
         <div>${`${product.init_hours?.join("/") || "—"}z`}</div>
@@ -3266,7 +3284,15 @@ function Group({ group, aliases, advisories, state, actions }) {
 
 function Groups({ state, actions, agencies }) {
   const { dashboard } = state;
-  const initialHash = useRef(location.hash);
+  const anchorId = dashboard ? state.anchorId : "";
+  useEffect(() => {
+    if (!anchorId) return;
+    // Direct links can arrive before the corresponding row has been rendered.
+    const anchor = document.getElementById(anchorId);
+    const target = anchor?.closest(".pipeline-row") ?? anchor?.closest(".pipeline-group")?.querySelector("h3");
+    target?.scrollIntoView();
+  }, [anchorId]);
+
   // the toc script caches the group headings and their links, so it is told
   // when they first exist and whenever the set of groups changes — nothing
   // below a group is its business
@@ -3277,17 +3303,7 @@ function Groups({ state, actions, agencies }) {
       ]))
     : null;
   useEffect(() => {
-    if (signature === null) return;
-    // On a direct visit the browser can see the fragment before the fetched
-    // dashboard has rendered the headings, rows and their aliases.
-    const hash = initialHash.current;
-    initialHash.current = "";
-    if (hash && hash === location.hash) {
-      const anchor = document.getElementById(hash.slice(1));
-      const target = anchor?.closest(".pipeline-row") ?? anchor?.closest(".pipeline-group")?.querySelector("h3");
-      target?.scrollIntoView();
-    }
-    document.dispatchEvent(new Event("md-toc:refresh"));
+    if (signature !== null) document.dispatchEvent(new Event("md-toc:refresh"));
   }, [signature]);
 
   if (!dashboard) {
@@ -3337,6 +3353,8 @@ function start(app) {
   const dashboardUrl = `${base}/forecast.json`;
   const ribbon = app.querySelector('[data-slot="ribbon"]');
   const timeControl = app.querySelector('[data-slot="time-control"]');
+  const mirrorControl = app.querySelector('[data-slot="mirror-control"]');
+  const mirrorToggle = mirrorControl.querySelector("input");
   const tocRail = app.querySelector('[data-slot="pipeline-toc-rail"]');
   const timeToggle = app.querySelector("#status-time-toggle");
   const statusUrl = app.querySelector(".status-health").dataset.statusUrl;
@@ -3356,6 +3374,8 @@ function start(app) {
     document.body.classList.toggle("pipeline-time-local", state.local);
     timeToggle.value = state.local ? "local" : "utc";
     timeControl.hidden = !dashboard;
+    mirrorControl.hidden = !state.hasAdditionalMirrors;
+    mirrorToggle.checked = state.showMirrors;
     tocRail.hidden = !dashboard;
     ribbon.hidden =
       !dashboard ||
@@ -3395,6 +3415,9 @@ function start(app) {
   const store = createStore(
     {
       dashboard: null,
+      anchorId: pipelineAnchorId(location.hash),
+      hasAdditionalMirrors: false,
+      showMirrors: localStorage.getItem(MIRROR_MODE_KEY) === "true",
       error: null,
       systemHealth: null,
       local: false,
@@ -3404,6 +3427,7 @@ function start(app) {
     },
     paint,
   );
+  let payload = null;
 
   /* Clicking a product's field cycles its rows: lead time, then one grid per
      facet dimension. The view index lives in the state, keyed by product. */
@@ -3454,25 +3478,52 @@ function start(app) {
     return wrapped;
   }
 
+  function updateDashboard(showMirrors, patch = {}) {
+    const groups = payload.groups.flatMap((group) => {
+      const products = showMirrors
+        ? group.products
+        : group.products.filter((product) => product.additional_mirror !== true);
+      return products.length ? [{
+        ...group,
+        variantCaption: variantCaption(products),
+        products: mergeVariantRows(products),
+      }] : [];
+    });
+    const dashboard = { ...payload, groups };
+    store.update((state) => ({
+      ...patch,
+      showMirrors,
+      dashboard,
+      views: wrappedViews(state.views, dashboard),
+    }));
+  }
+
+  mirrorToggle.addEventListener("change", () => {
+    localStorage.setItem(MIRROR_MODE_KEY, String(mirrorToggle.checked));
+    updateDashboard(mirrorToggle.checked);
+  });
+
+  window.addEventListener("hashchange", () => {
+    const anchorId = pipelineAnchorId(location.hash);
+    if (payload && !store.get().showMirrors && linksToAdditionalMirror(payload, anchorId)) {
+      updateDashboard(true, { anchorId });
+    } else {
+      store.update({ anchorId });
+    }
+  });
+
   async function tick() {
     try {
-      const payload = validateDashboard(
+      payload = validateDashboard(
         await fetchJson(dashboardUrl, "no-cache"),
       );
-      const dashboard = {
-        ...payload,
-        groups: payload.groups.map((group) => ({
-          ...group,
-          variantCaption: variantCaption(group.products),
-          products: mergeVariantRows(group.products),
-        })),
-      };
-      store.update((state) => ({
-        dashboard,
-        views: wrappedViews(state.views, dashboard),
+      const state = store.get();
+      const followMirrorLink = !state.dashboard && linksToAdditionalMirror(payload, state.anchorId);
+      updateDashboard(state.showMirrors || followMirrorLink, {
+        hasAdditionalMirrors: productsOf(payload).some((product) => product.additional_mirror === true),
         error: null,
         now: Date.now(),
-      }));
+      });
     } catch (error) {
       store.update((state) => ({
         error: state.dashboard

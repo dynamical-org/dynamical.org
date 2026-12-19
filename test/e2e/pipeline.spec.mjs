@@ -144,6 +144,86 @@ test("the forecast feed populates the pipeline rows", async ({ page }) => {
     page.waitForResponse("**/forecast.json", { timeout: 5_000 }),
     openPipeline(page),
   ]);
+  await expect(page.locator("#pipeline-product-external-eccc-hrdps-datamart")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Show additional mirrors" })).toBeHidden();
+});
+
+const MIRROR_ID = "fixture-gfs-mirror";
+const MIRROR_HASH = `#pipeline-product-${MIRROR_ID}`;
+
+function withAdditionalMirrors(payload) {
+  const [gfs, hrdps] = payload.groups;
+  const [source] = gfs.products;
+  source.additional_mirror = false;
+  gfs.products.splice(1, 0, {
+    ...source,
+    id: MIRROR_ID,
+    source: "gs://fixture-gfs",
+    variant: { id: "fixture-gfs-mirror-variant", label: "3 day · every 6 h" },
+    additional_mirror: true,
+  });
+  hrdps.products[0].additional_mirror = true;
+  return payload;
+}
+
+function mirrorFixture() {
+  return {
+    ...LEGACY_FIXTURE,
+    groups: FIXTURE.groups.filter(({ id }) => ["noaa-gfs", "eccc-hrdps"].includes(id)),
+  };
+}
+
+test("additional mirrors stay out of the pipeline until enabled and the choice survives reloads", async ({ page }) => {
+  const source = await openPipeline(page, withAdditionalMirrors, mirrorFixture());
+  const toggle = page.getByRole("checkbox", { name: "Show additional mirrors" });
+  const mirror = page.locator(MIRROR_HASH);
+  const mirrorOnlyHeading = page.getByRole("heading", { name: /ECCC HRDPS/ });
+  const mirrorOnlyLink = page.getByRole("navigation", { name: "Pipeline groups" }).getByRole("link", { name: "HRDPS" });
+  const variant = page.getByText("every 6 h, 3 day · every 6 h", { exact: true });
+  const store = page.locator("#pipeline-product-noaa-gfs-forecast-virtual");
+
+  await expect(toggle).not.toBeChecked();
+  await expect(mirror).toHaveCount(0);
+  await expect(mirrorOnlyHeading).toHaveCount(0);
+  await expect(mirrorOnlyLink).toHaveCount(0);
+  await expect(variant).toHaveCount(0);
+  await expect(source).toBeVisible();
+  await expect(store).toBeVisible();
+
+  await toggle.focus();
+  await page.keyboard.press("Space");
+  await expect(toggle).toBeChecked();
+  await expect(page.locator("#pipeline-product-external-noaa-gfs-aws + section")).toHaveAttribute("id", MIRROR_HASH.slice(1));
+  await expect(mirror.getByText("Additional mirror", { exact: true })).toBeVisible();
+  await expect(mirrorOnlyHeading).toBeVisible();
+  await expect(mirrorOnlyLink).toHaveCount(1);
+  await expect(variant).toBeVisible();
+
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await expect(mirror).toBeVisible();
+  await toggle.uncheck();
+  await expect(mirror).toHaveCount(0);
+  await page.reload();
+  await expect(source).toBeVisible();
+  await expect(mirror).toHaveCount(0);
+});
+
+test("a direct link to a hidden mirror reveals it and scrolls to its row", async ({ page }) => {
+  await stubPipeline(page, withAdditionalMirrors, mirrorFixture());
+  await page.goto(`${PATH}#pipeline-product-external-eccc-hrdps-datamart`);
+  const toggle = page.getByRole("checkbox", { name: "Show additional mirrors" });
+  const mirror = page.locator("#pipeline-product-external-eccc-hrdps-datamart");
+
+  await expect(mirror).toBeInViewport();
+  await expect(toggle).toBeChecked();
+  await page.goto(PATH);
+  await expect(toggle).not.toBeChecked();
+  await expect(mirror).toHaveCount(0);
+
+  await page.evaluate((hash) => { location.hash = hash; }, MIRROR_HASH);
+  await expect(page.locator(MIRROR_HASH)).toBeInViewport();
+  await expect(toggle).toBeChecked();
 });
 
 /** What each row of the field measures: its label, and its first cell's size.
