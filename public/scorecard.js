@@ -557,7 +557,9 @@ function prepareTimetables(variable, rows, region) {
     const scores = rows.filter((row) => row.metric === key && eligible.has(row.model) &&
       supportsMetric(modelInfo(row.model), metric));
     const byModel = new Map();
-    const scoredDays = Array.from({ length: LEAD_DAYS }, () => []);
+    const frequencyBiasDays = metric === "FrequencyBias"
+      ? Array.from({ length: LEAD_DAYS }, () => [])
+      : [];
     for (const row of scores) {
       if (row.lead < 0 || !Number.isInteger(row.lead) || row.lead >= LEAD_DAYS || !Number.isFinite(row.value)) continue;
       // Convert the aggregated rate at presentation time.
@@ -565,20 +567,18 @@ function prepareTimetables(variable, rows, region) {
       const rank = scoreDistance(row.value, config);
       const perfectDistance = Math.abs(value - config.perfect);
       const score = { value, text: format(value), rank, perfectDistance, stations: row.stations };
-      if (!pastHorizon(modelInfo(row.model), row.lead)) scoredDays[row.lead].push(score);
+      const day = frequencyBiasDays[row.lead];
+      if (day && !pastHorizon(modelInfo(row.model), row.lead)) day.push(score);
       if (!byModel.has(row.model)) byModel.set(row.model, new Map());
       byModel.get(row.model).set(row.lead, score);
     }
-    const best = scoredDays.map((scores) => {
-      if (metric === "FrequencyBias") groupFrequencyBiasTies(scores);
-      return scores.reduce((best, score) => !best || dayRank(score) < dayRank(best) ? score : best, null);
-    });
+    for (const day of frequencyBiasDays) groupFrequencyBiasTies(day);
     const title = `${VAR_LABELS[variable]} ${config.label ?? metric}${series === "calibrated" ? " (model-calibrated)" : ""}`;
     const available = models.filter((model) => supportsMetric(model, metric) &&
       (model.type || byModel.has(model.name)));
     const reference = byModel.get(REFERENCE_MODEL);
     const places = placeModels(available, byModel, config);
-    return { title, unit, gapUnit, config, displayScale, hasScores: byModel.size > 0, places, reference, best };
+    return { title, unit, gapUnit, config, displayScale, hasScores: byModel.size > 0, places, reference };
   });
 }
 
@@ -604,7 +604,7 @@ function pastHorizon(model, day) {
 }
 
 function gapCell(score, panel, model, day, aggregate) {
-  const { best, unit, gapUnit, config, displayScale } = panel;
+  const { unit, gapUnit, config, displayScale } = panel;
   const cell = dayColumn(element("td"), day);
   const isReference = model.name === REFERENCE_MODEL;
   if (!score) {
@@ -615,8 +615,6 @@ function gapCell(score, panel, model, day, aggregate) {
   }
   const baseline = panel.reference?.get(day);
   const relativeGap = baseline && dayRank(score) !== dayRank(baseline) ? baseline.rank - score.rank : 0;
-  const leading = !pastHorizon(model, day) && dayRank(score) === dayRank(best[day]);
-  if (leading) cell.dataset.best = "";
   let comparison;
   if (isReference) {
     cell.append(decorative(element("span", score.text)));
@@ -630,8 +628,11 @@ function gapCell(score, panel, model, day, aggregate) {
     const gap = config.percent && referenceDistance > 0 ? 100 * (difference / referenceDistance) : difference;
     const direction = gap === 0 ? "equal" : gap > 0 ? "better" : "worse";
     if (referenceDistance === 0) {
-      if (leading && direction === "equal") drawComparison(cell, 0, 0, false, direction, true);
-      else cell.append(decorative(element("span", "×")));
+      if (score.perfectDistance === 0 && !pastHorizon(model, day)) {
+        drawComparison(cell, 0, 0, false, "equal", true);
+      } else {
+        cell.append(decorative(element("span", "×")));
+      }
       comparison = config.percent ? "IFS ENS is perfect, so no percent gap" : "IFS ENS is perfect";
     } else {
       const fraction = config.percent ? gap / 100 : gap / referenceDistance;
@@ -656,7 +657,6 @@ function gapCell(score, panel, model, day, aggregate) {
     combineDistance ? `${scoreText} from perfect` : scoreText,
     comparison,
     !combineDistance && (perfectDistance === 0 ? "Perfect score" : `${formatPerfectDistance(perfectDistance, panel)} from perfect`),
-    leading && "Best at this lead",
     aggregate && `${score.stations} ${score.stations === 1 ? "station" : "stations"}`,
   ];
   cell.append(visuallyHidden(details.filter(Boolean).join(". ")));

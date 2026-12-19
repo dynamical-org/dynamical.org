@@ -251,33 +251,6 @@
     background: var(--track);
     color: var(--worse);
   }
-  .scorecard-table [data-best]:has(.score-gap)::after,
-  .scorecard-table [data-best] > span:not(.score-gap):first-child::after {
-    content: "*";
-    content: "*" / "";
-    display: inline-block;
-    font-family: sans-serif;
-    font-size: 1.1rem;
-    line-height: 0;
-  }
-  .scorecard-table [data-best]:has(.score-gap)::after {
-    position: absolute;
-    top: calc(50% - var(--mark-height) / 2 - 1.25px);
-    left: calc(50% + 4px);
-    transform: translateX(-50%);
-  }
-  /* Leave space above the mark in 20px rows. */
-  .scorecard-tables [data-best]:has(.score-gap)::after {
-    transform: translateX(-50%) scaleY(0.85);
-  }
-  .scorecard-table [data-best] > span:not(.score-gap):first-child::after {
-    margin-inline-start: 0.1em;
-  }
-  .scorecard-table [data-reference] [data-best] > :first-child::after {
-    position: absolute;
-    inset-inline-start: 100%;
-    top: 50%;
-  }
   .score-gap::before, .score-gap::after {
     content: "";
     position: absolute;
@@ -353,10 +326,6 @@
       transform: translateX(-50%);
       font-size: 1rem;
       line-height: 1.1;
-    }
-    .scorecard-table [data-reference] :nth-last-child(1 of [data-day])[data-best] > :first-child::after {
-      inset-inline: auto calc(100% + 0.1em);
-      margin-inline-start: 0;
     }
     .scorecard-table [data-reference] :nth-child(even of [data-day]) {
       --label-line: 1;
@@ -539,7 +508,6 @@
     </p>
     <p><var>H</var> = half the track.</p>
     <p>For <var>r</var> &gt; 0 with both scores available.</p>
-    <p>* Daily best, including ties.</p>
   </figure>
   <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 5, 6 and 9 at this width.</p>
   <p id="scorecard-coverage" class="small-note" hidden><a href="#model-key">See model domains</a>.</p>
