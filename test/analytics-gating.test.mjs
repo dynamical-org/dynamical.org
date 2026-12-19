@@ -133,4 +133,5 @@ test("posthog is loaded on production", () => {
   assert.equal(init[1].autocapture, false);
   assert.equal(init[1].capture_pageleave, false);
   assert.equal(init[1].capture_performance.web_vitals, false);
+  assert.equal(init[1].enable_heatmaps, false);
 });
