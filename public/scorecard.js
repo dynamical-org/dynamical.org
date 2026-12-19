@@ -715,15 +715,22 @@ function timetable(panel, aggregate, windowDays, order) {
   placeGroup.span = ranges.length;
   table.append(element("colgroup"), placeGroup);
   const columns = table.createTHead().insertRow();
-  const modelHeader = header("Model", "col");
-  modelHeader.rowSpan = 2;
-  const placeHeader = header("Place", "colgroup");
-  placeHeader.colSpan = ranges.length;
-  columns.append(modelHeader, placeHeader);
+  columns.append(header("Model", "col"));
+  const rangeHeaders = new Map();
+  for (const range of ranges) {
+    const head = header(undefined, "col");
+    head.dataset.place = range;
+    head.setAttribute("aria-label", `Place for ${orderLabel(range)}`);
+    const button = orderButton(range, orderLabel(range));
+    button.textContent = range.replace("-", "–");
+    head.append(button);
+    if (range === ranges[1]) head.append(decorative(element("span", "Place")));
+    columns.append(head);
+    rangeHeaders.set(range, head);
+  }
   const dayHeaders = [];
   for (let day = 0; day < LEAD_DAYS; day++) {
     const head = dayColumn(header(undefined, "col"), day);
-    head.rowSpan = 2;
     head.setAttribute("aria-label", `Day ${day}`);
     const button = orderButton(`day-${day}`, `Day ${day}`);
     button.append(element("span", "Day "), String(day));
@@ -733,21 +740,8 @@ function timetable(panel, aggregate, windowDays, order) {
   }
   if (aggregate) {
     const sites = header("Sites", "col");
-    sites.rowSpan = 2;
     sites.setAttribute("aria-label", "Sites, fewest stations on any scored day");
     columns.append(sites);
-  }
-  const rangeHeaders = new Map();
-  const placeColumns = table.tHead.insertRow();
-  for (const range of ranges) {
-    const head = header(undefined, "col");
-    head.dataset.place = range;
-    head.setAttribute("aria-label", `Place for ${orderLabel(range)}`);
-    const button = orderButton(range, orderLabel(range));
-    button.textContent = range.replace("-", "–");
-    head.append(button);
-    placeColumns.append(head);
-    rangeHeaders.set(range, head);
   }
   const body = table.createTBody();
   const rows = new Map();

@@ -25,13 +25,6 @@
     padding: 0;
     border: 0;
   }
-  #scorecard-day-order {
-    display: block;
-    font-weight: 650;
-  }
-  #scorecard-day-order:not(:empty) {
-    margin-top: 0.45rem;
-  }
   .scorecard .small-note {
     max-width: 100ch;
     margin: 0.65rem 0;
@@ -124,11 +117,12 @@
     text-align: center;
   }
   .scorecard-table thead th {
+    height: 4.1rem;
     border-top: 1px solid var(--rule);
     font-weight: 500;
     color: var(--label);
   }
-  .scorecard-table thead tr:first-child > th:first-child,
+  .scorecard-table thead th:first-child,
   .scorecard-table th[scope="row"] {
     width: var(--model-width);
     text-align: start;
@@ -140,21 +134,19 @@
     color: var(--label);
     font-size: 0.9em;
   }
-  .scorecard-table thead tr:first-child > th:last-child:not([data-day]),
+  .scorecard-table thead th:last-child:not([data-day]),
   .scorecard-table td:last-child:not([data-day]) {
     width: var(--sites-width);
     font-size: 0.9em;
     color: var(--label);
     overflow-wrap: normal;
   }
-  .scorecard-table th[scope="colgroup"] {
-    width: calc(3 * var(--place-width));
-  }
-  .scorecard-table thead th[scope="colgroup"] {
-    height: auto;
-  }
   .scorecard-table th[data-place] {
-    height: 2.5rem;
+    width: var(--place-width);
+  }
+  .scorecard-table th[data-place] span {
+    position: absolute;
+    inset: 0.15rem 0 auto;
   }
   .scorecard-table [data-place] {
     padding-inline: 0;
@@ -177,6 +169,13 @@
     color: var(--link-color);
     font: inherit;
     cursor: pointer;
+  }
+  .scorecard-table th[data-place] button {
+    inset-block-start: 1.6rem;
+    border-top: 1px solid var(--rule);
+  }
+  .scorecard-table th[data-day] button {
+    padding-block-start: 1.6rem;
   }
   .scorecard-table thead button:focus-visible {
     outline: 2px solid var(--link-color);
@@ -448,7 +447,7 @@
       {{ lookback("window", "Lookback", "temperature-rmse temperature-tables precipitation-ets precipitation-tables") }}
     {% endif %}
   </fieldset>
-  <output><span id="scorecard-day-order"></span></output>
+  <output class="visually-hidden"><span id="scorecard-day-order"></span></output>
   <nav aria-label="On this scorecard">
     <ul>
       <li><a href="#temperature-rmse">Temperature</a></li>
@@ -465,7 +464,7 @@
     </ul>
   </nav>
   <p class="small-note">
-    Day 0 is the first 24 hours after initialization. Select a place or day heading to sort all tables.
+    Day 0 is the first 24 hours after initialization. Select a range or day heading to sort all tables.
     <span id="scorecard-scale">Compare within a day. Left is twice as far from perfect as IFS ENS (center), and right is perfect. Small gaps are enlarged.</span>
     <a href="/scorecard/metrics/">Scorecard methods</a>
   </p>

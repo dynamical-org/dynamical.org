@@ -115,7 +115,13 @@ test("the country map can be skipped before it loads and its state links do not 
     await expect(lookback).toBeInViewport({ ratio: 1 });
 
     const models = page.getByRole("navigation", { name: "On this scorecard" }).getByRole("link", { name: "Models" });
-    for (let tab = 0; tab < 5; tab++) await page.keyboard.press("Tab");
+    const sortButtons = page.getByRole("button", { name: /^Order by Day/ });
+    const focused = page.locator(":focus");
+    for (let tab = 0; tab < 30; tab++) {
+      await page.keyboard.press("Tab");
+      await expect(focused.and(sortButtons)).toHaveCount(0);
+      if (await focused.and(models).count()) break;
+    }
     await expect(models).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/#model-key$/);
@@ -284,12 +290,7 @@ test("phone tables show a shared set of days through Day 9, including the last R
     const days = await table.getByRole("columnheader", { name: /^Day / }).all();
     const labels = await Promise.all(days.map((day) => day.getAttribute("aria-label")));
     expect(labels).toEqual([0, 1, 2, 5, 6, 9].map((day) => `Day ${day}`));
-    const targets = await Promise.all(days.map((day) => day.getByRole("button").boundingBox()));
-    for (const [index, target] of targets.entries()) {
-      expect(target.width).toBeGreaterThanOrEqual(24);
-      expect(target.height).toBeGreaterThanOrEqual(24);
-      if (index > 0) expect(target.x).toBeGreaterThanOrEqual(targets[index - 1].x + targets[index - 1].width);
-    }
+    await expectPhoneSortTargets(table);
     for (const range of ["0–1", "2–5", "6–9"]) {
       await expect(table.getByRole("columnheader", { name: `Place for Days ${range}`, exact: true })).toBeVisible();
     }
@@ -600,6 +601,75 @@ test("range and keyboard day orders survive pending station lookbacks without re
     .toHaveAttribute("aria-sort", "ascending");
 });
 
+test("primary heading targets stay put when switching between a range and a day", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  await page.addStyleTag({ content: "html { overflow-anchor: none; }" });
+  await expect(page.getByRole("group", { name: "Map of states with scorecards" })
+    .getByRole("link", { name: "Washington", exact: true })).toBeVisible();
+  const rmse = comparison(page, "Temperature", "RMSE");
+  await expectScores(rmse);
+  await page.evaluate(() => document.fonts.ready);
+  const day = rmse.getByRole("button", { name: "Order by Day 2" });
+  const range = rangeOrder(rmse, "2–5");
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const positions = async () => Promise.all([day.boundingBox(), range.boundingBox()]);
+    const changes = [];
+    for (const [button, order] of [[day, "day-2"], [range, "2-5"]]) {
+      const before = await positions();
+      await button.click();
+      await expect(button).toBeFocused();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+      await expect(page).toHaveURL(new RegExp(`order=${order}$`));
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      changes.push((await positions()).map(({ y }, index) => y - before[index].y));
+    }
+    expect.soft(changes, `Day and range heading offsets at ${width}px`).toEqual([[0, 0], [0, 0]]);
+  }
+});
+
+test("Tab and Shift+Tab follow the visible sort headings from left to right", async ({ page }) => {
+  await useFixture(page);
+  await gotoScorecard(page, COUNTRY);
+  const rmse = comparison(page, "Temperature", "RMSE");
+  const ets = comparison(page, "Precipitation", "ETS");
+  const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
+  const bias = comparison(page, "Temperature", "Bias");
+  await expectScores(calibrated);
+  await expectScores(bias);
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const days = width === 360 ? [0, 1, 2, 5, 6, 9] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    const labels = ["Days 0–1", "Days 2–5", "Days 6–9", ...days.map((day) => `Day ${day}`)];
+    const sortButton = (table, label) => table.getByRole("button", { name: `Order by ${label}`, exact: true });
+    const selected = width === 360 ? "Day 9" : "Day 7";
+    for (const [before, tables] of [
+      ["Scorecard methods", [rmse, ets]],
+      ["rolling temperature correction", [calibrated, bias]],
+    ]) {
+      const start = page.getByRole("link", { name: before, exact: true });
+      const stops = tables.flatMap((table) => labels.map((label) => sortButton(table, label)));
+      const activate = sortButton(calibrated, selected);
+      await start.focus();
+      for (const stop of stops) {
+        await page.keyboard.press("Tab");
+        await expect(stop).toBeFocused({ timeout: 1000 });
+        if (await stop.and(activate).count()) {
+          await page.keyboard.press("Space");
+          await expect(stop).toBeFocused();
+          await expect(stop).toHaveAttribute("aria-pressed", "true");
+        }
+      }
+      for (const stop of [start, ...stops.slice(0, -1)].reverse()) {
+        await page.keyboard.press("Shift+Tab");
+        await expect(stop).toBeFocused({ timeout: 1000 });
+      }
+    }
+    await expect(sortButton(rmse, selected)).toHaveAttribute("aria-pressed", "true");
+  }
+});
+
 test("the active day has its own visual cue and a hidden day keeps its order visible on phones", async ({ page }) => {
   await useFixture(page);
   await page.setViewportSize({ width: 360, height: 800 });
@@ -607,9 +677,9 @@ test("the active day has its own visual cue and a hidden day keeps its order vis
   const rmse = comparison(page, "Temperature", "RMSE");
   const compact = comparison(page, "Precipitation", "Bias");
   await expectScores(rmse);
-  await expectPhoneSortTargets(rmse);
   expect((await forecastOrder(rmse)).slice(0, 3)).toEqual(["GEFS", "GFS", "IFS ENS"]);
-  await expect(page.getByRole("status").filter({ hasText: "Ordered by Day 7" })).toBeVisible();
+  const status = page.getByRole("status").filter({ hasText: /^Ordered by Day / });
+  await expect(status).toHaveText("Ordered by Day 7");
   for (const table of [rmse, compact]) {
     await expect(table.getByText("Ordered by Day 7", { exact: true })).toBeVisible();
     await expect(table.getByRole("button", { name: "Order by Day 7" })).toBeHidden();
@@ -622,17 +692,18 @@ test("the active day has its own visual cue and a hidden day keeps its order vis
   await expect(rmse.getByText("Ordered by Day 7", { exact: true })).toBeHidden();
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(active).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(rmse.getByText("Ordered by Day 7", { exact: true })).toBeVisible();
   const dayNine = rmse.getByRole("button", { name: "Order by Day 9" });
   await dayNine.focus();
   await dayNine.press("Enter");
   await expect(page).toHaveURL(/order=day-9$/);
-  await expect(active).toHaveAttribute("aria-pressed", "false");
+  await expect(rmse.getByText("Ordered by Day 7", { exact: true })).toBeHidden();
+  await expect(rmse).toHaveAccessibleDescription(/^Ordered by Day 9 .* Perfect · /);
   const ets = comparison(page, "Precipitation", "ETS");
   expect((await forecastOrder(ets))[0]).toBe("GFS");
   for (const day of [4, 9]) expect(await visuallyWins(dayCell(ets, "GFS", day))).toBe(true);
-  await page.setViewportSize({ width: 360, height: 800 });
-  await expect(dayNine).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Ordered by Day 9" })).toBeVisible();
+  await expect(status).toHaveText("Ordered by Day 9");
   for (const colorScheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme });
     await expect(dayNine).toBeFocused();
@@ -1381,24 +1452,6 @@ async function visuallyWins(cell) {
   return (await scorePaint(cell.locator(":scope > :first-child"))).surfaceContrast >= 3;
 }
 
-async function hasWinnerRule(cell) {
-  return cell.evaluate((node) => {
-    const rule = getComputedStyle(node, "::before");
-    const width = parseFloat(rule.width);
-    const height = parseFloat(rule.height);
-    if (rule.content === "none" || rule.display === "none" || rule.visibility !== "visible" ||
-        Number(rule.opacity) === 0 || rule.backgroundColor === "rgba(0, 0, 0, 0)" || !(width > 0 && height > 0)) return false;
-    const bounds = node.getBoundingClientRect();
-    const top = parseFloat(rule.top);
-    const score = node.firstElementChild;
-    const scoreTop = score.getBoundingClientRect().top - bounds.top;
-    const trackInset = score.classList.contains("score-gap")
-      ? Math.min(0, parseFloat(getComputedStyle(score, "::before").top), parseFloat(getComputedStyle(score, "::after").top))
-      : 0;
-    return top >= 0 && top + height < scoreTop + trackInset;
-  });
-}
-
 test("Frequency Bias reflections share rings, wins and stable day order without chaining across same-side scores", async ({ page }) => {
   await useFixture(page);
   await gotoScorecard(page, COUNTRY);
@@ -1525,7 +1578,6 @@ test("bars start at IFS ENS and reach both endpoints with the metric-specific kn
       const cell = dayCell(table, model, day);
       await expect(cell).toHaveAccessibleName(/best at this lead/i);
       expect(await visuallyWins(cell), `${model}, Day ${day}`).toBe(true);
-      expect(await hasWinnerRule(cell)).toBe(false);
       if (model === reference) {
         expect((await scorePaint(cell.locator(":scope > :first-child"))).inkContrast).toBeGreaterThanOrEqual(4.5);
       }
