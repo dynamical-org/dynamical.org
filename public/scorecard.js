@@ -578,7 +578,7 @@ function prepareTimetables(variable, rows, region) {
       (model.type || byModel.has(model.name)));
     const reference = byModel.get(REFERENCE_MODEL);
     const places = placeModels(available, byModel, config);
-    return { title, unit, gapUnit, signed, config, displayScale, hasScores: byModel.size > 0, places, reference, best };
+    return { title, unit, gapUnit, config, displayScale, hasScores: byModel.size > 0, places, reference, best };
   });
 }
 
@@ -622,7 +622,7 @@ function gapCell(score, panel, model, day, aggregate) {
     cell.append(decorative(element(leading ? "strong" : "span", score.text)));
     comparison = "IFS ENS reference";
   } else if (!baseline) {
-    cell.append(decorative(element("span", "×")));
+    cell.append(decorative(element(leading ? "strong" : "span", "×")));
     comparison = "IFS ENS score unavailable";
   } else {
     const referenceDistance = baseline.perfectDistance;

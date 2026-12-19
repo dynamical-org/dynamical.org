@@ -207,7 +207,7 @@
     color: var(--label);
   }
   .scorecard-table mark,
-  .scorecard-table [data-reference] [data-best] > strong {
+  .scorecard-table [data-best] > strong {
     padding-inline: 0.12em;
     border-radius: var(--radius-sm);
     background: var(--text-color);
@@ -448,7 +448,7 @@
       {{ lookback("window", "Lookback", "temperature-rmse temperature-tables precipitation-ets precipitation-tables") }}
     {% endif %}
   </fieldset>
-  <output id="scorecard-day-order"></output>
+  <output><span id="scorecard-day-order"></span></output>
   <nav aria-label="On this scorecard">
     <ul>
       <li><a href="#temperature-rmse">Temperature</a></li>
@@ -465,6 +465,7 @@
     </ul>
   </nav>
   <p class="small-note">
+    Day 0 is the first 24 hours after initialization. Select a place or day heading to sort all tables.
     <span id="scorecard-scale">Compare within a day. Left is twice as far from perfect as IFS ENS (center), and right is perfect. Small gaps are enlarged.</span>
     <a href="/scorecard/metrics/">Scorecard methods</a>
   </p>

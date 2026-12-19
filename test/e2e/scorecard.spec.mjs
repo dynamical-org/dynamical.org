@@ -113,6 +113,14 @@ test("the country map can be skipped before it loads and its state links do not 
     await expect(states.getByRole("link", { name: "Washington", exact: true })).toBeVisible();
     await expect(lookback).toBeFocused();
     await expect(lookback).toBeInViewport({ ratio: 1 });
+
+    const models = page.getByRole("navigation", { name: "On this scorecard" }).getByRole("link", { name: "Models" });
+    for (let tab = 0; tab < 5; tab++) await page.keyboard.press("Tab");
+    await expect(models).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#model-key$/);
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#model-key").getByRole("link").first()).toBeFocused();
   } finally {
     release();
   }
@@ -205,40 +213,11 @@ test("phone tables share an accessible key, meet dark contrast thresholds and li
   await expect.soft(rmse).toHaveAccessibleDescription(`${instructions} Perfect · 0 °C`);
   await expect.soft(ets).toHaveAccessibleDescription(`${instructions} Perfect · 1`);
 
-  const contrasts = await rmse.evaluate((table) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    const luminance = (...layers) => {
-      ctx.clearRect(0, 0, 1, 1);
-      for (const layer of layers) {
-        ctx.fillStyle = layer;
-        ctx.fillRect(0, 0, 1, 1);
-      }
-      const channels = ctx.getImageData(0, 0, 1, 1).data.slice(0, 3);
-      const [r, g, b] = Array.from(channels, (byte) => {
-        const srgb = byte / 255;
-        return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    const bg = getComputedStyle(document.body).backgroundColor;
-    const mark = table.querySelector('[data-direction="worse"]');
-    const track = getComputedStyle(mark.parentElement).backgroundColor;
-    const fill = getComputedStyle(mark).backgroundColor;
-    const reference = table.querySelector("[data-reference]");
-    const text = (selector) => getComputedStyle(reference.querySelector(selector)).color;
-    const band = getComputedStyle(reference).backgroundColor;
-    return {
-      loss: ratio(luminance(bg, track, fill), luminance(bg, track)),
-      track: ratio(luminance(bg, track), luminance(bg)),
-      sites: ratio(luminance(bg, band, text("td:last-child")), luminance(bg, band)),
-    };
-  });
-  expect.soft(contrasts.loss).toBeGreaterThanOrEqual(3);
-  expect.soft(contrasts.track).toBeGreaterThanOrEqual(1.5);
-  expect.soft(contrasts.sites).toBeGreaterThanOrEqual(4.5);
+  const loss = dayCell(rmse, "GFS", 5).locator('[data-direction="worse"]');
+  expect.soft((await scorePaint(loss)).surfaceContrast).toBeGreaterThanOrEqual(3);
+  expect.soft((await scorePaint(loss.locator(".."))).surfaceContrast).toBeGreaterThanOrEqual(1.5);
+  const referenceSites = modelRow(rmse, /IFS ENS.*reference/i).getByRole("cell").last();
+  expect.soft((await scorePaint(referenceSites)).inkContrast).toBeGreaterThanOrEqual(4.5);
   await methods.click();
   await expect(page).toHaveURL(/\/scorecard\/metrics\/$/);
   await expect(page.getByRole("heading", { name: /read.*tables/i })).toBeVisible({ timeout: 2_000 });
@@ -434,7 +413,6 @@ test("missing and zero IFS ENS scores suppress comparison bars but leave complet
   const calibrated = comparison(page, "Temperature", "RMSE", "calibrated");
   await expect(dayCell(calibrated, "GFS", 0)).toHaveAccessibleName(/^1\.00 °C.*50% better/i);
   await expectMissingGap(calibrated, 1, /^1\.50 °C.*IFS ENS score unavailable/i, "1");
-  expect(await visuallyWins(dayCell(calibrated, "GFS", 1))).toBe(false);
   await expect(placeCell(calibrated, /IFS ENS.*reference/i, "0-1")).toHaveAccessibleName("No place");
 
   await page.getByRole("combobox", { name: "Lookback", exact: true }).selectOption("90");
@@ -442,6 +420,39 @@ test("missing and zero IFS ENS scores suppress comparison bars but leave complet
   await expect(dayCell(raw, "GFS", 1)).toHaveAccessibleName(/^1\.00 °C.*50% better/i);
   await expectMissingGap(raw, 0, /^9\.00 °C.*IFS ENS is perfect.*no percent gap/i, "2");
   await expect(placeCell(raw, /IFS ENS.*reference/i, "0-1")).toHaveText("1");
+});
+
+test("every daily winner stays visible without an IFS ENS score or comparison bar", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await useFixture(page, [
+    ["YKM", TEMP, "RMSE", "NOAA GFS", 6, 180, 1],
+    ["YKM", TEMP, "RMSE", "NOAA GEFS", 6, 180, 1],
+    ["YKM", TEMP, "RMSE", "ECMWF AIFS Single", 6, 180, 2],
+  ]);
+  await gotoScorecard(page, COUNTRY);
+  const raw = comparison(page, "Temperature", "RMSE");
+  await expectScores(raw);
+  await rangeOrder(raw, "6–9").click();
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    for (const [model, symbol, name, winner] of [
+      ["GFS", "×", /1\.00 °C.*IFS ENS score unavailable.*best at this lead/i, true],
+      ["GEFS", "×", /1\.00 °C.*IFS ENS score unavailable.*best at this lead/i, true],
+      ["AIFS", "×", /2\.00 °C.*IFS ENS score unavailable/i, false],
+      [/IFS ENS.*reference/i, "·", "Score unavailable", false],
+      ["HRRR", "—", "Beyond full-day forecast horizon", false],
+    ]) {
+      const cell = dayCell(raw, model, 6);
+      const mark = cell.locator(":scope > :first-child");
+      await expect(mark).toBeVisible();
+      await expect(mark).toHaveText(symbol);
+      await expect(cell).toHaveAccessibleName(name);
+      await expect(cell.locator(".score-gap")).toHaveCount(0);
+      expect(await visuallyWins(cell), `${model}, ${colorScheme}`).toBe(winner);
+      expect((await scorePaint(mark)).inkContrast).toBeGreaterThanOrEqual(4.5);
+      if (!winner) await expect(cell).not.toHaveAccessibleName(/best at this lead/i);
+    }
+  }
 });
 
 test("multiple shared places count consecutively without chaining errors or merging distinct skill scores", async ({ page }) => {
@@ -602,6 +613,7 @@ test("the active day has its own visual cue and a hidden day keeps its order vis
   for (const table of [rmse, compact]) {
     await expect(table.getByText("Ordered by Day 7", { exact: true })).toBeVisible();
     await expect(table.getByRole("button", { name: "Order by Day 7" })).toBeHidden();
+    await expect(table).toHaveAccessibleDescription(/^Ordered by Day 7 .* Perfect · /);
   }
   await page.setViewportSize({ width: 1280, height: 800 });
   const active = rmse.getByRole("button", { name: "Order by Day 7" });
