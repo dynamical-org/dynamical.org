@@ -26,10 +26,11 @@ The shaded row shows the IFS ENS scores. The center of each track represents tha
 
 Compare lengths within a day. The scale varies with each day’s reference and magnifies small gaps, so lengths are not proportional to the differences. The first 80% of either half track covers gaps up to 15% of the reference error for ETS, HSS and FSS, or 30% for the other metrics. The remaining gaps up to the endpoint are spaced linearly. Nonzero bars have a 2.5 px minimum, capped at half the track width, and losses beyond the left end stop there. Gains use a stronger tone than losses.
 
-An asterisk (*) marks the best eligible scores each day, including ties, above the comparison track or beside an IFS ENS number or ×. Daily wins depend on the day’s scores, regardless of the sort order or whether IFS ENS has a score.
+Daily wins depend on the day’s scores, regardless of the sort order or whether IFS ENS has a score.
 
 | Mark | Meaning |
 | --- | --- |
+| \* | Best eligible score that day, including ties. Appears above the comparison track or beside an IFS ENS number or ×. |
 | Ring | Tied with IFS ENS. An eligible perfect tie appears without scale ticks when IFS ENS is perfect. |
 | Slash on a bar | Score beyond the left end |
 | — in a place column | Forecast ends early or a score is missing in that range |

@@ -202,18 +202,22 @@ test("a failed map still leaves phone scores and the station directory available
 });
 
 test("Methods is the last scorecard jump and leads directly to the first sort heading on every scope", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
   await useFixture(page);
   for (const path of [COUNTRY, WASHINGTON, YAKIMA]) {
+    await page.setViewportSize({ width: 1280, height: 800 });
     await gotoScorecard(page, path);
     const rmse = comparison(page, "Temperature", "RMSE");
     await expectScores(rmse);
     const nav = page.getByRole("navigation", { name: "On this scorecard" });
     const methods = nav.getByRole("link", { name: "Methods", exact: true });
     await expect(methods).toBeVisible({ timeout: 2_000 });
+    const previous = nav.getByRole("link", { name: path === YAKIMA ? "Station details" : "Stations", exact: true });
+    if (path !== YAKIMA) {
+      expect.soft((await methods.boundingBox()).y, path).toBe((await previous.boundingBox()).y);
+    }
+    await page.setViewportSize({ width: 360, height: 800 });
     const [navigation, primary] = await Promise.all([nav.boundingBox(), rmse.boundingBox()]);
     expect(primary.y - (navigation.y + navigation.height)).toBeLessThan(24);
-    const previous = nav.getByRole("link", { name: path === YAKIMA ? "Station details" : "Stations", exact: true });
     await previous.focus();
     await page.keyboard.press("Tab");
     await expect(methods).toBeFocused();
@@ -227,7 +231,7 @@ test("Methods is the last scorecard jump and leads directly to the first sort he
   }
 });
 
-test("phone tables share a concise accessible axis key and meet dark contrast thresholds", async ({ page }) => {
+test("phone tables describe the same-day scale and perfect values without reading the formula", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ colorScheme: "dark" });
   await useFixture(page);
@@ -237,15 +241,27 @@ test("phone tables share a concise accessible axis key and meet dark contrast th
   await expectScores(rmse);
   const note = page.getByRole("figure", { name: "Score scale" });
   await expect(note).toBeVisible({ timeout: 2_000 });
-  const key = page.locator("#scorecard-scale");
+  const key = note.locator("figcaption");
   await expect(key).toBeVisible();
+  const keyLines = await key.evaluate((caption) => {
+    const range = document.createRange();
+    const lines = [...caption.children].flatMap((label) => {
+      range.selectNodeContents(label);
+      return [...range.getClientRects()].map((rect) => rect.y);
+    });
+    return new Set(lines).size;
+  });
+  expect.soft(keyLines).toBe(1);
   const [footnote, primary, secondary] = await Promise.all([
     note.boundingBox(), ets.boundingBox(), page.getByRole("heading", { name: "More temperature scores" }).boundingBox(),
   ]);
   expect(footnote.y).toBeGreaterThanOrEqual(primary.y + primary.height);
   expect(footnote.y + footnote.height).toBeLessThan(secondary.y);
-  await expect.soft(rmse).toHaveAccessibleDescription(/Left.*reference error.*Center.*IFS ENS.*Right.*Perfect · 0 °C$/);
-  await expect.soft(ets).toHaveAccessibleDescription(/Left.*reference error.*Center.*IFS ENS.*Right.*Perfect · 1$/);
+  const describedScale = /within each day.*IFS ENS at the cent(er|re).*\. .*left.*twice.*distance from perfect.*right.*perfect.*small gaps.*enlarged/i;
+  for (const [table, perfect] of [[rmse, /Perfect · 0 °C$/], [ets, /Perfect · 1$/]]) {
+    await expect.soft(table).toHaveAccessibleDescription(describedScale, { timeout: 2_000 });
+    await expect(table).toHaveAccessibleDescription(perfect);
+  }
   await expect(ets).not.toHaveAccessibleDescription(/2\.5 px|0\.15/);
 
   const loss = dayCell(rmse, "GFS", 5).locator('[data-direction="worse"]');
@@ -287,8 +303,8 @@ test("primary comparisons stack at article width while secondary scores fit side
   }
 
   const jumps = page.getByRole("navigation", { name: "On this scorecard" }).getByRole("list");
-  const temperature = jumps.getByRole("link", { name: "More temperature scores" });
-  const precipitation = jumps.getByRole("link", { name: "More precipitation scores" });
+  const temperature = jumps.getByRole("link", { name: "More temperature", exact: true });
+  const precipitation = jumps.getByRole("link", { name: "More precipitation", exact: true });
   await temperature.focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#temperature$/);
@@ -449,7 +465,7 @@ test("missing and zero IFS ENS scores suppress comparison bars but leave complet
   await expect(placeCell(raw, /IFS ENS.*reference/i, "0-1")).toHaveText("1");
 });
 
-test("every daily winner stays visible without an IFS ENS score or comparison bar", async ({ page }) => {
+test("daily winner marks contrast with the row over tracks and beside numbers and unavailable bars", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await useFixture(page, [
     ["YKM", TEMP, "RMSE", "NOAA GFS", 6, 180, 1],
@@ -462,6 +478,20 @@ test("every daily winner stays visible without an IFS ENS score or comparison ba
   await rangeOrder(raw, "6–9").click();
   for (const colorScheme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme });
+    const bar = dayCell(raw, "GFS", 2);
+    const reference = dayCell(raw, /IFS ENS.*reference/i, 5);
+    for (const cell of [bar, reference]) {
+      await expect(cell).toHaveAccessibleName(/best at this lead/i);
+      expect(await visuallyWins(cell), colorScheme).toBe(true);
+    }
+    const numberOffset = await reference.evaluate((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell.firstElementChild);
+      const number = range.getBoundingClientRect();
+      const day = cell.getBoundingClientRect();
+      return (number.left + number.width / 2) - (day.left + day.width / 2);
+    });
+    expect.soft(Math.abs(numberOffset)).toBeLessThan(0.5);
     for (const [model, symbol, name, winner] of [
       ["GFS", "×", /1\.00 °C.*IFS ENS score unavailable.*best at this lead/i, true],
       ["GEFS", "×", /1\.00 °C.*IFS ENS score unavailable.*best at this lead/i, true],
@@ -1448,16 +1478,18 @@ function expectDirectionalBar(mark, direction, proportion) {
   expectPosition(mark, "right", better ? 0.5 + width : 0.5);
 }
 
-async function scorePaint(mark) {
-  return mark.evaluate((element) => {
+async function scorePaint(mark, pseudo = null) {
+  return mark.evaluate((element, pseudo) => {
     const pixel = document.createElement("canvas").getContext("2d");
     const layers = [];
     for (let node = element.parentElement; node; node = node.parentElement) {
       layers.unshift(getComputedStyle(node).backgroundColor);
     }
-    const luminance = (...colors) => {
+    if (pseudo) layers.push(getComputedStyle(element).backgroundColor);
+    const luminance = (colors, opacity = 1) => {
       pixel.clearRect(0, 0, 1, 1);
-      for (const color of colors) {
+      for (const [index, color] of colors.entries()) {
+        pixel.globalAlpha = index === colors.length - 1 ? opacity : 1;
         pixel.fillStyle = color;
         pixel.fillRect(0, 0, 1, 1);
       }
@@ -1468,22 +1500,25 @@ async function scorePaint(mark) {
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    const { color, backgroundColor } = getComputedStyle(element);
-    const page = luminance(...layers);
-    const surface = luminance(...layers, backgroundColor);
+    const { color, backgroundColor, opacity } = getComputedStyle(element, pseudo);
+    const page = luminance(layers);
+    const surface = luminance([...layers, backgroundColor]);
     return {
       surfaceContrast: contrast(page, surface),
-      inkContrast: contrast(luminance(...layers, backgroundColor, color), surface),
+      inkContrast: contrast(luminance([...layers, backgroundColor, color], pseudo ? Number(opacity) : 1), surface),
     };
-  });
+  }, pseudo);
 }
 
 async function visuallyWins(cell) {
-  return cell.evaluate((cell) => [cell, cell.firstElementChild].some((element) => {
-    const mark = getComputedStyle(element, "::after");
-    return mark.content.startsWith('"*"') && mark.visibility === "visible" &&
-      mark.display !== "none" && Number(mark.opacity) > 0 && parseFloat(mark.width) > 0;
-  }));
+  const host = cell.locator(".score-gap");
+  const mark = await host.count() ? cell : cell.locator(":scope > :first-child");
+  const visible = await mark.evaluate((element) => {
+    const style = getComputedStyle(element, "::after");
+    return style.content.startsWith('"*"') && style.visibility === "visible" &&
+      style.display !== "none" && parseFloat(style.width) > 0;
+  });
+  return visible && (await scorePaint(mark, "::after")).inkContrast >= 3;
 }
 
 test("Frequency Bias reflections share rings, wins and stable day order without chaining across same-side scores", async ({ page }) => {
@@ -1563,8 +1598,9 @@ test("the shared scale formula predicts plotted endpoints, knees, tails and mini
   await expect(formula).toBeVisible({ timeout: 2_000 });
   const math = (await formula.textContent()).replace(/\s+/g, "");
   expect(math).toContain("e=|score−perfect|");
+  expect(math).toContain("r=|IFSENS−perfect|(samelead)");
   expect(math).toContain("g=(r−e)/r");
-  expect(math).toContain("x=H+sign(g)L");
+  expect(math).toContain("Barendx=H+sign(g)L(fromleft)");
   const capture = (expression) => {
     const match = math.match(expression);
     expect(match, `visible equation ${expression}`).not.toBeNull();
@@ -1575,6 +1611,9 @@ test("the shared scale formula predicts plotted endpoints, knees, tails and mini
   const [curve, exponent] = capture(/f\(u\)=([\d.]+)\(u\/k\)([\d.]+)foru≤k/);
   const [tailStart, tail] = capture(/=([\d.]+)\+([\d.]+)\(u−k\)\/\(1−k\)foru>k/);
   const [skillKnee, errorKnee] = capture(/k=([\d.]+)\(ETS\/HSS\/FSS\),([\d.]+)otherwise/);
+  expect({ cap, minimum, curve, exponent, tailStart, tail, skillKnee, errorKnee }).toEqual({
+    cap: 1, minimum: 2.5, curve: 0.8, exponent: 0.6, tailStart: 0.8, tail: 0.2, skillKnee: 0.15, errorKnee: 0.30,
+  });
 
   for (const [table, model, day, score, baseline, target, skill] of [
     [rmse, "GFS", 2, 0, 1, 0, false],
