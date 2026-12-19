@@ -12,6 +12,9 @@
   .scorecard nav li + li {
     margin-top: 0;
   }
+  .scorecard nav a {
+    white-space: nowrap;
+  }
   .scorecard nav li:first-child {
     flex-basis: auto;
     margin-right: 0;
@@ -40,12 +43,13 @@
   }
   .scorecard-primary {
     margin-top: 1rem;
+    margin-bottom: 1rem;
   }
   .scorecard-tables {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 36rem), 1fr));
     gap: 1.8rem;
   }
-  .scorecard-tables:empty {
+  .scorecard-tables:empty:not([data-loading]) {
     margin: 0;
   }
   .scorecard-primary [role="status"] {
@@ -61,10 +65,13 @@
     --track: color-mix(in srgb, var(--text-color) 6%, transparent);
     --reference: var(--surface-muted);
     --label: var(--muted-text);
-    --rank-width: 3.2rem;
+    --place-width: 2.6rem;
     --model-width: 11rem;
     --sites-width: 6.7rem;
     --row-height: 2.6rem;
+    --reference-height: var(--row-height);
+    --heading-height: 4.1rem;
+    --title-size: 1.65rem;
     --mark-height: 6px;
     font-size: 1.2rem;
   }
@@ -78,12 +85,25 @@
     }
   }
   .scorecard-tables .scorecard-table {
-    --rank-width: 2.3rem;
+    --place-width: 2.3rem;
     --model-width: 8rem;
     --sites-width: 4rem;
     --row-height: 2rem;
+    --title-size: 1.35rem;
     --mark-height: 5px;
     font-size: 1.05rem;
+  }
+  /* Budget the caption, headings, model rows, reference labels and perfect value. */
+  [data-loading] > .scorecard-table {
+    min-height: calc(var(--title-size) * 1.25 + 2.8rem + var(--heading-height) +
+      (var(--rows) - 1) * var(--row-height) + max(3.4rem, var(--reference-height)));
+  }
+  .scorecard-primary [data-loading] > .scorecard-table {
+    font-size: inherit;
+  }
+  .scorecard-tables[data-loading] > .scorecard-table {
+    background: var(--surface-muted);
+    border-radius: var(--radius-sm);
   }
   .scorecard-table table {
     width: 100%;
@@ -95,12 +115,15 @@
     padding: 0 0 0.55rem;
     margin: 0;
     text-align: start;
-    font-size: 1.65rem;
+    font-size: var(--title-size);
     font-weight: 600;
     line-height: 1.25;
   }
-  .scorecard-tables .scorecard-table :is(caption, h3) {
-    font-size: 1.35rem;
+  .scorecard-table caption small {
+    display: none;
+    margin-inline-start: 0.65rem;
+    color: var(--label);
+    font-weight: 500;
   }
   .scorecard-table :is(th, td) {
     position: relative;
@@ -110,16 +133,13 @@
     text-align: center;
   }
   .scorecard-table thead th {
+    height: var(--heading-height);
     border-top: 1px solid var(--rule);
     font-weight: 500;
     color: var(--label);
   }
-  .scorecard-table tr > :first-child {
-    width: var(--rank-width);
-    color: var(--label);
-    text-align: start;
-  }
-  .scorecard-table tr > th:nth-child(2) {
+  .scorecard-table thead th:first-child,
+  .scorecard-table th[scope="row"] {
     width: var(--model-width);
     text-align: start;
     font-weight: 500;
@@ -130,30 +150,88 @@
     color: var(--label);
     font-size: 0.9em;
   }
-  .scorecard-table tr > :last-child:not([data-day]) {
+  .scorecard-table thead th:last-child:not([data-day]),
+  .scorecard-table td:last-child:not([data-day]) {
     width: var(--sites-width);
     font-size: 0.9em;
     color: var(--label);
     overflow-wrap: normal;
   }
+  .scorecard-table th[data-place] {
+    width: var(--place-width);
+  }
+  .scorecard-table th[data-place] span {
+    position: absolute;
+    inset: 0.15rem 0 auto;
+  }
+  .scorecard-table [data-place] {
+    padding-inline: 0;
+    color: var(--label);
+    white-space: nowrap;
+    font-size: 0.95em;
+  }
+  .scorecard-table [data-order="0-1"] [data-place="0-1"],
+  .scorecard-table [data-order="2-5"] [data-place="2-5"],
+  .scorecard-table [data-order="6-9"] [data-place="6-9"] {
+    color: var(--text-color);
+    font-weight: 650;
+  }
+  .scorecard-table thead button {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--link-color);
+    font: inherit;
+    cursor: pointer;
+  }
+  .scorecard-table th[data-place] button {
+    inset-block-start: 1.6rem;
+    border-top: 1px solid var(--rule);
+  }
+  .scorecard-table th[data-day] button {
+    padding-block-start: 1.6rem;
+  }
+  .scorecard-table thead button:focus-visible {
+    outline: 2px solid var(--link-color);
+    outline-offset: -2px;
+  }
+  .scorecard-table thead button:is(:hover, [aria-pressed="true"]) {
+    color: var(--text-color);
+  }
+  .scorecard-table thead button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--link-color) 24%, var(--bg-color));
+    font-weight: 650;
+    text-decoration: underline 0.2rem;
+    text-underline-offset: 0.2em;
+  }
   .scorecard-table [data-reference] {
     background: var(--reference);
   }
   .scorecard-table [data-reference] > th {
+    height: var(--reference-height);
     font-weight: 600;
   }
   .scorecard-table [data-reference] [data-day] > :first-child {
+    position: relative;
     white-space: nowrap;
-  }
-  .scorecard-table [data-reference] strong {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
   }
   .scorecard-table td[data-day] {
     padding-inline: 0.1rem;
-  }
-  .scorecard-table td[data-day]:not([data-best]) {
     color: var(--label);
+  }
+  .scorecard-table mark {
+    padding-inline: 0.12em;
+    border-radius: var(--radius-sm);
+    background: var(--text-color);
+    color: var(--bg-color);
+  }
+  .scorecard-table mark[data-rank="2"] {
+    background: color-mix(in srgb, var(--text-color) 78%, var(--bg-color));
+  }
+  .scorecard-table mark[data-rank="3"] {
+    background: color-mix(in srgb, var(--text-color) 60%, var(--bg-color));
   }
   .scorecard-table .score-gap {
     position: absolute;
@@ -174,10 +252,19 @@
     width: 0.75px;
     background: color-mix(in srgb, var(--text-color) 55%, var(--bg-color));
   }
-  .score-gap::after {
+  .score-gap:not([data-unscaled])::after {
     inset: -2px auto -2px 50%;
     width: 0.875px;
     background: var(--muted-text);
+  }
+  .score-gap[data-unscaled]::before,
+  .score-gap[data-unscaled]::after {
+    content: none;
+  }
+  .score-gap:has([data-perfect])::before {
+    inset-block: -2px;
+    z-index: 1;
+    background: var(--text-color);
   }
   .score-gap > span {
     position: absolute;
@@ -200,9 +287,6 @@
     background: var(--bg-color);
     color: var(--better);
   }
-  [data-best] .score-gap > span {
-    color: var(--text-color);
-  }
   .score-gap [data-clipped]::after {
     content: "";
     position: absolute;
@@ -212,20 +296,20 @@
     background: var(--bg-color);
     transform: skewX(-27deg);
   }
-  .scorecard-table p {
+  .scorecard-table :is(h3, table) + p {
     margin: 0.45rem 0 0;
     color: var(--label);
     font-size: 1.1rem;
   }
-  .scorecard-tables th[data-day] > span {
+  .scorecard-tables th[data-day] button span {
     display: none;
   }
   @container scorecard-table (width < 52rem) {
-    .scorecard-table th[data-day] > span {
+    .scorecard-table th[data-day] button span {
       display: none;
     }
   }
-  @container scorecard-table (width < 72rem) {
+  @container scorecard-table (width < 76rem) {
     .scorecard-table [data-reference] [data-day] > :first-child {
       position: absolute;
       top: calc(0.25rem + var(--label-line, 0) * 1.3rem);
@@ -246,8 +330,10 @@
       right: 0.1rem;
       transform: none;
     }
-    .scorecard-table [data-reference] > :first-child {
-      height: 4rem;
+  }
+  @container scorecard (width < 76rem) {
+    .scorecard-table {
+      --reference-height: 4rem;
     }
   }
   @container scorecard (width < 48rem) {
@@ -257,6 +343,9 @@
     .scorecard-table [data-extra-day] {
       display: none;
     }
+    .scorecard-table caption small:not(:empty) {
+      display: inline;
+    }
     .scorecard-table [data-reference] :nth-child(odd of [data-day]:not([data-extra-day])) {
       --label-line: 0;
     }
@@ -264,10 +353,10 @@
       --label-line: 1;
     }
   }
-  /* At the narrowest widths and in paired panels, leave two clear days between labels on each line. */
-  @container scorecard (width < 32.4rem) {
-    .scorecard-table [data-reference] > :first-child {
-      height: 5rem;
+  /* Leave two clear days between labels on each line in narrow tables. */
+  @container scorecard (width < 40rem) {
+    .scorecard-table {
+      --reference-height: 5rem;
     }
     .scorecard-table [data-reference] :nth-child(3n + 1 of [data-day]:not([data-extra-day])) {
       --label-line: 0;
@@ -279,50 +368,82 @@
       --label-line: 2;
     }
   }
-  /* Two 36rem panels and their 1.8rem gutter. */
-  @container scorecard (width >= 73.8rem) {
-    .scorecard-tables [data-reference] > :first-child {
-      height: 5rem;
+  @container scorecard (48rem <= width < 51rem) {
+    .scorecard-table {
+      --reference-height: 5rem;
     }
-    .scorecard-tables [data-reference] :nth-child(3n + 1 of [data-day]) {
+    .scorecard-table [data-reference] :nth-child(3n + 1 of [data-day]) {
       --label-line: 0;
     }
-    .scorecard-tables [data-reference] :nth-child(3n + 2 of [data-day]) {
+    .scorecard-table [data-reference] :nth-child(3n + 2 of [data-day]) {
       --label-line: 1;
     }
-    .scorecard-tables [data-reference] :nth-child(3n of [data-day]) {
+    .scorecard-table [data-reference] :nth-child(3n of [data-day]) {
       --label-line: 2;
     }
   }
-  #model-key dl {
-    display: grid;
-    grid-template-columns: 13rem minmax(0, 1fr);
-    gap: 0.7rem 1.2rem;
+  /* Paired 36rem panels keep ten days, so stagger over four lines. */
+  @container scorecard (width >= 73.8rem) {
+    .scorecard-tables .scorecard-table {
+      --reference-height: 6.2rem;
+    }
+    .scorecard-tables [data-reference] :nth-child(4n + 1 of [data-day]) {
+      --label-line: 0;
+    }
+    .scorecard-tables [data-reference] :nth-child(4n + 2 of [data-day]) {
+      --label-line: 1;
+    }
+    .scorecard-tables [data-reference] :nth-child(4n + 3 of [data-day]) {
+      --label-line: 2;
+    }
+    .scorecard-tables [data-reference] :nth-child(4n of [data-day]) {
+      --label-line: 3;
+    }
   }
-  #model-key dt {
-    font-weight: 600;
+  #model-key table {
+    width: 100%;
+    table-layout: fixed;
+  }
+  #model-key :is(th, td) {
+    padding: 0.65rem 0.5rem;
+    border-bottom: 1px solid var(--border-muted-color);
+    vertical-align: top;
     overflow-wrap: anywhere;
   }
-  #model-key dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  #model-key small {
-    display: block;
-    color: var(--muted-text);
+  #model-key tbody th {
+    font-weight: inherit;
   }
   @media (max-width: 680px) {
-    .scorecard-table {
-      --rank-width: 2rem;
-      --model-width: 7.2rem;
-      --sites-width: 4.1rem;
+    .scorecard .scorecard-table {
+      --place-width: 2.4rem;
+      --model-width: 7rem;
+      --sites-width: 3.6rem;
       font-size: 1.05rem;
-    }
-    #model-key dl {
-      grid-template-columns: 9rem minmax(0, 1fr);
     }
   }
 </style>
+
+{% if station %}
+  {% set loading = scorecard.index.loadingPanels({ scope: "station", stateAbbr: station.state_abbr, latitude: station.latitude, longitude: station.longitude }) %}
+{% elif state %}
+  {% set loading = scorecard.index.loadingPanels({ scope: "state", stateAbbr: state.abbr }) %}
+{% else %}
+  {% set loading = scorecard.index.loadingPanels({ scope: "country" }) %}
+{% endif %}
+
+{% macro pendingPanel(rows, primary = false) %}
+  <div class="scorecard-table" style="--rows: {{ rows }}"{% if not primary %} aria-hidden="true"{% endif %}>
+    {% if primary %}<p role="status">Loading…</p>{% endif %}
+  </div>
+{% endmacro %}
+
+{% macro pendingGroup(id, panels) %}
+  <div id="{{ id }}" class="scorecard-tables" data-loading>
+    {% for rows in panels %}
+      {% if not loop.first %}{{ pendingPanel(rows) }}{% endif %}
+    {% endfor %}
+  </div>
+{% endmacro %}
 
 {% macro lookback(id, label, panels) %}
   <label for="{{ id }}">{{ label }}
@@ -347,12 +468,13 @@
       {{ lookback("window", "Lookback", "temperature-rmse temperature-tables precipitation-ets precipitation-tables") }}
     {% endif %}
   </fieldset>
+  <output class="visually-hidden"><span id="scorecard-day-order"></span></output>
   <nav aria-label="On this scorecard">
     <ul>
       <li><a href="#temperature-rmse">Temperature</a></li>
       <li><a href="#precipitation-ets">Precipitation</a></li>
-      <li><a href="#temperature">More temperature scores</a></li>
-      <li><a href="#precipitation">More precipitation scores</a></li>
+      <li><a href="#temperature">More temperature</a></li>
+      <li><a href="#precipitation">More precipitation</a></li>
       <li><a href="#model-key">Models</a></li>
       {% if station %}
         <li><a href="#station-observations">Observations</a></li>
@@ -360,33 +482,43 @@
       {% else %}
         <li><a href="#scorecard-stations">Stations</a></li>
       {% endif %}
+      <li><a href="/scorecard/metrics/">Methods</a></li>
     </ul>
   </nav>
-  <p class="small-note">
-    <span id="scorecard-scale">Compare within a day. Left is twice as far from perfect as IFS ENS (center), and right is perfect. Small gaps are enlarged.</span>
-    <a href="/scorecard/metrics/">Scorecard methods</a>
-  </p>
   <h2 class="visually-hidden">Primary scores</h2>
+  <p id="scorecard-scale" class="visually-hidden">Compare bars within each day with IFS ENS at the center. The left end is twice its distance from perfect, the right end is perfect, and small gaps are enlarged.</p>
   <div class="scorecard-primary">
-    <div id="temperature-rmse"><p role="status">Loading…</p></div>
-    <div id="precipitation-ets"><p role="status">Loading…</p></div>
+    <div id="temperature-rmse" data-loading>{{ pendingPanel(loading.temperature_2m[0], true) }}</div>
+    <div id="precipitation-ets" data-loading>{{ pendingPanel(loading.precipitation_surface[0], true) }}</div>
   </div>
-  <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 4, 7 and 9 at this width.</p>
-  <p id="scorecard-coverage" class="small-note" hidden><a href="#model-key">See model domains</a>.</p>
+  <p class="small-note">Left = 2 × reference error · Right = perfect forecast · Reference = ECMWF IFS ENS, same lead.</p>
+  <p class="small-note" data-compact-days>Tables show Days 0, 1, 2, 5, 6 and 9 at this width.</p>
   <section aria-labelledby="temperature">
     <h2 id="temperature">More temperature scores</h2>
     <p class="small-note">
       The <a href="/scorecard/metrics/#model-calibrated-metrics">rolling temperature correction</a> can use observations from the period being scored.
     </p>
-    <div id="temperature-tables" class="scorecard-tables"></div>
+    {{ pendingGroup("temperature-tables", loading.temperature_2m) }}
   </section>
   <section aria-labelledby="precipitation">
     <h2 id="precipitation">More precipitation scores</h2>
-    <div id="precipitation-tables" class="scorecard-tables"></div>
+    {{ pendingGroup("precipitation-tables", loading.precipitation_surface) }}
   </section>
   <section id="model-key" class="content">
-    <h2>Models</h2>
-    <dl></dl>
+    <h2 id="scorecard-models">Models</h2>
+    <table aria-labelledby="scorecard-models">
+      <thead>
+        <tr><th scope="col">Model</th><th scope="col">Data product ID</th></tr>
+      </thead>
+      <tbody>
+        {% for model in scorecard.index.models %}
+          <tr>
+            <th scope="row">{{ model.name }}</th>
+            <td>{% if model.catalog %}<a href="/catalog/{{ model.catalog }}/">{{ model.catalog }}</a>{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </section>
 </section>
 <script type="module">

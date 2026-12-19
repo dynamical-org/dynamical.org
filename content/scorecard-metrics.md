@@ -14,23 +14,38 @@ Scorecard metrics compare forecast values against surface observations at each s
 
 ## Reading the scorecard tables
 
-Day 0 is the first 24 hours after initialization. Day 1 is the following 24 hours. Rank averages each model’s gaps from IFS ENS on Days 0 and 1 and requires both comparisons. Ties share a rank.
+Day 0 is the first 24 hours after initialization. Day 1 is the following 24 hours. The three place columns cover Days 0–1, 2–5 and 6–9. A model needs a score for every day in a range to earn a place, including days hidden at narrow widths.
 
-The shaded row shows the IFS ENS scores. The center of each track represents that day’s IFS ENS score. Bars extend right toward the metric’s perfect value and left toward twice the IFS ENS distance from perfect. For example, with an IFS ENS RMSE of 2 °C, the right end is 0 °C and the left end is 4 °C. With IFS ENS at 0.6 ETS, the right end is 1 and the left end is 0.2.
+Select a range or day heading to sort all tables, best first for each metric. The default order is Days 0–1. Models without a place for the selected range or an eligible score for the selected day appear last.
 
-Compare lengths within a day. The scale varies with each day’s reference and magnifies small gaps, so lengths are not proportional to the differences. Very small gaps can give bars of the same length. The strongest tone marks the best scores, followed by other gains and then losses. Underlined IFS ENS scores are best.
+For RMSE, MAE and CRPS, places use the mean of the daily errors. Bias uses the mean of the daily absolute deviations from 0, and Frequency Bias uses the mean of the daily absolute deviations from 1. Models share a place when their means are equal or less than 1% higher than the best mean in that place. The threshold is measured from that best mean for every model. Only another perfect mean can share a perfect place. For the skill scores ETS, HSS and FSS, only equal unrounded means share a place.
+
+Place numbers count distinct places consecutively. For example, a shared first is followed by second. Places 1, 2 and 3 are highlighted, including ties.
+
+The shaded row shows the IFS ENS scores. The center of each track represents that day’s IFS ENS score. Bars extend right toward the metric’s perfect value and left toward twice the IFS ENS distance from perfect. For example, with an IFS ENS RMSE of 2 °C, the right end is 0 °C and the left end is 4 °C. With IFS ENS at 0.6 ETS, the right end is 1 and the left end is 0.2. Bias and Frequency Bias use absolute distance from their perfect value, so values on either side of the target can tie.
+
+Compare lengths within a day. The scale varies with each day’s reference and magnifies small gaps, so lengths are not proportional to the differences. The first 80% of either half track covers gaps up to 15% of the reference error for ETS, HSS and FSS, or 30% for the other metrics. The remaining gaps up to the endpoint are spaced linearly. Nonzero bars have a 2.5 px minimum, capped at half the track width, and losses beyond the left end stop there. Gains use a stronger tone than losses.
+
+For a model and reference with scores at the same lead, let <var>e</var> be the model’s absolute distance from perfect and <var>r</var> be the ECMWF IFS ENS distance. When <var>r</var> > 0, let <var>g</var> = (<var>r</var> − <var>e</var>)/<var>r</var>, <var>u</var> = min(|<var>g</var>|, 1), and <var>k</var> = 0.15 for ETS, HSS and FSS or 0.30 otherwise. The fraction <var>f</var> of a half track depends on whether <var>u</var> exceeds <var>k</var>.
+
+- 0.8(<var>u</var>/<var>k</var>)<sup>0.6</sup> when <var>u</var> ≤ <var>k</var>
+- 0.8 + 0.2(<var>u</var> − <var>k</var>)/(1 − <var>k</var>) when <var>u</var> > <var>k</var>
+
+With half-track width <var>H</var>, a nonzero bar extends min(<var>H</var>, max(2.5 px, <var>Hf</var>)) from the center, right for positive <var>g</var> and left for negative <var>g</var>.
 
 | Mark | Meaning |
 | --- | --- |
-| Ring | Tied with IFS ENS |
+| Ring | Tied with IFS ENS. An eligible perfect tie appears without scale ticks when IFS ENS is perfect. |
 | Slash on a bar | Score beyond the left end |
-| — in the rank column | Unranked |
+| — in a place column | Forecast ends early or a score is missing in that range |
 | — in a day column | Beyond the full-day forecast horizon |
 | · | Score unavailable |
-| × | The IFS ENS score is missing or perfect |
+| × | The model has a score, but IFS ENS is missing or already perfect and a bar cannot be drawn |
 | +&lt; or −&lt; before a value | Small nonzero bias |
 
-The Sites column shows the fewest stations contributing to any scored day for that model, including scored days hidden at narrow widths. Hover over the count to see the daily totals. The contributing stations can differ by model and day. The Models section on each scorecard lists the models and their domains.
+On country and state scorecards, the Sites column shows the fewest stations contributing to any scored day for that model, including scored days hidden at narrow widths. Hover over the count to see the daily totals. The contributing stations can differ by model and day.
+
+The Models table on each scorecard lists full model names and links each data product ID to the catalog. Which models appear in the scores depends on geographic coverage.
 
 ## Data and forecasts
 

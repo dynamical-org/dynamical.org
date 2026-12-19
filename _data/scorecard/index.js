@@ -1,4 +1,6 @@
 const fetch = require("@11ty/eleventy-fetch");
+const { readFile } = require("node:fs/promises");
+const { join } = require("node:path");
 
 const stateAbbrToName = {
     "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California",
@@ -71,6 +73,12 @@ async function getStations() {
 }
 
 module.exports = async function() {
+  // Read the same module the browser uses so an Eleventy rebuild picks up
+  // changes to the model list and row counts without restarting the dev server.
+  const source = await readFile(join(__dirname, "../../public/scorecard.js"), "utf8");
+  const { MODELS, loadingPanels, OBS_HEIGHT } = await import(
+    `data:text/javascript,${encodeURIComponent(source)}`
+  );
   const stations = await getStations();
   const states = Object.values(stations.reduce((acc, s) => {
     if (s.state_name && !acc[s.state_name]) {
@@ -82,5 +90,11 @@ module.exports = async function() {
   return {
     stations,
     states,
+    models: MODELS.map(({ name, short, title, catalog }) => {
+      const fullName = title ?? name.replace(/, virtual$/, "");
+      return { name: fullName.includes(short) ? fullName : `${fullName} (${short})`, catalog };
+    }),
+    loadingPanels,
+    observationHeight: OBS_HEIGHT,
   };
 };
