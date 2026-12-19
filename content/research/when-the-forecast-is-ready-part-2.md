@@ -29,8 +29,8 @@ We read these timetables from hour 0 down. The top and bottom show the same UTC 
 
 <figure>
 <picture>
-<source media="(max-width: 600px)" srcset="/assets/notes/forecast-readiness-part-two/ifs-resolutions-narrow.png" width="750" height="1452">
-<img src="/assets/notes/forecast-readiness-part-two/ifs-resolutions.png" width="1920" height="1424" alt="Six paths show UTC arrival times from forecast hour 0 to 360. All three solid 0.25° paths lie to the left of all three dashed 0.1° paths. Within each resolution AWS is earliest, estimated Azure is next and GCS is last. The paths fold left where a later forecast hour arrived first.">
+<source media="(max-width: 600px)" srcset="/assets/notes/forecast-readiness-part-two/ifs-resolutions-narrow.png" width="750" height="1582">
+<img src="/assets/notes/forecast-readiness-part-two/ifs-resolutions.png" width="1560" height="1534" alt="Six labeled paths show UTC arrival times from forecast hour 0 to 360. All three solid 0.25° paths lie to the left of all three dashed 0.1° paths. Within each resolution AWS is earliest, estimated Azure is next and GCS is last. The paths fold left where a later forecast hour arrived first.">
 </picture>
 <figcaption><a href="/assets/notes/forecast-readiness-part-two/ifs-resolutions.png">Open full-size IFS ENS resolution comparison</a>. Each dot marks when the last required GRIB2 file or index was ready for one forecast step of the December 11, 2026, 00 UTC IFS ENS run. All three 0.25° copies led all three 0.1° copies at every matched step. Hour 360 was the last step to arrive on all six paths. At 0.25° that was 07:46 UTC on AWS, an estimated 07:57 UTC on Azure, and 08:24 UTC on GCS. At 0.1° it was 10:02, an estimated 10:59, and 13:21 UTC, respectively.</figcaption>
 </figure>
@@ -96,9 +96,9 @@ That's one choice on one date. When we replayed the same decision across 20 vali
 <figure>
 <picture>
 <source media="(max-width: 600px)" srcset="/assets/notes/forecast-readiness-part-two/scorecard-temperature-narrow.png" width="678" height="1128">
-<img src="/assets/notes/forecast-readiness-part-two/scorecard-temperature.png" width="1560" height="796" alt="GFS and GEFS temperature RMSE in degrees Celsius by availability assumption at a 24-hour deadline. Valid dates are November 18–December 7, 2026 UTC, at 2,605 US stations. With immediate availability, GEFS is lower, 2.424 to 2.448. For whole scored products, GFS is lower, 2.494 to 2.620. With the GEFS ten-day clock, GEFS is lower, 2.447 to 2.494. Median GFS and GEFS forecast leads are 25.5 and 34.5 hours, 33 and 67.5 hours, and 33 and 40.5 hours, respectively.">
+<img src="/assets/notes/forecast-readiness-part-two/scorecard-temperature.png" width="1560" height="796" alt="GFS and GEFS temperature RMSE in degrees Celsius by availability assumption at a 24-hour deadline. Valid dates are November 18–December 7, 2026 UTC, at 2,605 US stations. Lower RMSE is better. With immediate availability, GEFS is lower, 2.424 to 2.448. For whole scored products, GFS is lower, 2.494 to 2.620. With the GEFS ten-day clock, GEFS is lower, 2.447 to 2.494. Median GFS and GEFS forecast leads are 25.5 and 34.5 hours, 33 and 67.5 hours, and 33 and 40.5 hours, respectively.">
 </picture>
-<figcaption><a href="/assets/notes/forecast-readiness-part-two/scorecard-temperature.png">Open full-size temperature error comparison</a>. We replayed a decision made 24 hours before each valid time at 2,605 US stations from November 18 through December 7, 2026 UTC. GEFS had lower temperature error with immediate availability. GFS led when we used the arrival times of both whole scored products. Using the ten-day arrival clock for GEFS put it back ahead, while GFS kept its whole-product clock. All three scenarios use the same forecast archive. Median forecast lead is the time from initialization to valid time.</figcaption>
+<figcaption><a href="/assets/notes/forecast-readiness-part-two/scorecard-temperature.png">Open full-size temperature error comparison</a>. We replayed a decision made 24 hours before each valid time at 2,605 US stations from November 18 through December 7, 2026 UTC. Lower temperature RMSE is better. GEFS had lower temperature error with immediate availability. GFS led when we used the arrival times of both whole scored products. Using the ten-day arrival clock for GEFS put it back ahead, while GFS kept its whole-product clock. All three scenarios use the same forecast archive. Median forecast lead is the time from initialization to valid time.</figcaption>
 </figure>
 
 We saw the same temperature ranking changes at 72 hours. The rain winner stayed the same under the different clocks at each deadline we tested. This was a short experiment alongside the [live US scorecard](/scorecard/). It leaves two questions for a longer test. Do the feeds give us identical values? And how much time does each route need before the data is actually usable? Our replay used the same archived values throughout and left out download and processing time. We'd want more dates and a record of when each job's inputs were usable, so we could see how consistently those small differences hold up.
@@ -111,8 +111,8 @@ For your next forecast job, work backward from when you need the result. Leave r
 <summary>Timetable comparisons</summary>
 
 <figure>
-<img src="/assets/notes/forecast-readiness-part-two/rrfs-comparison.png" alt="Six RRFS member paths compare a typical run with a slow run whose continuous coverage stalls at hour 21." loading="lazy">
-<figcaption><a href="/assets/notes/forecast-readiness-part-two/rrfs-comparison.png">Open full-size six-member RRFS comparison</a>. RRFS on AWS, November 10 at 00 UTC and December 7 at 18 UTC, 2026. The examples are nearest the median and 95th-percentile completion times. Both panels use the same forecast-hour and elapsed-time scales. The stair-step line shows how far all six members had both file pairs without a gap.</figcaption>
+<img src="/assets/notes/forecast-readiness-part-two/rrfs-comparison.png" alt="Six RRFS member paths compare the run nearest median completion with the run nearest 95th-percentile completion, whose continuous coverage stalls at hour 21." loading="lazy">
+<figcaption><a href="/assets/notes/forecast-readiness-part-two/rrfs-comparison.png">Open full-size six-member RRFS comparison</a>. RRFS on AWS. The November 10, 2026, run at 00 UTC was nearest the median completion time. The December 7, 2026, run at 18 UTC was nearest the 95th-percentile completion time. Both panels use the same forecast-hour and elapsed-time scales. The stair-step line shows how far all six members had both file pairs without a gap.</figcaption>
 </figure>
 
 <figure>
