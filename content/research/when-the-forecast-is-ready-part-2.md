@@ -15,7 +15,7 @@ The same forecast can be ready at two different times. If you’re making a surf
 
 In [Part 1](/research/when-the-forecast-is-ready/) we introduced wxopticon, the tool we built to watch forecast runs fill in. The first version of wxopticon gave us milestones with little detail about what had landed. In our virtual HRRR store, we used a single 2 m temperature marker as a proxy for whether a lead group was ready. Upstream, we ran a separate check on pressure GRIB files. The marker told us about temperature and left the other fields unverified. The pressure check could pass while the index was still missing. To tell when a job could start, we needed to know when each input it would read had arrived.
 
-We extended the lead groups from Part 1 into finer arrival groups. For each source and forecast hour, a group specifies which fields in a store or which upstream file families and indexes have to land. Where we can track individual ensemble members, the group can specify those too. A group is ready through a given hour when every required input up to and including that hour is available on the source the job reads.
+We extended the lead groups from Part 1 into finer arrival groups. Depending on the source, a group checks one or more variable-group markers in a store or the required upstream file families and indexes at each forecast hour. Where we can track individual ensemble members, the group can specify those too. A group is ready through a given hour when every required input up to and including that hour is available on the source the job reads.
 
 That lets us put a number on the HRRR mirror lead, pick a route for a noon IFS outlook, and see whether switching mirrors helps when AIFS slows down. It also lets us tell when there’s enough RRFS for an animation and how long GEFS takes to fill in past day 16.
 
@@ -60,7 +60,7 @@ Around the [October 20 opening of 0.1° IFS ENS](https://www.ecmwf.int/en/foreca
 <figure id="aifs-three-weeks">
 <picture>
 <source media="(max-width: 600px)" srcset="/assets/notes/forecast-readiness-part-two/aifs-single-three-weeks-narrow.png" width="750" height="3446">
-<img src="/assets/notes/forecast-readiness-part-two/aifs-single-three-weeks.png" width="1560" height="2308" alt="The middle week takes longer along the forecast horizon on both AWS and GCS. The first and third weeks nearly overlap.">
+<img src="/assets/notes/forecast-readiness-part-two/aifs-single-three-weeks.png" width="1560" height="2308" alt="Each dot shows the median time since initialization for one forecast hour. Shading spans the middle half of those times. The middle week takes longer on both AWS and GCS. The first and third weeks nearly overlap.">
 </picture>
 <figcaption><a href="/assets/notes/forecast-readiness-part-two/aifs-single-three-weeks.png">Open full-size three-week AIFS Single timetable</a>. AIFS Single on AWS and GCS, weeks starting October 13, 20 and 27, 2026 at 06 UTC. Times are since initialization, with 28 matched runs per week.</figcaption>
 </figure>
@@ -74,7 +74,7 @@ At 02:15 UTC, we could have pulled an hour-16 snapshot of all six RRFS members. 
 <figure id="rrfs-members">
 <picture>
 <source media="(max-width: 600px)" srcset="/assets/notes/forecast-readiness-part-two/rrfs-members-narrow.png" width="750" height="1290">
-<img src="/assets/notes/forecast-readiness-part-two/rrfs-members.png" width="1560" height="1296" alt="Six paths show when each RRFS member had the inputs for each forecast hour. Member 0’s hour 14 dot is to the right of its hour 16 dot. Member 0 and member 1 cross between hours 18 and 19.">
+<img src="/assets/notes/forecast-readiness-part-two/rrfs-members.png" width="1560" height="1296" alt="Each dot marks when one of the six RRFS members had both data files and both indexes for that forecast hour. Member 0’s hour 14 dot is to the right of its hour 16 dot. Member 0 and member 1 cross between hours 18 and 19.">
 </picture>
 <figcaption><a href="/assets/notes/forecast-readiness-part-two/rrfs-members.png">Open full-size RRFS railway graph</a>. RRFS on AWS, November 10, 2026, 00 UTC, showing forecast hours 0–24.</figcaption>
 </figure>
@@ -136,7 +136,7 @@ The gallery also includes a temperature-error aside and the [methods and exclusi
 <figure id="aifs-slowdown">
 <picture>
 <source media="(max-width: 600px)" srcset="/assets/notes/forecast-readiness-part-two/aifs-single-october-narrow.png" width="750" height="2380">
-<img src="/assets/notes/forecast-readiness-part-two/aifs-single-october.png" width="1560" height="1242" alt="Before October 20 the AWS and GCS median steps arrive closely bunched. The next week the dots spread out over nearly two hours and both curves finish later." loading="lazy">
+<img src="/assets/notes/forecast-readiness-part-two/aifs-single-october.png" width="1560" height="1242" alt="Dots show median times since initialization for each forecast hour. Shading spans the middle half of those times. Before October 20 the AWS and GCS dots are closely bunched. The next week they spread out over nearly two hours and both curves finish later." loading="lazy">
 </picture>
 <figcaption><a href="/assets/notes/forecast-readiness-part-two/aifs-single-october.png">Open full-size AIFS Single slowdown timetable</a>. AIFS Single on the two public mirrors in the weeks beginning October 13 and October 20, 2026 at 06 UTC, 28 pairs per week. Calculating the finish separately for each run gives whole-run medians of about 5 hours 32 minutes before the slowdown and 7 hours 34 minutes during it on both mirrors.</figcaption>
 </figure>
@@ -144,7 +144,7 @@ The gallery also includes a temperature-error aside and the [methods and exclusi
 <figure id="aifs-recovery">
 <picture>
 <source media="(max-width: 600px)" srcset="/assets/notes/forecast-readiness-part-two/aifs-single-later-weeks-narrow.png" width="750" height="2380">
-<img src="/assets/notes/forecast-readiness-part-two/aifs-single-later-weeks.png" width="1560" height="1242" alt="On each mirror, the step medians bunch together and the latest of them is about two hours earlier in the week starting October 27." loading="lazy">
+<img src="/assets/notes/forecast-readiness-part-two/aifs-single-later-weeks.png" width="1560" height="1242" alt="Dots show median times since initialization for each forecast hour. Shading spans the middle half of those times. On each mirror the dots bunch together and the latest one is about two hours earlier in the week starting October 27." loading="lazy">
 </picture>
 <figcaption><a href="/assets/notes/forecast-readiness-part-two/aifs-single-later-weeks.png">Open full-size AIFS Single recovery timetable</a>. AIFS Single on AWS and GCS in the weeks starting October 20 and October 27, 2026 at 06 UTC, 28 paired runs per week. The separately measured count of whole runs ready within six hours rose from zero to 27 on each mirror.</figcaption>
 </figure>
@@ -180,7 +180,7 @@ The gallery also includes a temperature-error aside and the [methods and exclusi
 
 <figure>
 <img src="/assets/notes/forecast-readiness-part-two/rrfs-comparison.png" width="2556" height="2502" alt="Six RRFS member paths compare the run nearest median completion with the run nearest 95th-percentile completion, whose continuous coverage stalls at hour 21." loading="lazy">
-<figcaption><a href="/assets/notes/forecast-readiness-part-two/rrfs-comparison.png">Open full-size six-member RRFS comparison</a>. RRFS on AWS. The November 10, 2026, run at 00 UTC was nearest the median completion time. The December 7, 2026, run at 18 UTC was nearest the 95th-percentile completion time. Both panels use the same forecast-hour and elapsed-time scales.</figcaption>
+<figcaption><a href="/assets/notes/forecast-readiness-part-two/rrfs-comparison.png">Open full-size six-member RRFS comparison</a>. RRFS on AWS. The November 10, 2026, run at 00 UTC was nearest the median completion time. The December 7, 2026, run at 18 UTC was nearest the 95th-percentile completion time. Both panels use the same forecast-hour and elapsed-time scales. The stair-step line shows how far all six members were ready without a gap.</figcaption>
 </figure>
 
 </details>
@@ -190,7 +190,7 @@ The gallery also includes a temperature-error aside and the [methods and exclusi
 
 <figure id="gefs-batches">
 <img src="/assets/notes/forecast-readiness-part-two/gefs-batches.png" width="2556" height="1745" alt="The GEFS control batch reaches hour 384 about 30 minutes before the combined perturbed batch." loading="lazy">
-<figcaption><a href="/assets/notes/forecast-readiness-part-two/gefs-batches.png">Open full-size GEFS batch timetable</a>. The 0.5° GEFS control and perturbed batches on AWS, August 13, 2026, 00 UTC.</figcaption>
+<figcaption><a href="/assets/notes/forecast-readiness-part-two/gefs-batches.png">Open full-size GEFS batch timetable</a>. The 0.5° GEFS control and perturbed batches on AWS, August 13, 2026, 00 UTC. Each dot uses the later of two batch records for that hour, with indexes included. The records give times for whole batches.</figcaption>
 </figure>
 
 </details>
@@ -233,7 +233,7 @@ The gallery also includes a temperature-error aside and the [methods and exclusi
 <figure id="gfs-step-medians">
 <picture>
 <source media="(max-width: 600px)" srcset="/assets/notes/forecast-readiness-part-two/gfs-paired-december-narrow.png" width="750" height="1342">
-<img src="/assets/notes/forecast-readiness-part-two/gfs-paired-december.png" width="1560" height="1270" alt="Median forecast-step times for NOMADS and AWS across 24 paired runs. The median AWS hour-384 dot falls only a few minutes to the right of the NOMADS dot." loading="lazy">
+<img src="/assets/notes/forecast-readiness-part-two/gfs-paired-december.png" width="1560" height="1270" alt="Dots show median times for each forecast hour on NOMADS and AWS. Shading spans the middle half of those times. At hour 384 the AWS dot is a few minutes later. Five other runs lack archived step times and have whole-run times in the summary." loading="lazy">
 </picture>
 <figcaption><a href="/assets/notes/forecast-readiness-part-two/gfs-paired-december.png">Open full-size GFS paired-period step medians</a>. GFS on NOMADS and AWS, 24 archive-backed pairs from December 11 at 18 UTC through December 17 at 12 UTC, 2026. The separately calculated median of the 24 paired whole-run gaps was about 8 minutes 29 seconds.</figcaption>
 </figure>
@@ -245,7 +245,7 @@ The gallery also includes a temperature-error aside and the [methods and exclusi
 
 <figure id="december-1">
 <img src="/assets/notes/forecast-readiness-part-two/december-1.png" width="2556" height="2394" alt="The December 1 HRRR and GFS paths start later and finish about 105 minutes after their November 22 counterparts." loading="lazy">
-<figcaption><a href="/assets/notes/forecast-readiness-part-two/december-1.png">Open full-size December 1 timetable</a>. The December 1 and November 22 12 UTC cycles on AWS. NOAA reported a production disruption on December 1. The chart uses AWS source timestamps.</figcaption>
+<figcaption><a href="/assets/notes/forecast-readiness-part-two/december-1.png">Open full-size December 1 timetable</a>. The December 1 and November 22 12 UTC cycles on AWS. NOAA reported a production disruption on December 1. November 22 was closest to the prior 28 days’ median start and finish across both models. Each dot uses the AWS source time when every required file-and-index pair for that hour was complete.</figcaption>
 </figure>
 
 </details>
@@ -286,7 +286,7 @@ We kept the forecasts fixed and changed which run was eligible at each deadline.
 <p id="methods-and-exclusions">We used recorded availability times from wxopticon and object metadata from Azure. We didn’t inspect the contents of the GRIB files for the arrival comparisons.</p>
 
 - **IFS ENS.** The per-step IFS charts use the December 11 midnight run, with 85 matched forecast steps per series. The six-stop view takes the latest required step time through each checkpoint in the same 0.1° run. The AWS and GCS dots use directly recorded file and index times from the wxopticon archives. The 0.25° product uses two combined GRIB2 files and their indexes per step. The 0.1° product uses separate pressure and surface GRIB2 files and indexes for the control and perturbed groups. For the AWS and GCS resolution comparison, we matched 22 runs initialized from December 8 at 00 UTC through December 18 at 12 UTC across the December 17 and 19 wxopticon summaries, counting overlapping records once. The summaries give milestone times without per-file provenance, and the sample includes the eight midnight runs from the noon comparison.
-- **Azure clock and exclusions.** We listed the surviving blobs for 0.1° on December 18 and for 0.25° on December 19 (UTC). For each step in the charts we used the latest Last-Modified time among the blobs required for that step. A separate scan on December 19 UTC took the latest time across all required blobs in each run for the whole-run comparisons. It agrees with both December 11 endpoints. For those comparisons we kept a run only if it had every required blob and each blob’s modification time matched its Creation-Time. Any mismatch excluded the run, even if it didn’t affect the run’s last timestamp. The metadata leaves it unclear when a copy first became visible or readable. The noon comparison uses unrounded completion times and drops December 14 and 16 from all three mirrors. Its AWS and GCS milestones come from the December 17 wxopticon summary, which has no per-file provenance. For the Azure resolution comparison we started with 60 scheduled 00/12 UTC pairs from November 19–December 18. We dropped five pairs with changed timestamps in either copy. The 0.25° copy finished earlier in all 55 remaining pairs, by a paired median of 3 hours 15 minutes.
+- **Azure clock and exclusions.** We didn’t record Azure arrivals as they happened. The chart steps and whole-run comparisons use metadata we listed afterwards, which can’t tell us when the data first became visible or readable. We listed the surviving blobs for 0.1° on December 18 and for 0.25° on December 19 (UTC). For each step in the charts we used the latest Last-Modified time among the blobs required for that step. A separate scan on December 19 UTC took the latest time across all required blobs in each run for the whole-run comparisons. It agrees with both December 11 endpoints. For those comparisons we kept a run only if it had every required blob and each blob’s modification time matched its Creation-Time. Any mismatch excluded the run, even if it didn’t affect the run’s last timestamp. The noon comparison uses unrounded completion times and drops December 14 and 16 from all three mirrors. Its AWS and GCS milestones come from the December 17 wxopticon summary, which has no per-file provenance. For the Azure resolution comparison we started with 60 scheduled 00/12 UTC pairs from November 19–December 18. We dropped five pairs with changed timestamps in either copy. The 0.25° copy finished earlier in all 55 remaining pairs, by a paired median of 3 hours 15 minutes.
 - **AIFS Single and HRRR.** The public wxopticon arrival archive gives directly observed times for required files and indexes on each mirror. AIFS Single counts 61 forecast steps at six-hour intervals. The three one-week windows start at 06 UTC on October 13, 20 and 27, with the last ending just before 06 UTC on November 3. The HRRR sample matches the 120 complete runs initialized November 1–30, with 332 files and indexes per mirror per run across native, pressure, surface and subhourly data. The surface comparison uses only surface files and their indexes. NOMADS’s minute precision limits the measured lead and leaves the order unresolved for arrivals in the same minute.
 - **GEFS, GFS and AIFS ENS.** We matched complete runs by initialization time in the December 19, 2026 wxopticon summary. GEFS uses its through-day-16 and through-day-35 completion times based on grouped batch records (1,342 for the full run), and GFS uses its full 836-file-and-index set. NOMADS records times to the minute, which limits the precision of the measured gaps. Five GFS pairs and two AIFS ENS pairs come from the summary alone. The 24 archive-corroborated GFS pairs had a recorded median gap of 8 minutes 29 seconds. For AIFS ENS, the summary tracks 122 store markers for 2 m temperature, one for each forecast step and ensemble group. The summary can include backfilled records and gives no timing for other variables in these feeds.
 - **RRFS and supplementary timetables.** The AWS charts and replay use recorded wxopticon availability for the runs dated in their captions. A pair is ready when both the file and its index are present. Readiness through an hour requires all inputs up to and including that hour. The supplementary GEFS plot uses grouped batch records. On December 14 the last AWS day-16 batch had a source time of 06:39:39 UTC. The monitor received it at 06:40:01.645 UTC. Download, decoding and notification delivery are outside the measurements.
