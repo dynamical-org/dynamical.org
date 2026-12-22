@@ -704,23 +704,37 @@ function ifsEnsSection() {
 
 const rowTitle = (row) => row.rowTitle ?? displayRowLabel(row.row_label);
 
-test("dynamical.org stores keep a row each, longest first, titled by their horizon", () => {
-  const { products } = ifsEnsSection();
-  const rows = mergeVariantRows(products);
-  assert.deepEqual(rows.map((row) => row.id), ["aws-15d", "store-15d", "store-6d", "gcs-15d"]);
-  assert.deepEqual(rows.map(rowTitle), ["AWS", "dynamical.org, 15 day", "dynamical.org, 6 day", "GCS"]);
-  const [aws, long, short] = rows;
-  assert.deepEqual(aws.memberIds, ["aws-15d", "aws-6d"]);
-  // a store row is its own product: its own source, cadence and init hours
-  for (const [row, id] of [[long, "store-15d"], [short, "store-6d"]]) {
-    assert.equal(row.memberIds, undefined);
-    assert.equal(row.source, `https://example.test/${id}`);
-  }
-  assert.equal(long.cadence_hours, 12);
-  assert.deepEqual(long.init_hours, ["00", "12"]);
-  assert.equal(short.cadence_hours, 6);
-  // a store is ordered by horizon even when the payload lists it shorter first
-  assert.deepEqual(mergeVariantRows([products[4], products[1]]).map((row) => row.id), ["store-15d", "store-6d"]);
+test("a store row shows the long report at a shared init and the short report when it is the only one", () => {
+  const { time, products } = ifsEnsSection();
+  const [, long, , , short] = products;
+  long.recent_inits.pop(); // The long store's scheduled 12z report is absent.
+  short.recent_inits[0].status = "failed";
+  short.recent_inits.pop(); // Neither store reported at 18z; GCS did.
+  const rows = mergeVariantRows([short, ...products.filter((product) => product !== short)]);
+  const [store] = rows.filter(isDynamicalRow);
+  const { columns } = sharedInitAxes(rows, new Map(), false).get(store.id);
+  const at = (hour) => resolveColumnRun(store, columns.find(({ init_time }) => init_time === time(hour)));
+  assert.equal(rows.filter(isDynamicalRow).length, 1);
+  assert.equal(at("00").status, "complete");
+  assert.equal(at("00").variant.id, "ifs-15d");
+  assert.equal(at("06").variant.id, "ifs-6d");
+  assert.equal(at("12").variant.id, "ifs-6d");
+  assert.equal(at("18").status, "unobserved");
+  assert.equal(at("18").variant.id, "ifs-6d");
+});
+
+test("IFS SUBS stores with different lead spacing still show independent reports for the same init", () => {
+  const { time, products } = ifsEnsSection();
+  const [, sixHourly, , , daily] = products;
+  sixHourly.variant = { id: "subs-6-hourly", label: "6-hourly leads · daily" };
+  daily.variant = { id: "subs-daily", label: "daily leads · daily" };
+  daily.recent_inits[0].status = "failed";
+  const reports = () => mergeVariantRows([sixHourly, daily]).map((row) =>
+    resolveColumnRun(row, { init_time: time("00") }).status);
+  assert.deepEqual(reports(), ["complete", "failed"]);
+  sixHourly.variant.label = "46 day · 6-hourly leads";
+  daily.variant.label = "46 day · daily leads";
+  assert.deepEqual(reports(), ["complete", "failed"]);
 });
 
 test("a section with one dynamical.org row keeps the plain title on the section's one axis", () => {
@@ -756,27 +770,7 @@ test("a source row shows one run per init: the longest at a shared init, the sho
   assert.match(cellTitle(bottom, at("06"), cellOf(bottom, at("06")), false), /6 day run/);
 });
 
-test("the 15 day store is blank at 06z and 18z on the section's one axis, and its stats ignore the gap", () => {
-  const { time, products } = ifsEnsSection();
-  const rows = mergeVariantRows(products);
-  const axes = sharedInitAxes(rows, new Map(), false);
-  const axis = axes.get("store-15d");
-  for (const row of rows) assert.equal(axes.get(row.id), axis);
-  const long = rows.find((row) => row.id === "store-15d");
-  const short = rows.find((row) => row.id === "store-6d");
-  const statuses = (row) => axis.columns.map((column) => resolveColumnRun(row, column).status);
-  assert.deepEqual(statuses(long), ["complete", "not_scheduled", "complete", "not_scheduled"]);
-  assert.deepEqual(statuses(short), ["complete", "complete", "complete", "complete"]);
-  const blank = resolveColumnRun(long, axis.columns[1]);
-  assert.equal(cellOf(bandsOf(long)[0], blank).state, "not_scheduled");
-  // a blank slot is not a run of the row: its summary and details are its own 12z run
-  const now = Date.parse("2026-11-30T19:00:00Z");
-  assert.equal(etaTarget(long).initTime, "2026-12-01T00:00:00Z");
-  assert.match(detailRows(long, now, false).lastHeader, /^last run · 11-30 12z$/);
-  assert.deepEqual(long.recent_inits.map(({ init_time }) => init_time), [time("00"), time("12")]);
-});
-
-test("a split store's lag reads its own source variant on a merged source row", () => {
+test("a store dataset's lag reads its own source variant on a merged source row", () => {
   const { products } = ifsEnsSection();
   const arrival = (product, seconds) => {
     for (const init of product.recent_inits) {
@@ -799,7 +793,7 @@ test("a split store's lag reads its own source variant on a merged source row", 
   const rows = mergeVariantRows(products);
   const now = Date.parse("2026-11-30T19:00:00Z");
   const lag = (id) => {
-    const row = rows.find((candidate) => candidate.id === id);
+    const row = byId[id];
     const sources = lagSources(row, rows);
     assert.deepEqual(sources.map((source) => source.id), ["gcs-15d"]);
     return detailRows(row, now, false, sources).rows;
@@ -822,7 +816,7 @@ test("legacy rows without a variant keep their own rows and axes", () => {
   assert.equal(sharedInitAxes(rows, new Map(), false).size, 0);
   // beside variant stores, a legacy row keeps its place and its own axis
   const mixed = mergeVariantRows([legacy[0], products[1], products[4]]);
-  assert.deepEqual(mixed.map((row) => row.id), ["aws-15d", "store-15d", "store-6d"]);
+  assert.deepEqual(mixed.map((row) => row.id), ["aws-15d", "store-15d"]);
   assert.equal(mixed[0], legacy[0]);
   assert.equal(sharedInitAxes(mixed, new Map(), false).has("aws-15d"), false);
 });
@@ -905,7 +899,6 @@ test("a slot before a variant's history in the family is blank, after it unobser
   const hourly = Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, "0"));
   const rows = mergeVariantRows([
     product("aws-48h", "AWS", long, ["00", "06", "12", "18"], ["06", "12"]),
-    product("store-48h", null, long, ["00", "06", "12", "18"], ["06", "12"]),
     product("aws-18h", "AWS", short, hourly, ["11", "12"]),
     product("store-18h", null, short, hourly, ["12"]),
   ]);
@@ -1363,13 +1356,11 @@ test("GEFS stores each keep their own lag measurement and explain only a selecte
   }
   long.recent_inits[0].source_lead_groups = { f384: 4205 };
   const rows = mergeVariantRows([long, longSource, short, shortSource]);
-  const [longRow, shortRow] = rows.filter(isDynamicalRow);
   const now = Date.parse("2026-11-20T23:00:00Z");
-  // each store is its own row, measured against its own source variant
-  const longDetails = detailRows(longRow, now, false, lagSources(longRow, rows));
+  const longDetails = detailRows(long, now, false, lagSources(long, rows));
   assert.equal(longDetails.rows[0].last.lag, "12s");
   assert.ok(longDetails.lagNote);
-  const shortDetails = detailRows(shortRow, now, false, lagSources(shortRow, rows));
+  const shortDetails = detailRows(short, now, false, lagSources(short, rows));
   assert.equal(shortDetails.rows[0].run.lag, "17s");
   assert.equal(shortDetails.lagNote, undefined);
 });

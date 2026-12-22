@@ -226,6 +226,31 @@ test("a direct link to a hidden mirror reveals it and scrolls to its row", async
   await expect(toggle).toBeChecked();
 });
 
+test("GEFS NOMADS keeps both horizon reports when unrelated mirrors are toggled", async ({ page }) => {
+  await openPipeline(page, (payload) => {
+    const { products } = payload.groups.find(({ id }) => id === "noaa-gefs-0-5");
+    const [long, short] = products;
+    products.push(
+      { ...long, id: "external-noaa-gefs-long-ftp", row_label: "NOMADS", additional_mirror: false },
+      { ...short, id: "external-noaa-gefs-short-ftp", row_label: "NOMADS", additional_mirror: false },
+      { ...short, id: "fixture-gefs-other-mirror", row_label: "Other mirror", additional_mirror: true },
+    );
+    return payload;
+  }, FIXTURE);
+  const toggle = page.getByRole("checkbox", { name: "Show additional mirrors" });
+  const nomads = page.locator("#pipeline-product-external-noaa-gefs-long-ftp");
+  const mirror = page.locator("#pipeline-product-fixture-gefs-other-mirror");
+  const shared = nomads.locator('.pipeline-field [data-init-time="2026-07-25T00:00:00Z"]').last();
+  const shortOnly = nomads.locator('.pipeline-field [data-init-time="2026-07-25T06:00:00Z"]').last();
+  for (const visible of [false, true, false]) {
+    await toggle.setChecked(visible);
+    await expect(mirror).toHaveCount(Number(visible));
+    await expect(nomads.locator("#pipeline-product-external-noaa-gefs-short-ftp")).toHaveCount(1);
+    await expect(shared).toHaveAttribute("title", /35 day/);
+    await expect(shortOnly).toHaveAttribute("title", /16 day/);
+  }
+});
+
 /** What each row of the field measures: its label, and its first cell's size.
  * In the lead grid a row is a band; in a facet grid the labels sit in a gutter
  * column and the cells in each run's clump for that facet. */
@@ -546,19 +571,14 @@ test("GEFS ETA and aligned timing marks use each run's variant", async ({ page }
 test.describe("model families with staggered schedules", () => {
   test.use({ timezoneId: "Asia/Kolkata", locale: "en-US" });
 
-  test("IFS ENS shows one run per init on each row, a row per store, and refits without phone overflow", async ({ page }) => {
+  test("IFS ENS merges store reports by init and keeps the rows aligned at phone width", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openPipeline(page, undefined, FIXTURE);
     await page.selectOption("#status-time-toggle", "utc");
     const family = page.locator(".pipeline-group").filter({ has: page.locator("#pipeline-group-ecmwf-ifs-ens-0-25") });
     const rows = family.locator(".pipeline-row");
-    await expect(rows.locator("strong:not([data-slot])")).toHaveText(["AWS", "dynamical.org, 15 day", "dynamical.org, 6 day", "GCS"]);
-    const [aws, long, short, gcs] = [0, 1, 2, 3].map((index) => rows.nth(index));
-    // each store reads its own source, cadence and init hours
-    await expect(long.locator(".pipeline-source-meta > div")).toHaveText(
-      ["fixture-ifs-15-day-store", "12h init cadence", "00/12z", ""],
-    );
-    await expect(short.locator(".pipeline-source-meta > div").nth(2)).toHaveText("00/06/12/18z");
+    await expect(rows).toHaveCount(3);
+    const [aws, store, gcs] = [0, 1, 2].map((index) => rows.nth(index));
     const band = (row, hour, day = "25") => row.locator('.pipeline-field [data-kind="lead"]').last().locator(
       `[data-init-time="2026-07-${day}T${hour}:00:00Z"]`,
     );
@@ -569,21 +589,9 @@ test.describe("model families with staggered schedules", () => {
     await expect(band(aws, "00")).toHaveClass(/\bg-complete\b/);
     await expect(band(aws, "06")).toHaveAttribute("data-variant", "ecmwf-ifs-ens-short");
     await expect(band(aws, "06")).toHaveClass(/\bg-complete\b/);
-    // the 15 day store has no 06z or 18z run: empty space that keeps its
-    // column, not a missing or unobserved mark
-    for (const [hour, day] of [["06", "25"], ["18", "24"]]) {
-      const blank = band(long, hour, day);
-      await expect(blank).toHaveClass(/\bg-not_scheduled\b/);
-      await expect(blank).toHaveCSS("background-image", "none");
-      await expect(blank).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(blank).toHaveCSS("border-top-width", "0px");
-      await expect(blank.locator(".pipeline-cell-fill")).toBeHidden();
-      await expect(blank).toHaveAttribute("title", `6d · 15 day run · not scheduled at ${hour}z`);
-      const [empty, run] = await Promise.all([blank, band(short, hour, day)].map((cell) => cell.boundingBox()));
-      expect([empty.x, empty.width]).toEqual([run.x, run.width]);
-    }
-    await expect(band(long, "00")).toHaveClass(/\bg-complete\b/);
-    await expect(band(short, "06")).toHaveClass(/\bg-complete\b/);
+    await expect(band(store, "00")).toHaveAttribute("data-variant", "ecmwf-ifs-ens-long");
+    await expect(band(store, "06")).toHaveAttribute("data-variant", "ecmwf-ifs-ens-short");
+    await expect(band(store, "06")).toHaveClass(/\bg-complete\b/);
     await expect(band(gcs, "00")).toHaveAttribute("data-variant", "ecmwf-ifs-ens-long");
     await expect(band(gcs, "06")).toHaveClass(/\bg-complete\b/);
     await expect(gcs.locator('.pipeline-field [data-init-time="2026-07-24T12:00:00Z"]').first()).toHaveClass(/\bg-unobserved\b/);
@@ -609,24 +617,41 @@ test.describe("model families with staggered schedules", () => {
     await expect(rows.first().locator(".pipeline-run-label").first()).toContainText("GMT");
     await page.setViewportSize({ width: 390, height: 900 });
     await expect.poll(() => rows.first().locator(".pipeline-run-label").count()).toBeLessThan(5);
-    await expect(band(long, "06")).toHaveClass(/\bg-not_scheduled\b/);
+    await expect(band(store, "06")).toHaveClass(/\bg-complete\b/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await expectAligned();
   });
 
-  test("an old link to a store that shared a dynamical.org row lands on its own row", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 400 });
-    await stubPipeline(page, undefined, FIXTURE);
-    const store = "#pipeline-product-fixture-ifs-6-day-store";
-    await page.goto(`${PATH}${store}`);
-    const row = page.locator(store);
-    await expect(row).toHaveAttribute("data-product-id", "fixture-ifs-6-day-store");
-    await expect(row).toBeInViewport();
-    await expect(row.locator("strong:not([data-slot])")).toHaveText("dynamical.org, 6 day");
-    // every product keeps exactly one anchor, merged source members included
-    for (const id of ["fixture-ifs-15-day-store", "fixture-ifs-6-day", "fixture-ifs-6-day-gcs", "noaa-gfs-forecast-virtual"]) {
-      await expect(page.locator(`[id="pipeline-product-${id}"]`)).toHaveCount(1);
+  test("both old store links reach one row with independently measured details on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    const ids = ["fixture-ifs-15-day-store", "fixture-ifs-6-day-store"];
+    await stubPipeline(page, (payload) => {
+      const { products } = payload.groups.find(({ id }) => id === "ecmwf-ifs-ens-0-25");
+      for (const [index, id] of ids.entries()) {
+        const product = products.find((product) => product.id === id);
+        product.lead_group_stats = product.lead_groups.map((group) => ({ ...group, p50_s: (index + 1) * 60 }));
+      }
+      return payload;
+    }, FIXTURE);
+    const row = page.locator(`#pipeline-product-${ids[0]}`);
+    for (const id of ids) {
+      await page.goto("about:blank");
+      await page.goto(`${PATH}#pipeline-product-${id}`);
+      await expect(row).toBeInViewport();
+      await expect(page.locator(`#pipeline-product-${id}`)).toHaveCount(1);
+      await expect(row.getByRole("link", { name: id })).toHaveAttribute("href", `/catalog/${id}/`);
     }
+    const details = row.getByRole("button", { name: "more details" });
+    await details.focus();
+    await page.keyboard.press("Enter");
+    await expect(row.getByRole("button", { name: "less" })).toHaveAttribute("aria-expanded", "true");
+    for (const [index, id] of ids.entries()) {
+      const dataset = row.getByRole("region", { name: id });
+      await expect(dataset.getByRole("link", { name: id })).toHaveAttribute("href", `/catalog/${id}/`);
+      await expect(dataset.getByRole("cell", { name: `${index + 1}m`, exact: true }).first()).toBeVisible();
+      await expect(dataset.locator(".pipeline-lead-lanes svg")).toBeVisible();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   });
 });
 

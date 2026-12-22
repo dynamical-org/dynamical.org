@@ -389,11 +389,8 @@ function columnKey({ init_time, variant }) {
   return `${Date.parse(init_time)}/${variant?.id ?? ""}`;
 }
 
-/* Combine source rows while retaining each variant's schedule and reports.
-   The longest member still supplies the common lead scale and history stats.
-   dynamical.org stores are different datasets, so each keeps a row of its own
-   where the merged row would be, longest horizon first, titled by its horizon
-   when the section has more than one. */
+/* Combine rows while retaining each variant's schedule and reports. For
+   dynamical.org datasets, only distinct, known horizons share a field. */
 export function mergeVariantRows(products) {
   const rows = [];
   const sourceLabels = new Map();
@@ -412,7 +409,14 @@ export function mergeVariantRows(products) {
   const merged = rows.flatMap((rowProducts) => {
     rowProducts.sort((a, b) => horizonHours(b.variant) - horizonHours(a.variant));
     const [longest] = rowProducts;
-    if (rowProducts.length === 1 || isDynamicalRow(longest)) return rowProducts.map(withCycleCoverage);
+    if (rowProducts.length === 1) return rowProducts.map(withCycleCoverage);
+    if (isDynamicalRow(longest)) {
+      const horizons = new Set(rowProducts.map((product) => horizonHours(product.variant)));
+      const variants = new Set(rowProducts.map((product) => product.variant.id));
+      if (horizons.has(0) || horizons.size !== rowProducts.length || variants.size !== rowProducts.length) {
+        return rowProducts.map(withCycleCoverage);
+      }
+    }
     const canonical = new Map(leadAxis(longest).map(({ key, label }) => [label, key]));
     const members = rowProducts.map((product) => {
       const axis = leadAxis(product);
@@ -506,7 +510,7 @@ export function mergeVariantRows(products) {
   const stores = merged.filter(isDynamicalRow);
   if (stores.length < 2) return merged;
   return merged.map((row) => {
-    const horizon = isDynamicalRow(row) && horizonLabel(row.variant) && variantHorizon(row.variant);
+    const horizon = isDynamicalRow(row) && !row.members && horizonLabel(row.variant) && variantHorizon(row.variant);
     return horizon ? { ...row, rowTitle: `${displayRowLabel(row.row_label)}, ${horizon}` } : row;
   });
 }
@@ -880,9 +884,8 @@ export function familyInitColumns(rows) {
   }));
 }
 
-/* What a row shows at an init. A merged source row shows its longest variant
-   with a report there, else its longest variant scheduled there: at a shared
-   init the shorter variant checks the same files as the start of the longer.
+/* What a row shows at an init. A merged row shows its longest variant with a
+   report there, else its longest variant scheduled there.
    An unreported slot counts as scheduled only inside its variant's history,
    from the oldest report of that variant anywhere in the family (sources and
    stores share variant ids), as `column.variants` lists. A row with nothing
@@ -1377,10 +1380,8 @@ function runSeverity(init) {
   return init.status === "pending" || init.status === "unobserved" ? 0 : 1;
 }
 
-/* The runs the grid shows. On a merged source row a shorter variant's run at
-   an init where a longer one also reported checks the same files as the start
-   of the longer run, so only the longer is shown, and the summary, ETA and
-   details follow the same run. */
+/* The runs the grid shows. At a shared init, the summary and ETA follow the
+   longest report, just like the grid. Merged source details do the same. */
 function shownRuns(product) {
   const recent = product.recent_inits ?? [];
   if (!product.memberIds) return recent;
@@ -1427,7 +1428,7 @@ function inFlightRun(product, live = liveRunOf(product)) {
 // The run the summary and the current-run column follow: the one in flight,
 // else the upcoming one, the latest pending. A newer init that has passed with
 // nothing arrived must not hide an older run still arriving. At an init two
-// variants share, a merged source row follows the longer, as its grid does.
+// variants share, a merged row follows the longer, as its grid does.
 function currentRun(product) {
   const live = liveRunOf(product);
   const running = inFlightRun(product, live);
@@ -3039,6 +3040,28 @@ function Details({
     </div>`;
 }
 
+function DatasetLink({ product }) {
+  return ANCHOR_ID.test(product.id)
+    ? html`<a href=${`/catalog/${product.id}/`}>${product.id}</a>`
+    : product.id;
+}
+
+function InitSchedule({ product }) {
+  return html`<div>${`${product.cadence_hours ?? "—"}h init cadence`}</div>
+    <div>${`${product.init_hours?.join("/") || "—"}z`}</div>`;
+}
+
+function DatasetDetails({ member, groupProducts, ...props }) {
+  const product = useMemo(() => withCycleCoverage(member), [member]);
+  return html`<section aria-label=${product.id}>
+    <header>
+      <h4><${DatasetLink} product=${product} /></h4>
+      <div class="pipeline-source-meta"><${InitSchedule} product=${product} /></div>
+    </header>
+    <${Details} ...${props} product=${product} sources=${lagSources(product, groupProducts)} />
+  </section>`;
+}
+
 /* A row's summary column: the init it is waiting on, its state, and the ETA.
    These are the nodes the countdown owns, so they read `now`. */
 
@@ -3082,7 +3105,7 @@ function Row({
   now,
   width,
   sharedAxis,
-  sources,
+  groupProducts,
   viewIndex,
   expanded,
   onCycle,
@@ -3122,10 +3145,10 @@ function Row({
   // more than the one view
   const cycles = views.length > 1;
   const next = views[(index + 1) % views.length];
-  const hasDetails = Boolean(
-    product.lead_group_stats?.length || facetRows(product).length,
-  );
+  const datasets = isDynamicalRow(product) ? product.members : undefined;
+  const hasDetails = Boolean(datasets || product.lead_group_stats?.length || facetRows(product).length);
   const open = hasDetails && expanded;
+  const detailProps = { now, local, runCount, dimension: view.dimension, fieldWidth: width, sharedAxis };
 
   return html`<section
     class="pipeline-row"
@@ -3140,9 +3163,9 @@ function Row({
       <strong>${product.rowTitle ?? displayRowLabel(product.row_label)}</strong>
       <div class="pipeline-source-meta">
         ${product.additional_mirror === true && html`<div>Additional mirror</div>`}
-        <div>${product.memberSources?.join(", ") || displaySource(product.source)}</div>
-        <div>${`${product.cadence_hours ?? "—"}h init cadence`}</div>
-        <div>${`${product.init_hours?.join("/") || "—"}z`}</div>
+        ${datasets ? datasets.map((member) => html`<div key=${member.id}><${DatasetLink} product=${member} /></div>`)
+          : html`<div>${product.memberSources?.join(", ") || displaySource(product.source)}</div>`}
+        <${InitSchedule} product=${product} />
         <div
           class="pipeline-row-advisory"
           data-slot="row-advisory"
@@ -3183,18 +3206,10 @@ function Row({
       >${open ? "less" : "more details"}</button>
     </div>
     <div class="pipeline-row-details" data-slot="details" hidden=${!open}>
-      ${open
-        ? html`<${Details}
-            product=${product}
-            now=${now}
-            local=${local}
-            sources=${sources}
-            runCount=${runCount}
-            dimension=${view.dimension}
-            fieldWidth=${width}
-            sharedAxis=${sharedAxis}
-          />`
-        : null}
+      ${open && (datasets
+        ? datasets.map((member) => html`<${DatasetDetails} key=${member.id}
+            ...${detailProps} member=${member} groupProducts=${groupProducts} />`)
+        : html`<${Details} ...${detailProps} product=${product} sources=${lagSources(product, groupProducts)} />`)}
     </div>
   </section>`;
 }
@@ -3272,7 +3287,7 @@ function Group({ group, aliases, advisories, state, actions }) {
         now=${state.now}
         width=${widths.get(product.id)}
         sharedAxis=${axes.get(product.id)}
-        sources=${lagSources(product, products)}
+        groupProducts=${products}
         viewIndex=${state.views[product.id] ?? 0}
         expanded=${state.expanded[product.id] ?? false}
         onCycle=${() => actions.cycleView(product)}
