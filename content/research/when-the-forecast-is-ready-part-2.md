@@ -48,7 +48,7 @@ about 80 seconds for surface files, 97 for pressure, and 125 for native levels.
     <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/noaa-hrrr-2026-11-02T0000Z-combined-narrow.png" width="750" height="1178">
     <img src="/assets/notes/forecast-ready-part-2/noaa-hrrr-2026-11-02T0000Z-combined.png" width="1600" height="1190" loading="lazy" alt="HRRR arrivals through forecast hour 48. The solid NOMADS listing lines are generally earlier than the dotted AWS arrival lines, which show several individual hours arriving later than their neighbors.">
   </picture>
-  <figcaption>In this separate HRRR run, initialized November 2, 2026 at 00 UTC, each line tracks one file family on one source. Farther left means earlier. NOMADS listings are solid and AWS arrivals are dotted.</figcaption>
+  <figcaption>In this separate HRRR run, initialized November 2, 2026 at 00 UTC, each line shows when one file family finished arriving on one source, one forecast hour at a time. Farther left means earlier. NOMADS listings are solid and AWS arrivals are dotted.</figcaption>
 </figure>
 
 <figure>
@@ -116,7 +116,7 @@ times may differ.
     <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/ecmwf-ifs-ens-15-day-0p1-2026-12-11T0000Z-narrow.png" width="750" height="1178">
     <img src="/assets/notes/forecast-ready-part-2/ecmwf-ifs-ens-15-day-0p1-2026-12-11T0000Z.png" width="1600" height="1190" loading="lazy" alt="ECMWF IFS ENS 0.1° arrivals by forecast hour through day 15. AWS and Azure reached hour 360 before noon UTC. Google Cloud Storage reached it later and showed more variation from hour to hour.">
   </picture>
-  <figcaption>Each point shows the arrival time for one forecast hour of the December 11, 2026 run initialized at 00 UTC. Forecast hour 360 arrived at 10:02:04 on AWS, 10:58:43 on Azure, and 13:21:16 on Google Cloud Storage, all UTC.</figcaption>
+  <figcaption>Each line tracks arrival times by forecast hour on one mirror for the December 11, 2026 run initialized at 00 UTC. Forecast hour 360 arrived at 10:02:04 on AWS, 10:58:43 on Azure, and 13:21:16 on Google Cloud Storage, all UTC.</figcaption>
 </figure>
 
 December 11 was Azure's earliest finish of the eight runs.
