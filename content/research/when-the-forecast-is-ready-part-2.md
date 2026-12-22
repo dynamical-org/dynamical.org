@@ -125,8 +125,13 @@ December 11 was Azure's earliest finish of the eight runs.
 
 ### RRFS has a frame ready while an earlier one is missing
 
-*Figure placeholder — RRFS on AWS, December 7 at 18 UTC, with six member
-paths and coverage through each forecast hour.*
+<figure>
+  <picture>
+    <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/rrfs-members-narrow.png" width="750" height="1178">
+    <img src="/assets/notes/forecast-ready-part-2/rrfs-members.png" width="1600" height="1190" loading="lazy" alt="RRFS arrival times for six members by forecast hour. All six were ready for hour 24 before hour 22 was complete, so an animation through hour 24 still had to wait.">
+  </picture>
+  <figcaption>For the December 7, 2026 RRFS run initialized at 18 UTC on AWS, the blue line shows Member 2 and the grey lines show the other five members. The left ring marks when all six members were ready for forecast hour 24 at 20:00:08 UTC. The right ring marks hour 22, which closed later at 21:39:01 UTC when Member 2’s pressure index arrived.</figcaption>
+</figure>
 
 You could draw a snapshot of one forecast hour with all six members 98 minutes
 53 seconds before an animation could play through to it, because an earlier
