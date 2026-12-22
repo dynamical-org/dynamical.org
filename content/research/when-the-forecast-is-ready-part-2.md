@@ -144,9 +144,9 @@ five minutes.
 <figure>
   <picture>
     <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/gfs-detail-narrow.png" width="750" height="1178">
-    <img src="/assets/notes/forecast-ready-part-2/gfs-detail.png" width="1600" height="1190" loading="lazy" alt="Among the final nine GFS forecast hours, the dot for hour 381 is farthest right, after 05:25 UTC. Hour 384 was ready just after 05:14 UTC.">
+    <img src="/assets/notes/forecast-ready-part-2/gfs-detail.png" width="1600" height="1190" loading="lazy" alt="Among the final nine GFS forecast hours, hour 384 was ready just after 05:14 UTC. Hour 363 finished about 9 minutes later, and hour 381 about 14 minutes later.">
   </picture>
-  <figcaption>Each dot gives the UTC arrival time on AWS for one of the final nine scheduled forecast hours (360–384) of the December 13, 2026 run at 00 UTC.</figcaption>
+  <figcaption>For the December 13, 2026 GFS run initialized at 00 UTC, each dot shows when the last required file or index arrived on AWS for one of the final nine scheduled forecast hours (360–384). Hours 363 and 381 both finished after hour 384.</figcaption>
 </figure>
 
 One of the two hour 381 indexes arrived 14 minutes 18 seconds after hour 384
