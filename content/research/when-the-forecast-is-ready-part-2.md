@@ -40,8 +40,8 @@ frame was still missing?
 ## HRRR from listing to mirror
 
 In an August–September comparison of 15,770 matched data files from 95
-six-hourly runs, NOMADS led AWS at the median by about 80 seconds for surface
-files, 97 for pressure, and 125 for native levels.
+six-hourly runs, NOMADS listed files earlier than AWS, with median leads of
+about 80 seconds for surface files, 97 for pressure, and 125 for native levels.
 
 *Figure placeholder — HRRR listing times on NOMADS (solid) and AWS (dotted),
 overlaid without arrival group labels.*
@@ -49,8 +49,9 @@ overlaid without arrival group labels.*
 *Figure placeholder — HRRR arrival groups, with one plot per source on the
 same scales.*
 
-NOMADS listing times were rounded down to the minute. A file could appear in
-the listing before we could download it successfully.
+Rounding NOMADS listing times down to the minute could overstate the listing
+lead by nearly a minute. A file could appear in the listing before we could
+download it successfully.
 
 In a separate trial on September 25, we copied HRRR files from NOMADS into
 Cloudflare R2. Some initial download attempts failed, and uploading took
@@ -108,18 +109,20 @@ December 11 was Azure's earliest finish of the eight runs.
 *Figure placeholder — RRFS on AWS, December 7 at 18 UTC, with six member
 paths and coverage through each forecast hour.*
 
-You could draw a snapshot with all six members 98 minutes 53 seconds before
-an earlier frame was ready for the animation. That was one of the longest
-gaps in the sample, where 50 of 246 complete runs from October 16 to
-December 16 had a gap of at least five minutes.
+You could draw a snapshot of one forecast hour with all six members 98 minutes
+53 seconds before an animation could play through to it, because an earlier
+frame was still missing. That was one of the longest gaps in the sample, where
+50 of 246 complete runs from October 16 to December 16 had a gap of at least
+five minutes.
 
 ### GFS is still waiting on an index
 
 *Figure placeholder — GFS on AWS, December 13 at 00 UTC, zoomed in on
 forecast hours 360–384.*
 
-Hour 384 had its files and indexes. The hour 381 index arrived 14 minutes
-18 seconds later.
+One of the two hour 381 indexes arrived 14 minutes 18 seconds after hour 384
+was complete, the longest such wait in the 24 AWS runs we checked. In 13 of
+those runs, hour 384 was complete before an earlier hour's index arrived.
 
 ### GEFS delivers the extension in a later batch
 
@@ -140,10 +143,12 @@ through forecast hour 18 are there.
 
 wxopticon records the arrival times in an event log and uses it to update the
 [pipeline status page](/status/pipeline/) and the public
-[JSON feed](https://assets.dynamical.org/wxopticon/feed.json). A job can poll
-the feed or use the supported `progress:f018` trigger on the 48-hour virtual
-HRRR to receive a signed webhook. The message goes out on a dispatch pass
-after detection. The [wxopticon guide](https://status.dynamical.org/guide)
+[JSON feed](https://assets.dynamical.org/wxopticon/feed.json). Anyone can poll
+the feed. A job can also use the supported `progress:f018` trigger on the
+48-hour virtual HRRR to receive a signed webhook. Webhook access is currently
+by invitation, so [get in touch](mailto:feedback@dynamical.org) to try it.
+wxopticon usually makes the first delivery attempt within about two minutes of
+detecting the milestone. The [wxopticon guide](https://status.dynamical.org/guide)
 describes the events and delivery.
 
 <figure>
@@ -151,10 +156,10 @@ describes the events and delivery.
     <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/overview-phone.png" width="718" height="1628">
     <img src="/assets/notes/forecast-ready-part-2/overview-desktop.png" width="1600" height="770" loading="lazy" alt="NOAA HRRR pipeline grid with rows for AWS and the 48-hour virtual forecast. Columns show initialization times and cells show readiness at 0, 6, 18, and 48 hours.">
   </picture>
-  <figcaption>On the <a href="https://dynamical.org/status/pipeline/#pipeline-group-noaa-hrrr">live HRRR overview</a>, find the dynamical.org 48-hour row and follow your run's UTC column to the horizon you need. Open <strong>more details</strong> for the arrival times.</figcaption>
+  <figcaption>On the <a href="/status/pipeline/#pipeline-group-noaa-hrrr">live HRRR overview</a>, find the dynamical.org 48-hour row and follow your run's UTC column to the horizon you need. Open <strong>more details</strong> for the arrival times.</figcaption>
 </figure>
 
 <figure>
-  <img src="/assets/notes/forecast-ready-part-2/run.png" width="860" height="358" loading="lazy" alt="Arrival table for the December 22 00 UTC HRRR run. All four groups are complete. The 18-hour group was ready 1 hour 25 minutes after initialization and the full run after 1 hour 57 minutes.">
-  <figcaption>For the December 22 00 UTC run, the 18-hour group was ready about half an hour before the full 48-hour run. Open <strong>more details</strong> on the <a href="https://dynamical.org/status/pipeline/#pipeline-product-noaa-hrrr-forecast-48-hour-virtual">live 48-hour HRRR row</a> to see the latest runs.</figcaption>
+  <img src="/assets/notes/forecast-ready-part-2/run.png" width="430" height="179" loading="lazy" alt="Arrival table for the December 22 00 UTC HRRR run. All four groups are complete. The 18-hour group was ready 1 hour 25 minutes after initialization and the full run after 1 hour 57 minutes.">
+  <figcaption>For the December 22 00 UTC run, the 18-hour group was ready about half an hour before the full 48-hour run. Open <strong>more details</strong> on the <a href="/status/pipeline/#pipeline-product-noaa-hrrr-forecast-48-hour-virtual">live 48-hour HRRR row</a> to see the latest runs.</figcaption>
 </figure>
