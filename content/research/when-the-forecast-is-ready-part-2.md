@@ -7,9 +7,8 @@ areas:
   - weather-product-design
 summary: >-
   When is a forecast ready for the job you're trying to run? In this follow-up
-  to Knowing the moment a forecast is ready, we look at what changes when you
-  need a particular set of files, a mirror that finishes by noon, or every
-  member of an ensemble.
+  to Knowing the moment a forecast is ready, we follow files from listing to
+  download, look at an unexpected slowdown, and ask which mirror can make noon.
 ---
 
 The same forecast can be done for one job and still arriving for another. It
@@ -34,16 +33,24 @@ expect from the start of a run through a given forecast hour. Depending on
 the feed, that can mean one or more markers in a store, or upstream file
 families and their indexes. For an ensemble, it can include specific members.
 
-Could we serve HRRR sooner? Which IFS mirror would make a noon cutoff?
-How much later was AIFS running? And could we draw a frame from RRFS while
-an earlier frame was still missing?
+Could we serve HRRR sooner? How much later was AIFS running? Which IFS mirror
+would make a noon cutoff? And could we draw a frame from RRFS while an earlier
+frame was still missing?
 
 ## HRRR from listing to mirror
 
 In an August–September comparison of 15,770 matched data files from 95
 six-hourly runs, NOMADS led AWS at the median by about 80 seconds for surface
-files, 97 for pressure, and 125 for native levels. NOMADS listing times were
-rounded down to the minute.
+files, 97 for pressure, and 125 for native levels.
+
+*Figure placeholder — HRRR listing times on NOMADS (solid) and AWS (dotted),
+overlaid without arrival group labels.*
+
+*Figure placeholder — HRRR arrival groups, with one plot per source on the
+same scales.*
+
+NOMADS listing times were rounded down to the minute. A file could appear in
+the listing before we could download it successfully.
 
 In a separate trial on September 25, we copied HRRR files from NOMADS into
 Cloudflare R2. Some initial download attempts failed, and uploading took
@@ -53,8 +60,27 @@ behind AWS to ten seconds ahead.
 
 For a typical file, copying to R2 left us about even with waiting for AWS.
 A few late files on AWS could still hold up a whole set, and the trial left
-open when a complete set would be ready to read. We planned an Icechunk Zarr
-reader that would read directly from the copies on R2. It stayed a proposal.
+open when a complete set would be ready to read. An Icechunk Zarr reader
+for the R2 copies stayed a proposal.
+
+## When AIFS slowed down
+
+When ECMWF [opened up 0.1° IFS ensemble forecasts](https://www.ecmwf.int/en/forecasts/datasets/open-data),
+both AIFS Single and AIFS ENS started arriving later. We wondered if the
+schedule had changed. We reported the slowdown to the ECMWF team, who
+confirmed it was a bug and fixed it.
+
+In the weeks starting October 13 and 20 at 06 UTC, each with 28 AWS runs
+per product, median time from initialization to completion rose from 5h 32m
+to 7h 34m for Single and from 5h 59m to 7h 40m for ENS. The AWS arrival
+records show both
+[Single](https://assets.dynamical.org/wxopticon/archive/external-ecmwf-aifs-aws/2026-10-27.jsonl)
+and [ENS](https://assets.dynamical.org/wxopticon/archive/external-ecmwf-aifs-ens-aws/2026-10-27.jsonl)
+back to their earlier timing by the October 27 12 UTC run.
+
+*Figure placeholder — AIFS ENS on AWS before and during the slowdown.
+October 19 and 26, both 12 UTC, with the control and perturbed files and
+their indexes counted at each forecast hour.*
 
 ## IFS ENS by noon
 
@@ -70,38 +96,65 @@ We used wxopticon's completion times for AWS and Google Cloud Storage and the
 latest last-modified time among the required files on Azure, so actual read
 times may differ.
 
-*Figure placeholder — Completion times for the eight runs on each mirror, with noon UTC marked.*
+*Figure placeholder — IFS ENS 0.1°, 15 days, December 11 at 00 UTC. Arrival
+by forecast hour on AWS, Azure, and Google Cloud Storage.*
 
-## When AIFS Single slowed down
+December 11 was Azure's earliest finish of the eight runs.
 
-When ECMWF [opened up 0.1° IFS ensemble forecasts](https://www.ecmwf.int/en/forecasts/datasets/open-data),
-AIFS Single started arriving later. We wondered if the new schedule was
-intentional. We raised the slowdown publicly, and the ECMWF team found a bug
-and fixed it.
+## A few runs worth looking at
 
-On both AWS and Google Cloud Storage, the 28 runs before October 20 at
-06 UTC took about 5 hours 32 minutes from initialization to completion at
-the median. Over the next 28 runs, that median rose by about two hours to
-7 hours 34 minutes on both mirrors. The slowdown lasted about a week. By the
-October 27 12 UTC run, both mirrors were back to about 5 hours 36 minutes.
-You can see examples in the AWS records for
-[October 20](https://assets.dynamical.org/wxopticon/archive/external-ecmwf-aifs-aws/2026-10-20.jsonl)
-and [October 27](https://assets.dynamical.org/wxopticon/archive/external-ecmwf-aifs-aws/2026-10-27.jsonl).
+### RRFS has a frame ready while an earlier one is missing
 
-## RRFS one frame at a time
+*Figure placeholder — RRFS on AWS, December 7 at 18 UTC, with six member
+paths and coverage through each forecast hour.*
 
-If you're drawing a snapshot from the six-member RRFS ensemble, you can start
-as soon as your hour has all six members' files. For an animation, an
-arrival group can check for all six members at every hour through the
-frame you want to draw.
+You could draw a snapshot with all six members 98 minutes 53 seconds before
+an earlier frame was ready for the animation. That was one of the longest
+gaps in the sample, where 50 of 246 complete runs from October 16 to
+December 16 had a gap of at least five minutes.
 
-In 50 of 246 complete runs from October 16 to December 16, at least one
-forecast hour had all six members' files while an earlier hour still needed
-five or more minutes. One smaller gap shows how this looks. In the midnight
-UTC run on November 10, forecast hour 16 had all six members 73 seconds
-before hour 14 did.
+### GFS is still waiting on an index
 
-*Figure placeholder — RRFS file arrivals for a run where a later frame was ready first.*
+*Figure placeholder — GFS on AWS, December 13 at 00 UTC, zoomed in on
+forecast hours 360–384.*
 
-So when you ask whether a forecast is ready, which inputs does your job
-need before it can start?
+Hour 384 had its files and indexes. The hour 381 index arrived 14 minutes
+18 seconds later.
+
+### GEFS delivers the extension in a later batch
+
+*Figure placeholder — GEFS on AWS, December 14 at 00 UTC, through day 35.*
+
+The full run finished just over 21 hours after the first 16 days were ready.
+The extension added more than 20 hours in each of the eight midnight runs
+we looked at.
+
+## How it works
+
+wxopticon listens for file notifications where they're available and polls
+source listings. In our Icechunk stores it checks for committed chunks of
+marker variables that stand for the inputs we expect. Each product defines
+its arrival groups from those expected inputs. For the 48-hour virtual HRRR,
+the 18-hour group is ready once the markers for every required file family
+through forecast hour 18 are there.
+
+wxopticon records the arrival times in an event log and uses it to update the
+[pipeline status page](/status/pipeline/) and the public
+[JSON feed](https://assets.dynamical.org/wxopticon/feed.json). A job can poll
+the feed or use the supported `progress:f018` trigger on the 48-hour virtual
+HRRR to receive a signed webhook. The message goes out on a dispatch pass
+after detection. The [wxopticon guide](https://status.dynamical.org/guide)
+describes the events and delivery.
+
+<figure>
+  <picture>
+    <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/overview-phone.png" width="718" height="1628">
+    <img src="/assets/notes/forecast-ready-part-2/overview-desktop.png" width="1600" height="770" loading="lazy" alt="NOAA HRRR pipeline grid with rows for AWS and the 48-hour virtual forecast. Columns show initialization times and cells show readiness at 0, 6, 18, and 48 hours.">
+  </picture>
+  <figcaption>On the <a href="https://dynamical.org/status/pipeline/#pipeline-group-noaa-hrrr">live HRRR overview</a>, find the dynamical.org 48-hour row and follow your run's UTC column to the horizon you need. Open <strong>more details</strong> for the arrival times.</figcaption>
+</figure>
+
+<figure>
+  <img src="/assets/notes/forecast-ready-part-2/run.png" width="860" height="358" loading="lazy" alt="Arrival table for the December 22 00 UTC HRRR run. All four groups are complete. The 18-hour group was ready 1 hour 25 minutes after initialization and the full run after 1 hour 57 minutes.">
+  <figcaption>For the December 22 00 UTC run, the 18-hour group was ready about half an hour before the full 48-hour run. Open <strong>more details</strong> on the <a href="https://dynamical.org/status/pipeline/#pipeline-product-noaa-hrrr-forecast-48-hour-virtual">live 48-hour HRRR row</a> to see the latest runs.</figcaption>
+</figure>
