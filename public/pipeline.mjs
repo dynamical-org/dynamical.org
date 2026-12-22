@@ -406,7 +406,7 @@ export function mergeVariantRows(products) {
     members.push(product);
   }
 
-  const merged = rows.flatMap((rowProducts) => {
+  return rows.flatMap((rowProducts) => {
     rowProducts.sort((a, b) => horizonHours(b.variant) - horizonHours(a.variant));
     const [longest] = rowProducts;
     if (rowProducts.length === 1) return rowProducts.map(withCycleCoverage);
@@ -506,12 +506,6 @@ export function mergeVariantRows(products) {
       sizingLeadGroups: sizingRun(longest)?.lead_groups ?? [],
       recent_inits: recent,
     };
-  });
-  const stores = merged.filter(isDynamicalRow);
-  if (stores.length < 2) return merged;
-  return merged.map((row) => {
-    const horizon = isDynamicalRow(row) && !row.members && horizonLabel(row.variant) && variantHorizon(row.variant);
-    return horizon ? { ...row, rowTitle: `${displayRowLabel(row.row_label)}, ${horizon}` } : row;
   });
 }
 
@@ -3175,7 +3169,7 @@ function Row({
       ${product.memberIds?.slice(1).map(
         (id) => html`<span key=${id} id=${`pipeline-product-${id}`}></span>`,
       )}
-      <strong>${product.rowTitle ?? displayRowLabel(product.row_label)}</strong>
+      <strong>${displayRowLabel(product.row_label)}</strong>
       <div class="pipeline-source-meta">
         ${product.additional_mirror === true && html`<div>Additional mirror</div>`}
         ${datasets ? datasets.map((member) => html`<div key=${member.id}>${member.id}</div>`)

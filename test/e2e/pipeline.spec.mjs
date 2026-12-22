@@ -675,19 +675,63 @@ test.describe("model families with staggered schedules", () => {
     await expectAligned();
   });
 
-  test("both store fragments reach one row with plain dataset IDs and independent details on a phone", async ({ page }) => {
+  test("unscheduled source slots stay blank and aligned with the store's scheduled runs", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openPipeline(page, (payload) => {
+      const family = payload.groups.find(({ id }) => id === "ecmwf-ifs-ens-0-25");
+      family.products = family.products.filter(({ id }) => id !== "fixture-ifs-6-day");
+      return payload;
+    }, FIXTURE);
+    await page.selectOption("#status-time-toggle", "utc");
+    const band = (id) => page.locator(`#pipeline-product-${id} .pipeline-band[data-kind="lead"]`).last();
+    const source = band("fixture-ifs-15-day-source");
+    const store = band("fixture-ifs-15-day-store");
+    for (const [hour, day] of [["06", "25"], ["18", "24"]]) {
+      const slot = `[data-init-time="2026-07-${day}T${hour}:00:00Z"]`;
+      const blank = source.locator(slot);
+      const run = store.locator(slot);
+      await expect(blank).toHaveClass(/\bg-not_scheduled\b/);
+      await expect(blank).toHaveCSS("background-image", "none");
+      await expect(blank).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(blank).toHaveCSS("border-top-width", "0px");
+      await expect(blank.locator(".pipeline-cell-fill")).toBeHidden();
+      await expect(blank).toHaveAttribute("title", `6d · 15 day run · not scheduled at ${hour}z`);
+      await expect(run).toHaveClass(/\bg-complete\b/);
+      const [empty, scheduled] = await Promise.all([blank.boundingBox(), run.boundingBox()]);
+      expect([empty.x, empty.width]).toEqual([scheduled.x, scheduled.width]);
+    }
+  });
+
+  test("both store fragments reach one row with plain dataset IDs and each store's own source lag on a phone", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 700 });
-    const ids = ["fixture-ifs-15-day-store", "fixture-ifs-6-day-store"];
+    const datasets = [
+      { id: "fixture-ifs-15-day-store", sourceId: "fixture-ifs-15-day-mirror", sourceArrival: 7200, lagMinutes: 5 },
+      { id: "fixture-ifs-6-day-store", sourceId: "fixture-ifs-6-day-gcs", sourceArrival: 3600, lagMinutes: 12 },
+    ];
     await stubPipeline(page, (payload) => {
       const { products } = payload.groups.find(({ id }) => id === "ecmwf-ifs-ens-0-25");
-      for (const [index, id] of ids.entries()) {
+      for (const [index, { id, sourceId, sourceArrival, lagMinutes }] of datasets.entries()) {
         const product = products.find((product) => product.id === id);
-        product.lead_group_stats = product.lead_groups.map((group) => ({ ...group, p50_s: (index + 1) * 60 }));
+        const source = products.find((product) => product.id === sourceId);
+        // Both stores and both GCS variants completed the 12z init, at different times.
+        for (const [row, arrival] of [[source, sourceArrival], [product, sourceArrival + lagMinutes * 60]]) {
+          const lastRun = row.recent_inits.at(-1);
+          row.lead_group_stats = row.lead_groups.map((group) => ({
+            ...group,
+            leads_in_group: lastRun.lead_groups.find(({ name }) => name === group.name).leads_expected,
+          }));
+          for (const group of lastRun.lead_groups) group.latency_s = arrival;
+        }
+        for (const stats of product.lead_group_stats) stats.p50_s = (index + 1) * 60;
+        product.pipeline_lag = {
+          status: "pending", basis: "whole_run", source_ids: [sourceId], window_days: 365,
+          window_start: null, window_end: null, generated_at: null, stats: null,
+        };
       }
       return payload;
     }, FIXTURE);
-    const row = page.locator(`#pipeline-product-${ids[0]}`);
-    for (const id of ids) {
+    const row = page.locator(`#pipeline-product-${datasets[0].id}`);
+    for (const { id } of datasets) {
       await page.goto("about:blank");
       await page.goto(`${PATH}#pipeline-product-${id}`);
       await expect(row).toBeInViewport();
@@ -699,11 +743,15 @@ test.describe("model families with staggered schedules", () => {
     await details.focus();
     await page.keyboard.press("Enter");
     await expect(row.getByRole("button", { name: "less" })).toHaveAttribute("aria-expanded", "true");
-    for (const [index, id] of ids.entries()) {
+    for (const [index, { id, lagMinutes }] of datasets.entries()) {
       const dataset = row.getByRole("region", { name: id });
       await expect(dataset.getByRole("heading", { name: id, exact: true })).toBeVisible();
       await expect(dataset.getByRole("link", { name: id })).toHaveCount(0);
       await expect(dataset.getByRole("cell", { name: `${index + 1}m`, exact: true }).first()).toBeVisible();
+      const table = dataset.getByRole("table").first();
+      await expect(table.getByRole("columnheader", { name: "behind source", exact: true }).first()).toBeVisible();
+      const sixDay = table.getByRole("row").filter({ has: page.getByRole("cell", { name: "6d", exact: true }) });
+      await expect(sixDay.getByRole("cell").nth(4)).toHaveText(`${lagMinutes}m`);
       await expect(dataset.locator(".pipeline-lead-lanes svg")).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

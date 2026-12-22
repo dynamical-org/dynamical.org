@@ -702,8 +702,6 @@ function ifsEnsSection() {
   return { time, products };
 }
 
-const rowTitle = (row) => row.rowTitle ?? displayRowLabel(row.row_label);
-
 test("a store row shows the long report at a shared init and the short report when it is the only one", () => {
   const { time, products } = ifsEnsSection();
   const [, long, , , short] = products;
@@ -737,14 +735,13 @@ test("IFS SUBS stores with different lead spacing still show independent reports
   assert.deepEqual(reports(), ["complete", "failed"]);
 });
 
-test("a section with one dynamical.org row keeps the plain title on the section's one axis", () => {
+test("a store with fewer init hours stays on the source's shared axis", () => {
   const { time, products } = ifsEnsSection();
   const rows = mergeVariantRows(products.filter(({ id }) => id !== "store-6d"));
-  assert.deepEqual(rows.map(rowTitle), ["AWS", "dynamical.org", "GCS"]);
-  assert.equal(rows[1].rowTitle, undefined);
+  const store = rows.find(isDynamicalRow);
   const { columns } = sharedInitAxes(rows, new Map(), false).get("store-15d");
   assert.deepEqual(columns.map(({ init_time }) => init_time), ["00", "06", "12", "18"].map(time));
-  assert.deepEqual(columns.map((column) => resolveColumnRun(rows[1], column).status),
+  assert.deepEqual(columns.map((column) => resolveColumnRun(store, column).status),
     ["complete", "not_scheduled", "complete", "not_scheduled"]);
 });
 
@@ -810,9 +807,8 @@ test("legacy rows without a variant keep their own rows and axes", () => {
   const { products } = ifsEnsSection();
   const legacy = products.map(({ variant, ...product }) => product);
   const rows = mergeVariantRows(legacy);
-  // nothing merges, nothing is retitled and no row joins a shared axis
+  // nothing merges and no row joins a shared axis
   assert.deepEqual(rows, legacy);
-  assert.deepEqual(rows.map(rowTitle), ["AWS", "dynamical.org", "GCS", "AWS", "dynamical.org", "GCS"]);
   assert.equal(sharedInitAxes(rows, new Map(), false).size, 0);
   // beside variant stores, a legacy row keeps its place and its own axis
   const mixed = mergeVariantRows([legacy[0], products[1], products[4]]);
@@ -821,14 +817,14 @@ test("legacy rows without a variant keep their own rows and axes", () => {
   assert.equal(sharedInitAxes(mixed, new Map(), false).has("aws-15d"), false);
 });
 
-test("a store whose variant names no horizon keeps the plain title", () => {
-  const { products } = ifsEnsSection();
-  const cadenceOnly = {
-    ...products[4], id: "store-every-6h", variant: { id: "every-6h", label: "every 6 h" },
-  };
-  const rows = mergeVariantRows([products[1], cadenceOnly]);
-  assert.deepEqual(rows.map(rowTitle), ["dynamical.org, 15 day", "dynamical.org"]);
-  assert.equal(rows[1].rowTitle, undefined);
+test("a store with a cadence-only variant keeps its own report beside a known horizon", () => {
+  const { time, products } = ifsEnsSection();
+  const [, long, , , cadenceOnly] = products;
+  cadenceOnly.variant = { id: "every-6h", label: "every 6 h" };
+  cadenceOnly.recent_inits[0].status = "failed";
+  const rows = mergeVariantRows([long, cadenceOnly]);
+  assert.deepEqual(rows.map((row) => resolveColumnRun(row, { init_time: time("00") }).status),
+    ["complete", "failed"]);
 });
 
 // The grid, the summary, the ETA and the details tell one story at an init
@@ -4299,10 +4295,9 @@ test("a current payload without cycle fields renders exactly as before", () => {
     const rows = mergeVariantRows(group.products);
     for (const row of rows) {
       if (!row.memberIds) {
-        // a single row is the product itself, untouched but for a store's title
+        // a single row without cycle fields is the product itself
         const product = group.products.find(({ id }) => id === row.id);
-        if (row.rowTitle) assert.deepEqual(row, { ...product, rowTitle: row.rowTitle });
-        else assert.equal(row, product);
+        assert.equal(row, product);
         continue;
       }
       for (const init of row.recent_inits) {
