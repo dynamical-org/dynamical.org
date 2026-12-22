@@ -139,7 +139,7 @@ frame was still missing. That was one of the longest gaps in the sample, where
 50 of 246 complete runs from October 16 to December 16 had a gap of at least
 five minutes.
 
-### GFS is still waiting on an index
+### GFS hour 381 arrives after the final hour
 
 <figure>
   <picture>
@@ -149,9 +149,11 @@ five minutes.
   <figcaption>For the December 13, 2026 GFS run initialized at 00 UTC, each dot shows when the last required file or index arrived on AWS for one of the final nine scheduled forecast hours (360–384). Hours 363 and 381 both finished after hour 384.</figcaption>
 </figure>
 
-One of the two hour 381 indexes arrived 14 minutes 18 seconds after hour 384
-was complete, the longest such wait in the 24 AWS runs we checked. In 13 of
-those runs, hour 384 was complete before an earlier hour's index arrived.
+GFS hour 381's last data file and its index both arrived about 14 minutes
+after hour 384, the final forecast hour, was complete. In 13 of the 24 AWS
+runs we checked, an earlier hour's index arrived after hour 384 was complete.
+The wait for hour 381's index, 14 minutes 18 seconds, was the longest in
+that comparison.
 
 ### GEFS delivers the extension in a later batch
 
