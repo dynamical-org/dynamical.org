@@ -89,9 +89,13 @@ records show both
 and [ENS](https://assets.dynamical.org/wxopticon/archive/external-ecmwf-aifs-ens-aws/2026-10-27.jsonl)
 back to their earlier timing by the October 27 12 UTC run.
 
-*Figure placeholder — AIFS ENS on AWS before and during the slowdown.
-October 19 and 26, both 12 UTC, with the control and perturbed files and
-their indexes counted at each forecast hour.*
+<figure>
+  <picture>
+    <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/aifs-ens-narrow.png" width="750" height="1178">
+    <img src="/assets/notes/forecast-ready-part-2/aifs-ens.png" width="1600" height="1190" loading="lazy" alt="AIFS ENS forecast hours clustered just under six hours after initialization on October 19. On October 26, arrivals were spread from about 6h 40m to 7h 40m after initialization.">
+  </picture>
+  <figcaption>For the October 19 and 26, 2026 runs at 12 UTC, each line shows when each forecast hour was ready on AWS, measured from initialization to the arrival of the last required control or perturbed file or index.</figcaption>
+</figure>
 
 ## IFS ENS by noon
 
@@ -132,8 +136,13 @@ five minutes.
 
 ### GFS is still waiting on an index
 
-*Figure placeholder — GFS on AWS, December 13 at 00 UTC, zoomed in on
-forecast hours 360–384.*
+<figure>
+  <picture>
+    <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/gfs-detail-narrow.png" width="750" height="1178">
+    <img src="/assets/notes/forecast-ready-part-2/gfs-detail.png" width="1600" height="1190" loading="lazy" alt="Among the final nine GFS forecast hours, the dot for hour 381 is farthest right, after 05:25 UTC. Hour 384 was ready just after 05:14 UTC.">
+  </picture>
+  <figcaption>Each dot gives the UTC arrival time on AWS for one of the final nine scheduled forecast hours (360–384) of the December 13, 2026 run at 00 UTC.</figcaption>
+</figure>
 
 One of the two hour 381 indexes arrived 14 minutes 18 seconds after hour 384
 was complete, the longest such wait in the 24 AWS runs we checked. In 13 of
@@ -141,7 +150,13 @@ those runs, hour 384 was complete before an earlier hour's index arrived.
 
 ### GEFS delivers the extension in a later batch
 
-*Figure placeholder — GEFS on AWS, December 14 at 00 UTC, through day 35.*
+<figure>
+  <picture>
+    <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/gefs-35-day-narrow.png" width="750" height="1178">
+    <img src="/assets/notes/forecast-ready-part-2/gefs-35-day.png" width="1600" height="1190" loading="lazy" alt="GEFS arrivals through day 16 cluster before 07 UTC. Extension forecast hours start arriving just before 01 UTC the next day and come in batches through day 35.">
+  </picture>
+  <figcaption>The line shows AWS arrival times at individual forecast hours for the December 14, 2026 run at 00 UTC. The long segment spans 18h 19m from readiness through day 16 to the first extension hour (390).</figcaption>
+</figure>
 
 The full run finished just over 21 hours after the first 16 days were ready.
 The extension added more than 20 hours in each of the eight midnight runs
