@@ -292,6 +292,59 @@ function bandGeometry(row) {
   });
 }
 
+test("matching lead bands use the first upstream scale while each row keeps its own progress", async ({ page }) => {
+  await openPipeline(page, (payload) => {
+    const group = payload.groups.find(({ id }) => id === "noaa-gefs-0-5");
+    const [source] = group.products;
+    const row = (id, rowLabel, expected, available, options = {}) => {
+      const leadGroups = source.lead_groups.map((group, index) => ({
+        ...group,
+        name: options.names?.[index] ?? group.name,
+        label: options.labels?.[index] ?? group.label,
+      }));
+      return {
+        ...source, id, row_label: rowLabel,
+        source_label: options.store ? null : rowLabel,
+        additional_mirror: options.mirror ?? false,
+        lead_groups: leadGroups,
+        recent_inits: source.recent_inits.map((init) => ({
+          ...init, status: "in_flight",
+          lead_groups: leadGroups.map(({ name }, index) => ({
+            name, status: index === 0 ? "complete" : "in_flight",
+            leads_expected: expected[index], leads_available: available[index],
+          })),
+        })),
+      };
+    };
+    group.products = [
+      row("store", "dynamical.org", [6, 10], [6, 7], { store: true, names: ["short", "forecast"] }),
+      row("mirror", "Optional mirror", [4, 6], [4, 5], { mirror: true }),
+      row("first-source", "First source", [1, 5], [1, 3]),
+      row("second-source", "Second source", [3, 4], [3, 4]),
+      row("different-axis", "Different axis", [3, 4], [3, 4], { store: true, labels: ["16d", "30d"] }),
+    ];
+    return { ...payload, groups: [group] };
+  }, FIXTURE);
+
+  const row = (id) => page.locator(`#pipeline-product-${id}`);
+  const heights = async (id) => (await bandGeometry(row(id))).cellHeights;
+  const fill = (id) => row(id).locator('.pipeline-band[data-kind="lead"]').first()
+    .locator(".pipeline-cell.g-in_flight").evaluate((cell) =>
+      cell.querySelector(".pipeline-cell-fill").getBoundingClientRect().height / cell.clientHeight,
+    );
+  const toggle = page.getByRole("checkbox", { name: "Show additional mirrors" });
+  for (const visible of [false, true, false]) {
+    await toggle.setChecked(visible);
+    await expect(row("mirror")).toHaveCount(Number(visible));
+    for (const id of ["first-source", "store", "second-source", ...(visible ? ["mirror"] : [])]) {
+      expect(await heights(id), id).toEqual([31.2, 16.8]);
+    }
+    expect(await heights("different-axis")).toEqual([18, 30]);
+    expect(await fill("first-source")).toBeCloseTo(0.5, 2);
+    expect(await fill("store")).toBeCloseTo(0.25, 2);
+  }
+});
+
 test("the default view is lead groups by init, sized by group and labelled per column", async ({
   page,
 }) => {
@@ -622,7 +675,7 @@ test.describe("model families with staggered schedules", () => {
     await expectAligned();
   });
 
-  test("both old store links reach one row with independently measured details on a phone", async ({ page }) => {
+  test("both store fragments reach one row with plain dataset IDs and independent details on a phone", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 700 });
     const ids = ["fixture-ifs-15-day-store", "fixture-ifs-6-day-store"];
     await stubPipeline(page, (payload) => {
@@ -639,7 +692,8 @@ test.describe("model families with staggered schedules", () => {
       await page.goto(`${PATH}#pipeline-product-${id}`);
       await expect(row).toBeInViewport();
       await expect(page.locator(`#pipeline-product-${id}`)).toHaveCount(1);
-      await expect(row.getByRole("link", { name: id })).toHaveAttribute("href", `/catalog/${id}/`);
+      await expect(row.locator(".pipeline-source-meta").getByText(id, { exact: true })).toBeVisible();
+      await expect(row.getByRole("link", { name: id })).toHaveCount(0);
     }
     const details = row.getByRole("button", { name: "more details" });
     await details.focus();
@@ -647,7 +701,8 @@ test.describe("model families with staggered schedules", () => {
     await expect(row.getByRole("button", { name: "less" })).toHaveAttribute("aria-expanded", "true");
     for (const [index, id] of ids.entries()) {
       const dataset = row.getByRole("region", { name: id });
-      await expect(dataset.getByRole("link", { name: id })).toHaveAttribute("href", `/catalog/${id}/`);
+      await expect(dataset.getByRole("heading", { name: id, exact: true })).toBeVisible();
+      await expect(dataset.getByRole("link", { name: id })).toHaveCount(0);
       await expect(dataset.getByRole("cell", { name: `${index + 1}m`, exact: true }).first()).toBeVisible();
       await expect(dataset.locator(".pipeline-lead-lanes svg")).toBeVisible();
     }

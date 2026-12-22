@@ -320,6 +320,7 @@
 
 .pipeline-row-details > section h4 {
   margin: 0;
+  color: var(--muted-text);
   font-size: inherit;
   overflow-wrap: anywhere;
 }

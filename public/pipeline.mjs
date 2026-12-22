@@ -742,6 +742,25 @@ export function leadExtents(product) {
   );
 }
 
+/* Matching labels share the first upstream row's proportions, even if each
+   row reports its measurements under different keys. */
+function sharedLeadExtents(products) {
+  const axes = products.map((product) => {
+    const leads = leadAxis(product);
+    return { product, leads, labels: JSON.stringify(leads.map((lead) => lead.label)) };
+  });
+  const scales = new Map();
+  for (const { product, labels } of axes) {
+    if (product.additional_mirror !== true && !isDynamicalRow(product) && !scales.has(labels)) {
+      scales.set(labels, [...leadExtents(product).values()]);
+    }
+  }
+  return new Map(axes.flatMap(({ product, leads, labels }) => {
+    const heights = scales.get(labels);
+    return heights ? [[product.id, new Map(leads.map(({ key }, index) => [key, heights[index]]))]] : [];
+  }));
+}
+
 /* Facet views keep the text scale while spending less proportional allowance
    than the lead view, so each run stays compact without ambiguous labels. */
 
@@ -1336,10 +1355,10 @@ function FacetRowsField({ product, local, runCount, dimension, sharedAxis, field
   </div>`;
 }
 
-function LeadField({ product, local, runCount, sharedAxis }) {
+function LeadField({ product, local, runCount, sharedAxis, sharedExtents }) {
   const columns = sharedAxis?.columns ?? displayedRuns(product, runCount);
   const runs = axisRuns(product, columns, sharedAxis);
-  const extents = leadExtents(product);
+  const extents = sharedExtents ?? leadExtents(product);
   const bands = bandsOf(product);
   const column = sharedAxis?.column ?? initColumnPx(product, selectedTimeZone(local));
   const gutter = sharedAxis?.gutter ?? gutterPx(bands);
@@ -3040,12 +3059,6 @@ function Details({
     </div>`;
 }
 
-function DatasetLink({ product }) {
-  return ANCHOR_ID.test(product.id)
-    ? html`<a href=${`/catalog/${product.id}/`}>${product.id}</a>`
-    : product.id;
-}
-
 function InitSchedule({ product }) {
   return html`<div>${`${product.cadence_hours ?? "—"}h init cadence`}</div>
     <div>${`${product.init_hours?.join("/") || "—"}z`}</div>`;
@@ -3055,7 +3068,7 @@ function DatasetDetails({ member, groupProducts, ...props }) {
   const product = useMemo(() => withCycleCoverage(member), [member]);
   return html`<section aria-label=${product.id}>
     <header>
-      <h4><${DatasetLink} product=${product} /></h4>
+      <h4>${product.id}</h4>
       <div class="pipeline-source-meta"><${InitSchedule} product=${product} /></div>
     </header>
     <${Details} ...${props} product=${product} sources=${lagSources(product, groupProducts)} />
@@ -3105,6 +3118,7 @@ function Row({
   now,
   width,
   sharedAxis,
+  sharedExtents,
   groupProducts,
   viewIndex,
   expanded,
@@ -3138,8 +3152,9 @@ function Row({
           local=${local}
           runCount=${runCount}
           sharedAxis=${sharedAxis}
+          sharedExtents=${sharedExtents}
         />`;
-  }, [product, local, runCount, index, sharedAxis, width]);
+  }, [product, local, runCount, index, sharedAxis, sharedExtents, width]);
 
   // the cycle is only reachable, and only worth announcing, when a product has
   // more than the one view
@@ -3163,7 +3178,7 @@ function Row({
       <strong>${product.rowTitle ?? displayRowLabel(product.row_label)}</strong>
       <div class="pipeline-source-meta">
         ${product.additional_mirror === true && html`<div>Additional mirror</div>`}
-        ${datasets ? datasets.map((member) => html`<div key=${member.id}><${DatasetLink} product=${member} /></div>`)
+        ${datasets ? datasets.map((member) => html`<div key=${member.id}>${member.id}</div>`)
           : html`<div>${product.memberSources?.join(", ") || displaySource(product.source)}</div>`}
         <${InitSchedule} product=${product} />
         <div
@@ -3270,6 +3285,7 @@ function Group({ group, aliases, advisories, state, actions }) {
   }, [products]);
 
   const axes = useMemo(() => sharedInitAxes(products, widths, state.local), [products, widths, state.local]);
+  const extents = useMemo(() => sharedLeadExtents(products), [products]);
   return html`<section class="pipeline-group" ref=${section}>
     ${aliases.map(
       (alias) => html`<span key=${alias} id=${`pipeline-group-${alias}`}></span>`,
@@ -3287,6 +3303,7 @@ function Group({ group, aliases, advisories, state, actions }) {
         now=${state.now}
         width=${widths.get(product.id)}
         sharedAxis=${axes.get(product.id)}
+        sharedExtents=${extents.get(product.id)}
         groupProducts=${products}
         viewIndex=${state.views[product.id] ?? 0}
         expanded=${state.expanded[product.id] ?? false}
