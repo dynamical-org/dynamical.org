@@ -43,11 +43,21 @@ In an August–September comparison of 15,770 matched data files from 95
 six-hourly runs, NOMADS listed files earlier than AWS, with median leads of
 about 80 seconds for surface files, 97 for pressure, and 125 for native levels.
 
-*Figure placeholder — HRRR listing times on NOMADS (solid) and AWS (dotted),
-overlaid without arrival group labels.*
+<figure>
+  <picture>
+    <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/noaa-hrrr-2026-11-02T0000Z-combined-narrow.png" width="750" height="1178">
+    <img src="/assets/notes/forecast-ready-part-2/noaa-hrrr-2026-11-02T0000Z-combined.png" width="1600" height="1190" loading="lazy" alt="HRRR arrivals through forecast hour 48. The solid NOMADS listing lines are generally earlier than the dotted AWS arrival lines, which show several individual hours arriving later than their neighbors.">
+  </picture>
+  <figcaption>In this separate HRRR run, initialized November 2, 2026 at 00 UTC, each line tracks one file family on one source. Farther left means earlier. NOMADS listings are solid and AWS arrivals are dotted.</figcaption>
+</figure>
 
-*Figure placeholder — HRRR arrival groups, with one plot per source on the
-same scales.*
+<figure>
+  <picture>
+    <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/noaa-hrrr-2026-11-02T0000Z-narrow.png" width="750" height="2226">
+    <img src="/assets/notes/forecast-ready-part-2/noaa-hrrr-2026-11-02T0000Z.png" width="1600" height="1222" loading="lazy" alt="Separate AWS and NOMADS plots label the subhourly, native-level, surface, and pressure file families for the same HRRR run. Several AWS hours arrive out of order, while NOMADS listing times progress more steadily.">
+  </picture>
+  <figcaption>Separate plots on the same scale label the four file families. On AWS, the pressure index for hour 44 arrived after every file and index for hour 48.</figcaption>
+</figure>
 
 Rounding NOMADS listing times down to the minute could overstate the listing
 lead by nearly a minute. A file could appear in the listing before we could
@@ -97,8 +107,13 @@ We used wxopticon's completion times for AWS and Google Cloud Storage and the
 latest last-modified time among the required files on Azure, so actual read
 times may differ.
 
-*Figure placeholder — IFS ENS 0.1°, 15 days, December 11 at 00 UTC. Arrival
-by forecast hour on AWS, Azure, and Google Cloud Storage.*
+<figure>
+  <picture>
+    <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/ecmwf-ifs-ens-15-day-0p1-2026-12-11T0000Z-narrow.png" width="750" height="1178">
+    <img src="/assets/notes/forecast-ready-part-2/ecmwf-ifs-ens-15-day-0p1-2026-12-11T0000Z.png" width="1600" height="1190" loading="lazy" alt="ECMWF IFS ENS 0.1° arrivals by forecast hour through day 15. AWS and Azure reached hour 360 before noon UTC. Google Cloud Storage reached it later and showed more variation from hour to hour.">
+  </picture>
+  <figcaption>Each point shows the arrival time for one forecast hour of the December 11, 2026 run initialized at 00 UTC. Forecast hour 360 arrived at 10:02:04 on AWS, 10:58:43 on Azure, and 13:21:16 on Google Cloud Storage, all UTC.</figcaption>
+</figure>
 
 December 11 was Azure's earliest finish of the eight runs.
 
