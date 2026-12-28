@@ -1711,9 +1711,6 @@ test("API partial groups weight measured downtime, including open members, witho
   assert.deepEqual(after.cells, groupedBefore.cells);
   assert.deepEqual(after.incidents, groupedBefore.incidents);
   assert.equal(after.incidents.find((incident) => incident.components?.includes("api")).end, null);
-  assert.match(uptimeDescription(after.uptime.get("api"), 90, "api"),
-    /Partial outages count as 30% of their duration in API uptime\./);
-  assert.doesNotMatch(uptimeDescription(after.uptime.get("example-dataset"), 90, "example-dataset"), /Partial outages count/);
 });
 
 test("overlapping API members are counted once and full downtime wins", () => {
@@ -1771,17 +1768,14 @@ test("an API outage starting before a partial window stays fully counted", () =>
     started_at: "2026-08-01T00:15:00Z", ended_at: "2026-08-01T00:25:00Z",
   })]);
   assert.deepEqual(after.uptime.get("api"), history.uptime.get("api"));
-  assert.doesNotMatch(uptimeDescription(after.uptime.get("api"), 90, "api"), /Partial outages count/);
 });
 
-test("the API weighting explanation appears only when a discount affects the current window", () => {
+test("unscoped or out-of-window incidents cannot discount API downtime", () => {
   const history = partialUptimeHistory();
   for (const group of [partialUptimeGroup({ scope: undefined }), partialUptimeGroup({
     started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-02T00:00:00Z",
   })]) {
     const after = applyIncidentGroups(history, [group]);
-    assert.deepEqual(after.uptime.get("api"), history.uptime.get("api"));
-    assert.doesNotMatch(uptimeDescription(after.uptime.get("api"), 90, "api"), /Partial outages count/);
+    assert.equal(after.uptime.get("api").uptime, 33.333);
   }
-  assert.match(uptimeDescription({ uptime: 99, partialOutageWeight: 0.29 }, 90, "api"), /count as 29%/);
 });

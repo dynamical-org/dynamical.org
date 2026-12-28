@@ -232,12 +232,9 @@ export function uptimeDescription(measured, days, component) {
   // Nor is a regional partial outage of reads, which counts the same way.
   const including =
     component === "data-product-reads" ? ", including regional partial outages" : "";
-  const description = measured.delayed > 0
+  return measured.delayed > 0
     ? `${window} (${measured.delayed}% degraded${including})`
     : window;
-  return component === "api" && measured.partialOutageWeight != null
-    ? `${description}. Partial outages count as ${Math.round(measured.partialOutageWeight * 100)}% of their duration in API uptime.`
-    : description;
 }
 
 // Row labels that say what a state means for a particular component, keyed by
