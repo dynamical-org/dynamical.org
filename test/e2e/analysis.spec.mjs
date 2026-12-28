@@ -57,7 +57,7 @@ async function assertFits(page) {
   expect(boxes.every(Boolean)).toBe(true);
 }
 
-test("keeps the newest 96 steps visible and aligned on desktop and phone despite optional feed variations", async ({ page }) => {
+test("keeps shared analysis times aligned after trimming on desktop and phone", async ({ page }) => {
   const payload = fullHistory();
   const upstream = payload.groups[0].products[0];
   upstream.recent_steps.unshift({
@@ -70,7 +70,7 @@ test("keeps the newest 96 steps visible and aligned on desktop and phone despite
   // One sibling's earlier observation creates a lane that the other row must
   // reserve too, even though that row has no cells in it.
   const downstream = payload.groups[0].products[1].recent_steps;
-  downstream[0].valid_time = new Date(Date.parse(downstream[0].valid_time) - 86_400_000).toISOString();
+  downstream[0].valid_time = "2026-11-28T00:00:00Z";
   await serveAnalysis(page, payload);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(PATH);
@@ -84,11 +84,13 @@ test("keeps the newest 96 steps visible and aligned on desktop and phone despite
     .toHaveAttribute("data-valid-time", upstream.recent_steps[1].valid_time);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const group of await groups.all()) {
+    // The hourly window starts at midnight. The quarter-hour window loses
+    // 19 steps from 01:15 through 05:45 before its first complete lane.
+    for (const [group, count] of [[groups.first(), 96], [groups.last(), 77]]) {
       const rows = group.locator(".pipeline-row");
       await expect(rows).toHaveCount(2);
       for (const row of await rows.all()) {
-        await expect(row.locator(".pipeline-cell")).toHaveCount(96);
+        await expect(row.locator(".pipeline-cell")).toHaveCount(count);
       }
       const axes = await rows.evaluateAll((nodes) => nodes.map((row) => {
         const field = row.querySelector('[data-slot="field"]').getBoundingClientRect();
@@ -99,7 +101,7 @@ test("keeps the newest 96 steps visible and aligned on desktop and phone despite
       }));
       expect(new Set(Object.values(axes[0]).map(([, y]) => y)).size).toBeGreaterThan(1);
       const sharedTimes = Object.keys(axes[0]).filter((time) => time in axes[1]);
-      expect(sharedTimes.length).toBeGreaterThanOrEqual(95);
+      expect(sharedTimes.length).toBeGreaterThanOrEqual(count - 1);
       expect(sharedTimes.map((time) => axes[0][time])).toEqual(sharedTimes.map((time) => axes[1][time]));
     }
     await assertFits(page);
@@ -163,6 +165,8 @@ test("counts down to the next valid time and displays typical completion and pub
 
 test("distinguishes analysis rows, UTC lane dates, and delayed chart points at both widths", async ({ page }) => {
   const payload = structuredClone(golden);
+  // A run only in the discarded lane must not widen gaps in the visible lanes.
+  payload.groups[1].products[0].recent_steps[0].run_time = "2026-12-02T00:00:00Z";
   payload.groups[1].products[0].recent_steps.at(-1).status = "in_flight";
   await serveAnalysis(page, payload);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -178,7 +182,9 @@ test("distinguishes analysis rows, UTC lane dates, and delayed chart points at b
   const row = page.locator("#analysis-product-noaa-rtma-ru-analysis-virtual");
   const rowName = "NOAA RTMA-RU analysis · dynamical.org";
   const field = row.getByRole("group", { name: `${rowName}: recent steps` });
-  await expect(field.locator("time")).toHaveText(["12-02", "06Z", "12Z", "18Z", "12-03"]);
+  await expect(field.locator("time")).toHaveText(["06Z", "12Z", "18Z", "12-03"]);
+  const firstCell = (row) => row.locator(".pipeline-cell").first().boundingBox();
+  expect((await firstCell(upstream)).width).toEqual((await firstCell(row)).width);
   await row.getByRole("button", { name: "more details" }).click();
   const statsName = `${rowName}: timing statistics`;
   await expect(row.getByRole("region", { name: statsName })).toBeVisible();
