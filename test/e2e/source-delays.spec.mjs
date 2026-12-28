@@ -13,7 +13,7 @@ const first = {
   normal_at: ago(26),
   waiting_count: 5,
   last_arrived_init: "2026-12-21T00:00:00Z",
-  dataset_ids: ["ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree", "ecmwf-ifs-ens-forecast-46-day-6-hourly-1-5-degree"],
+  dataset_ids: ["ecmwf-ifs-subs-forecast-46-day-daily-1-5-degree", "ecmwf-ifs-subs-forecast-46-day-6-hourly-1-5-degree"],
 };
 const second = {
   model_id: "another-model",
