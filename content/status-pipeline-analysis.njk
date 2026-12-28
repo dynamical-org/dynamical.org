@@ -73,6 +73,7 @@ pageStylesheet: /pipeline.css
   data-assets-base="{{ pipelineAssetsBase }}" style="margin-top: 4rem;">
   {% from "status-subnav.njk" import statusSubnav %}
   {% call statusSubnav(statusSection, statusFeed, pipelineAssetsBase, "upstream analysis sources") %}
+    <p><a href="/status/pipeline/">Forecasts</a> · <strong>Analysis</strong></p>
     <p class="status-page-updated">
       Updated <span data-slot="generated-at">—</span>
       <label data-slot="time-control" hidden>
@@ -83,7 +84,6 @@ pageStylesheet: /pipeline.css
         </select>
       </label>
     </p>
-    <p><a href="/status/pipeline/">Forecasts</a> · <strong>Analysis</strong></p>
   {% endcall %}
 
   <div class="md-toc-rail" data-slot="pipeline-toc-rail" hidden>
