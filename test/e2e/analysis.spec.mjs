@@ -325,20 +325,29 @@ test("updates the countdown and pauses polling while hidden", async ({ page }) =
   await expect(countdown).not.toHaveText(paused.trim());
 });
 
-test("keeps analysis out of indexing and the status navigation", async ({ page, request }) => {
+test("readers can reach analysis grids from forecasts and return to the forecast pipeline", async ({ page, request }) => {
   await serveAnalysis(page, golden);
-  const response = await page.goto(PATH);
-  expect(response?.status()).toBe(200);
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
-  const nav = page.getByRole("navigation", { name: "Status", exact: true });
-  await expect(nav.getByRole("link", { name: "pipeline", exact: true })).toHaveAttribute("href", "/status/pipeline/");
-  await expect(nav.getByRole("link", { name: "pipeline", exact: true })).not.toHaveAttribute("aria-current", "page");
-  await expect(nav.locator(`a[href*="${PATH}"]`)).toHaveCount(0);
-  for (const path of ["/sitemap.xml", "/llms.txt", "/dev/cards/"]) {
+  await page.route("**/forecast.json", route => route.fulfill({
+    json: fixture("pipeline-dashboard"),
+    headers: { "access-control-allow-origin": "*" },
+  }));
+  await page.goto("/status/pipeline/");
+  const pipeline = page.getByRole("navigation", { name: "Status", exact: true })
+    .getByRole("link", { name: "pipeline", exact: true });
+  await expect(pipeline).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Analysis", exact: true }).click();
+  await expect(page).toHaveURL(PATH);
+  await expect(pipeline).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("group", { name: /RTMA analysis .*recent steps/ }).first()).toBeVisible();
+  await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(0);
+  for (const path of ["/sitemap.xml", "/llms.txt", "/llms-full.txt"]) {
     const file = await request.get(path);
     expect(file.ok(), path).toBe(true);
-    expect(await file.text(), path).not.toContain(PATH);
+    expect(await file.text(), path).toContain(PATH);
   }
+  await page.getByRole("link", { name: "Forecasts", exact: true }).click();
+  await expect(page).toHaveURL("/status/pipeline/");
+  await expect(page.getByRole("navigation", { name: "Pipeline groups" })).toBeVisible();
 });
 
 test.use({ timezoneId: "America/Chicago" });
