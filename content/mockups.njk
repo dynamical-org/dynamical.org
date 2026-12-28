@@ -78,10 +78,9 @@ noindex: true
       cursor: ew-resize;
     }
     li { display: grid; grid-template-columns: 14ch 1fr 5ch; align-items: center; text-align: right; gap: .8rem; min-height: 3.4rem; color: var(--muted-text); }
-    li a { text-align: left; }
+    li a, li a:visited { text-align: left; color: inherit; }
     li i { width: var(--reach); height: .8rem; background: var(--line); }
     li:has(a[href]) i { background: currentColor; }
-    li a[href] { color: inherit; }
     @media (max-width: 780px) {
       body { padding-block: 2rem; }
       h1 { margin-bottom: 2.4rem; }

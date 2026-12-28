@@ -50,5 +50,7 @@ test("crossing days 10 and 16 changes the GEFS example and drops shorter forecas
     await expect(code).toContainText(`lead_time="${day * 24}h"`);
     await expect(page.locator("main a[href*='noaa-gefs-forecast']")).toHaveCount(count);
   }
+  const color = (label) => page.getByText(label).evaluate((node) => getComputedStyle(node).color);
+  expect(await color(/10 d · virtual/)).not.toBe(await color(/35 d · virtual/));
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
