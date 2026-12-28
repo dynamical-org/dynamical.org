@@ -12,48 +12,71 @@ noindex: true
   <title>Source delays · dynamical.org</title>
   <link rel="stylesheet" href="/main.css?v={{ assets.mainCss }}">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&display=swap">
+  <link rel="stylesheet" href="/pipeline.css?v={{ "public/pipeline.css" | fileHash }}">
   <style>
-    body { max-width: 86rem; margin: auto; padding: 3rem clamp(1.6rem, 4vw, 4rem); }
-    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
-    header img { display: block; height: 2.8rem; }
-    header span { color: var(--muted-text); font-size: 1.2rem; }
-    main { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 3rem; }
-    label {
-      display: grid;
-      place-items: center;
+    body { padding: 0; margin: 0; }
+    .hero-section[hidden] { display: none; }
+    form {
+      padding: 1.4rem max(1.2rem, (100% - 78rem) / 2);
+      background: var(--surface-muted);
+      border-bottom: 1px solid var(--pill-muted-border);
+      font-size: 1.2rem;
+    }
+    form > div, form [role="group"] { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+    form > div { justify-content: space-between; gap: .6rem 1rem; }
+    form > div + div { margin-top: .8rem; }
+    form span { color: var(--muted-text); }
+    form label, form a {
       position: relative;
-      padding: .8rem 1.2rem;
-      border: 1px solid var(--pill-muted-border);
+      padding: .45rem .8rem;
       border-radius: var(--radius-md);
-      font-weight: bold;
       cursor: pointer;
     }
-    input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-    label:has(:checked) { background: var(--text-color); color: var(--bg-color); }
-    label:has(:focus-visible) { outline: 2px solid var(--link-color); outline-offset: 2px; }
-    section { display: none; order: 1; width: 100%; margin-top: 2.4rem; }
-    label:has(:checked) + section { display: block; }
-    h1 { margin: 0; font-size: inherit; }
-    ul { padding-left: 2rem; }
-    ul ul { margin-top: .2rem; font-size: 1.2rem; overflow-wrap: anywhere; }
-    ul span { display: inline-block; max-width: 100%; vertical-align: top; text-indent: 0; }
-    li + li { margin-top: 1rem; }
+    form label { border: 1px solid var(--pill-muted-border); }
+    form input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    form label:has(:checked), form [aria-current] { background: var(--text-color); color: var(--bg-color); text-decoration: none; }
+    form label:has(:focus-visible) { outline: 2px solid var(--link-color); outline-offset: 2px; }
+    body > header { height: 3.6rem; }
+    body > header > div:not([hidden]) { display: flex; height: 100%; background: var(--pill-degraded-bg); color: var(--pill-degraded-fg); }
+    body > header a { display: grid; place-items: center; flex: 1; padding-left: 4.4rem; font-size: 1.3rem; font-weight: bold; color: inherit; }
+    body > header button { width: 4.4rem; background: transparent; color: inherit; border: 0; cursor: pointer; font-size: 2rem; }
+    body > header :focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+    .primary-nav { margin-top: 1.6rem; }
+    main, .primary-nav { width: calc(100% - 3.2rem); }
+    main { max-width: 78rem; margin: 4rem auto; }
+    .status-subnav { flex-wrap: wrap; }
+    .status-health a { color: inherit; }
+    #delays { margin: 2rem 0; scroll-margin: 2rem; }
+    #delays h3 { font-size: inherit; }
+    #delays ul { padding-left: 2rem; }
+    #delays ul ul { margin-top: .2rem; font-size: 1.2rem; overflow-wrap: anywhere; }
+    #delays span { display: inline-block; max-width: 100%; vertical-align: top; text-indent: 0; }
     @media (min-width: 640px) {
-      ul ul li { padding-left: 11ch; text-indent: -11ch; }
+      #delays ul ul li { padding-left: 11ch; text-indent: -11ch; }
     }
-    @media (max-width: 640px) {
-      label { width: calc(50% - .3rem); font-size: 1.2rem; padding: 1rem 0; }
+    .status-list { --index-row-padding: 1rem; --index-row-border: 0; }
+    .status-list header, .status-incident-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+    .status-list h3 { margin: 0; }
+    .status-list strong { padding: .1rem .5rem; font-size: 1.2rem; background: var(--pill-available-bg); color: var(--pill-available-fg); white-space: nowrap; }
+    .status-list p { margin: .4rem 0 0; font-size: 1.2rem; color: var(--muted-text); }
+    .status-list p::after {
+      content: "";
+      display: block;
+      margin-top: .6rem;
+      height: 1.4rem;
+      background: linear-gradient(to right, var(--pill-available-bg) calc(100% - 1px), transparent 0) 0 / calc(100% / 90) 100%;
+    }
+    .pipeline-cells { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: .4rem; }
+    .pipeline-cells > * { width: 100%; text-align: center; }
+    .pipeline-cell { height: 2.4rem; }
+    .pipeline-run-date { font-size: .9rem; }
+    @media (max-width: 360px) {
+      form label { padding-inline: .4rem; }
+      .status-subnav { font-size: 1.2rem; }
     }
   </style>
 </head>
 <body>
-  <header>
-    <a href="/"><picture>
-      <source srcset="https://assets.dynamical.org/identity/logo/lockup/lockup-white.svg" media="(prefers-color-scheme: dark)">
-      <img src="https://assets.dynamical.org/identity/logo/lockup/lockup-black.svg" alt="dynamical.org">
-    </picture></a>
-    <span>Sample data · Dec 28, 2026 · 13 UTC</span>
-  </header>
   {% set scenarios = [
     {label: "None", delays: []},
     {label: "One model", delays: [
@@ -92,17 +115,97 @@ noindex: true
       {model: "ECMWF AIFS ENS", late: "2 hours", datasets: ["ecmwf-aifs-ens-forecast"]},
       {model: "ECMWF AIFS Single", late: "2 hours", datasets: ["ecmwf-aifs-single-forecast"]},
       {model: "ECMWF IFS ENS", late: "2 hours", datasets: ["ecmwf-ifs-ens-forecast-15-day-0-25-degree"]}
-    ]}
+    ]},
+    {label: "Stale", delays: []}
   ] %}
+
+  <form aria-label="Mockup controls">
+    <div>
+      <span>Sample data · Dec 28, 2026 · 13 UTC</span>
+      <div role="group" aria-label="Scenario">
+        {% for scenario in scenarios %}
+          <label><input type="radio" name="scenario" value="{{ scenario.label }}" {% if scenario.label == "Dec 28" %}checked{% endif %}>{{ scenario.label }}</label>
+        {% endfor %}
+      </div>
+    </div>
+    <div>
+      <div role="group" aria-label="Page">
+        {% for pageName in ["Home", "Uptime", "Pipeline", "Analysis"] %}
+          <a href="#{{ pageName | lower }}">{{ pageName }}</a>
+        {% endfor %}
+      </div>
+      <div role="group" aria-label="Details">
+        <span>Details</span>
+        <label><input type="radio" name="placement" value="pipeline" checked>Pipeline</label>
+        <label><input type="radio" name="placement" value="uptime">Active incidents</label>
+      </div>
+    </div>
+  </form>
+
+  <header aria-live="polite">
+    <div hidden>
+      <a href="#delays"></a>
+      <button type="button" aria-label="Dismiss source delay banner">×</button>
+    </div>
+  </header>
+  <nav class="primary-nav" aria-label="Primary">
+    <ul>
+      <li><a href="#home" class="nav-lockup"><picture>
+        <source srcset="https://assets.dynamical.org/identity/logo/lockup/lockup-white.svg" media="(prefers-color-scheme: dark)">
+        <img src="https://assets.dynamical.org/identity/logo/lockup/lockup-black.svg" alt="dynamical.org" height="30">
+      </picture></a></li>
+      <li><a href="/catalog">catalog</a></li>
+      <li><a href="/#research">research</a></li>
+      <li><a href="/updates">updates</a></li>
+      <li><a href="/about">about</a></li>
+      <li><a href="/podcast">podcast</a></li>
+      <li><a href="#uptime">status</a></li>
+    </ul>
+  </nav>
+
   <main>
-    {% for scenario in scenarios %}
-      <label><input type="radio" name="scenario" {% if scenario.label == "Dec 28" %}checked{% endif %}>{{ scenario.label }}</label>
-      {% if scenario.delays.length %}
-        <section aria-labelledby="delays-{{ loop.index }}">
-          <h1 id="delays-{{ loop.index }}">Active source data delays:</h1>
-          <ul>
+    <div class="hero-section" hidden>
+      <div class="hero-content">
+        <p class="mission-statement">
+          A lab advancing how we <strong>access</strong>, <strong>understand</strong>, and <strong>act</strong> on data about our world.
+        </p>
+        <div style="margin-top: 2.4rem;">{% include "agent-setup-pill.njk" %}</div>
+      </div>
+      <div class="hero-visual">
+        <canvas id="globe-canvas"></canvas>
+        <div class="globe-timeline" id="globe-timeline">
+          <span id="globe-time-start" class="globe-time-label"></span>
+          <input type="range" id="globe-slider" aria-label="Globe time" min="0" max="1000" value="0">
+          <span id="globe-time-end" class="globe-time-label"></span>
+        </div>
+        <div id="globe-footnote" class="globe-footnote"></div>
+      </div>
+    </div>
+
+    <div class="content pipeline-page">
+      <div class="status-subnav-row">
+        <div class="status-subnav" role="navigation" aria-label="Status">
+          <a href="#uptime">uptime</a>
+          <span aria-hidden="true">|</span>
+          <a href="#pipeline">pipeline</a>
+          <span aria-hidden="true">|</span>
+          <a href="https://status.dynamical.org/webhooks">pipeline webhooks</a>
+        </div>
+        <div class="status-page-meta">Updated 12-28 13:00 UTC</div>
+      </div>
+      <div class="status-controls">
+        <ul class="status-health" aria-label="Current health" aria-live="polite">
+          <li data-state="operational"><span aria-hidden="true"></span>all systems <strong>operational</strong></li>
+          <li><span aria-hidden="true"></span><a href="#delays"></a><strong hidden></strong></li>
+        </ul>
+      </div>
+
+      <section id="delays" aria-labelledby="delay-heading" tabindex="-1" hidden>
+        <h3 id="delay-heading">Active source data delays:</h3>
+        {% for scenario in scenarios %}
+          <ul data-scenario="{{ scenario.label }}" hidden>
             {% for delay in scenario.delays %}
-              <li>
+              <li data-model="{{ delay.model }}">
                 {{ delay.model }} source data is {{ delay.late }} later than normal.
                 <ul>
                   <li>Impacting:
@@ -114,9 +217,157 @@ noindex: true
               </li>
             {% endfor %}
           </ul>
+        {% endfor %}
+      </section>
+
+      <div data-page="uptime" hidden>
+        {% for heading, services in {"Core": ["STAC catalog", "Data product reads"], "Tools & resources": ["scorecard", "status page", "API"]} %}
+          <h2>{{ heading }}</h2>
+          <ul class="index-list status-list">
+            {% for service in services %}
+              <li>
+                <header><h3>{{ service }}</h3><strong>● operational</strong></header>
+                <p>100% uptime over the last 90 days</p>
+              </li>
+            {% endfor %}
+          </ul>
+        {% endfor %}
+        <p>For per-model run timing and upstream source arrival history, see the <a href="#pipeline">data product pipeline</a>.</p>
+        <section aria-labelledby="history-heading">
+          <header class="status-incident-heading">
+            <h2 id="history-heading">Incident history</h2>
+            <a href="{{ statusIncidentFeed }}">RSS</a>
+          </header>
+          <p>No incidents or delays recorded.</p>
         </section>
-      {% endif %}
-    {% endfor %}
+      </div>
+      {% for frame, products in {
+        "pipeline": ["ecmwf-ifs-subs-forecast-46-day-6-hourly-1-5-degree", "ecmwf-ifs-subs-forecast-46-day-daily-1-5-degree"],
+        "analysis": ["noaa-gefs-analysis"]
+      } %}
+        <div class="pipeline-group" data-page="{{ frame }}" hidden>
+          {% if frame == "pipeline" %}
+            <h3>ECMWF IFS SUBS forecast, 46 day, 1.5 degree</h3>
+            <p>6-hourly leads · daily, daily leads · daily</p>
+          {% else %}
+            <h3>NOAA GEFS analysis</h3>
+          {% endif %}
+          {% for product in products %}
+            <div class="pipeline-row">
+              <div><strong>dynamical.org</strong><div class="pipeline-source-meta">{{ product }}</div></div>
+              <div class="pipeline-cells" aria-hidden="true">
+                {% for day in range(19, 29) %}
+                  <div class="pipeline-cell g-complete" data-day="{{ day }}">
+                    <div class="pipeline-cell-fill" style="--fill: 100%"></div>
+                  </div>
+                {% endfor %}
+                {% for day in range(19, 29) %}<span class="pipeline-run-date">12-{{ day }}</span>{% endfor %}
+              </div>
+              <div class="pipeline-stats"><strong>12-28 00z</strong>{{ "pending" if frame == "pipeline" else "complete" }}</div>
+            </div>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </div>
   </main>
+  <script type="module">
+    const controls = document.querySelector("form");
+    const banner = document.querySelector("body > header > div");
+    const home = document.querySelector(".hero-section");
+    const health = document.querySelector(".status-health li:last-child");
+    const details = document.querySelector("#delays");
+    const incidents = document.querySelector(".status-incident-heading");
+    if (new URLSearchParams(location.search).get("details") === "uptime") controls.placement.value = "uptime";
+    const storageKey = "source-delay-mockup-dismissed";
+    let dismissed = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey));
+      if (Array.isArray(saved)) dismissed = saved;
+    } catch { /* Storage may be unavailable. */ }
+
+    function remember(models) {
+      dismissed = models;
+      try { localStorage.setItem(storageKey, JSON.stringify(models)); } catch {}
+    }
+
+    function activeModels() {
+      return [...details.querySelectorAll("ul:not([hidden]) > [data-model]")].map(item => item.dataset.model);
+    }
+
+    function showPage(page) {
+      home.hidden = page !== "home";
+      document.querySelector(".content").hidden = !home.hidden;
+      document.querySelectorAll("[data-page]").forEach(frame => frame.hidden = frame.dataset.page !== page);
+      document.querySelectorAll('form a, .status-subnav a, .primary-nav a[href="#uptime"]').forEach(link => {
+        const current = link.closest(".primary-nav") ? home.hidden : link.hash === "#" + page;
+        if (current) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      });
+      if (!home.hidden && !document.querySelector('script[src^="/globe.js"]')) {
+        const script = document.createElement("script");
+        script.src = "/globe.js?v={{ "public/globe.js" | fileHash }}";
+        document.body.append(script);
+      }
+    }
+
+    function paint() {
+      const placement = controls.placement.value;
+      const scenario = controls.scenario.value;
+      const stale = scenario === "Stale";
+      const page = location.hash === "#delays" ? placement : location.hash.slice(1) || placement;
+      showPage(page);
+      details.querySelectorAll("[data-scenario]").forEach(list => list.hidden = list.dataset.scenario !== scenario);
+      const models = activeModels();
+      const count = models.length;
+      const label = (count || "No") + " active source data delay" + (count === 1 ? "" : "s");
+      if (!stale && dismissed.some(model => !models.includes(model))) {
+        remember(dismissed.filter(model => models.includes(model)));
+      }
+      banner.hidden = page === placement || stale || models.every(model => dismissed.includes(model));
+      banner.querySelector("a").textContent = label;
+      health.dataset.state = stale ? "unavailable" : count ? "advisory" : "nominal";
+      const link = health.querySelector("a");
+      link.textContent = label;
+      link.hidden = stale;
+      link.href = count ? "#delays" : "#" + placement;
+      const unavailable = health.querySelector("strong");
+      unavailable.hidden = !stale;
+      unavailable.textContent = "upstream " + (page === "analysis" ? "analysis" : "forecast") + " sources unavailable";
+
+      const inLog = placement === "uptime";
+      (inLog ? incidents : document.querySelector(".status-controls")).after(details);
+      incidents.parentElement.querySelector("p").hidden = inLog && count > 0;
+      details.hidden = page !== placement || count === 0;
+      document.querySelectorAll('[data-page="pipeline"] [data-day]').forEach(cell => {
+        const day = Number(cell.dataset.day);
+        const gap = scenario === "Dec 28" || stale;
+        const failed = gap && day > 21 && day < 25;
+        const pending = day >= (gap ? 25 : 27);
+        cell.className = "pipeline-cell g-" + (pending ? "pending" : failed ? "failed" : "complete");
+      });
+    }
+
+    banner.querySelector("button").addEventListener("click", () => {
+      remember(activeModels());
+      banner.hidden = true;
+      document.querySelector(".nav-lockup").focus();
+    });
+    controls.addEventListener("change", event => {
+      if (event.target.name === "placement") {
+        const url = new URL(location.href);
+        url.searchParams.set("details", controls.placement.value);
+        url.hash = controls.placement.value;
+        history.replaceState(null, "", url);
+      }
+      paint();
+    });
+    function navigate() {
+      paint();
+      if (location.hash === "#delays" && !details.hidden) details.focus();
+      else window.scrollTo(0, 0);
+    }
+    window.addEventListener("hashchange", navigate);
+    navigate();
+  </script>
 </body>
 </html>
