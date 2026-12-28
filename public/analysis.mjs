@@ -14,13 +14,12 @@ import {
   selectedTimeZone,
   timingBaselineNote,
 } from "./pipeline.mjs";
-import { agencyHealth, renderHealth, systemHealth } from "./status-health.mjs";
+import { renderHealth, systemHealth } from "./status-health.mjs";
 import { setupTimeToggle } from "./status-time.mjs";
 
 const ANALYSIS_VERSIONS = new Set([1]);
 const STEP_STATES = new Set(["complete", "pending", "in_flight", "failed", "unobserved"]);
 const TIMINGS = new Set([null, "on_time", "delayed"]);
-const ADVISORY_LABEL = "upstream analysis sources";
 const POLL_INTERVAL_MS = 15_000;
 const HEALTH_REFRESH_INTERVAL_MS = 5 * 60_000;
 const STALE_AFTER_MS = 10 * 60_000;
@@ -106,7 +105,7 @@ export function validateAnalysis(data) {
 function dashboardForDisplay(data) {
   return {
     ...data,
-    // The shared banner and health strip both need a displayable agency.
+    // The advisory panel needs a displayable agency.
     advisories: data.advisories.filter((advisory) => isString(advisory?.agency)),
     groups: data.groups.filter(({ products }) => products.length > 0).map((group) => ({
       ...group,
@@ -588,9 +587,6 @@ function start(app) {
       render(dashboard ? html`<${TimeNode} timestamp=${dashboard.generated_at} />` : "—", generatedAt);
       render(html`<${Advisories} advisories=${publishedAdvisories ?? []} />`, advisories);
       render(html`<${TocTree} agencies=${agencyGroups(dashboard?.groups ?? [])} />`, tocTree);
-    }
-    if (dashboard !== painted.dashboard || error !== painted.error) {
-      if (dashboard || error) renderHealth(app, "agency-health", agencyHealth(dashboard?.advisories, ADVISORY_LABEL));
     }
     if (error !== painted.error) {
       render(error && html`<div class="pipeline-banner pipeline-banner--error">${error}</div>`, banners);

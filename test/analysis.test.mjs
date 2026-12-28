@@ -9,7 +9,6 @@ import {
   summaryOf,
   validateAnalysis,
 } from "../public/analysis.mjs";
-import { agencyHealth } from "../public/status-health.mjs";
 
 // Verbatim wxopticon golden_analysis.json from ab8fd76.
 const golden = JSON.parse(readFileSync(new URL("./fixtures/analysis.json", import.meta.url)));
@@ -196,15 +195,4 @@ test("links sources to the row on their published page and leaves unknown pages 
   assert.equal(sourceHref(example.source), "/status/pipeline/#pipeline-product-example-forecast");
   assert.equal(sourceHref({ ...source, page: "future" }), null);
   assert.equal(sourceHref({ ...source, page: null }), null);
-});
-
-test("analysis health uses its supplied label for nominal, advisory, and unavailable states", () => {
-  for (const advisories of [[], edge.advisories, null]) {
-    const defaultHealth = agencyHealth(advisories);
-    assert.equal(defaultHealth.label, "upstream forecast sources");
-    const analysisHealth = agencyHealth(advisories, "upstream analysis sources");
-    assert.equal(analysisHealth.label, "upstream analysis sources");
-    assert.equal(analysisHealth.state, defaultHealth.state);
-    assert.equal(analysisHealth.value, defaultHealth.value);
-  }
 });

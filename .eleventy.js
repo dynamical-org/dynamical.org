@@ -216,6 +216,32 @@ module.exports = function (eleventyConfig) {
         .replaceAll(":", "-");
     const snapshotKey = historyKey(snapshotTime);
 
+    const gfsCycleMs = 6 * 3600_000;
+    const gfsNormalLagMs = 5 * 3600_000;
+    // Show the two latest UTC cycles strictly past their normal arrival.
+    const latestDueGfsInit =
+      Math.floor((now.getTime() - gfsNormalLagMs - 1) / gfsCycleMs) * gfsCycleMs;
+    const oldestGfsInit = latestDueGfsInit - gfsCycleMs;
+
+    eleventyConfig.addTemplate(
+      "source-delays-fixture.njk",
+      JSON.stringify({
+        generated_at: now.toISOString(),
+        delays: [{
+          model_id: "noaa-gfs",
+          label: "NOAA GFS",
+          oldest_init: new Date(oldestGfsInit).toISOString(),
+          normal_at: new Date(oldestGfsInit + gfsNormalLagMs).toISOString(),
+          waiting_count: 2,
+          last_arrived_init: new Date(oldestGfsInit - gfsCycleMs).toISOString(),
+          dataset_ids: ["noaa-gfs-forecast-virtual"],
+        }],
+      }),
+      {
+        permalink: "/pipeline-preview/source-delays.json",
+        eleventyExcludeFromCollections: true,
+      },
+    );
     eleventyConfig.addTemplate(
       "pipeline-dashboard-fixture.njk",
       JSON.stringify(shiftFixture(now)),

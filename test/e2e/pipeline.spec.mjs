@@ -97,6 +97,7 @@ async function stubPipeline(page, mutate = (payload) => payload, fixture = LEGAC
   });
   // the shared health strip is a separate feed; stub it so the spec neither
   // waits on the network nor reports its failures as ours
+  await page.route("**/source-delays.json", route => route.abort());
   await page.route("**/status.json", (route) =>
     route.fulfill({
       status: 200,

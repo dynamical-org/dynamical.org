@@ -11,9 +11,6 @@ const EVENTS = readFileSync(
   new URL("../fixtures/events.jsonl", import.meta.url),
   "utf8",
 );
-const DASHBOARD = JSON.parse(
-  readFileSync(new URL("../fixtures/pipeline-dashboard.json", import.meta.url)),
-);
 const EVENT_COUNT = EVENTS.split("\n").filter((line) => line.trim()).length;
 const META = {
   v: 1,
@@ -126,14 +123,7 @@ async function stubStatus(
       }),
     });
   });
-  await page.route("**/forecast.json", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      headers: JSON_HEADERS,
-      body: JSON.stringify(DASHBOARD),
-    }),
-  );
+  await page.route("**/source-delays.json", route => route.abort());
 }
 
 async function openStatus(page, mutate, mutateHistory, path = PATH) {
@@ -148,16 +138,27 @@ function componentRow(page, name) {
   return page.locator(".status-list > li").filter({ hasText: name });
 }
 
-test("the forecast feed populates the upstream health chip", async ({ page }) => {
+test("uptime distinguishes a missing delay feed from an all-clear without loading the dashboard", async ({ page }) => {
   await stubStatus(page);
-  await Promise.all([
-    page.waitForResponse("**/forecast.json", { timeout: 5_000 }),
-    page.goto(PATH),
-  ]);
-  await expect(page.locator('[data-slot="agency-health"]')).toHaveAttribute(
-    "data-state",
-    "advisory",
-  );
+  const forecasts = [];
+  await page.route("**/forecast.json", route => {
+    forecasts.push(route.request().url());
+    return route.abort();
+  });
+  let available = false;
+  await page.route("**/source-delays.json", route => route.fulfill({
+    headers: JSON_HEADERS,
+    status: available ? 200 : 404,
+    json: { generated_at: new Date().toISOString(), delays: [] },
+  }));
+  const health = page.getByRole("list", { name: "Current health" });
+  await page.goto(PATH);
+  await expect(health.getByText("unavailable", { exact: true }).last()).toBeVisible();
+  await expect(health.getByRole("link")).toHaveCount(0);
+  available = true;
+  await page.reload();
+  await expect(health.getByRole("link")).toHaveAttribute("href", "/status/pipeline/#source-delays");
+  expect(forecasts).toHaveLength(0);
 });
 
 test.describe("service-list state survives a refresh", () => {
@@ -447,9 +448,7 @@ test("an unavailable status feed renders the established fallback", async ({ pag
   await page.route("**/meta.json", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(META) }),
   );
-  await page.route("**/forecast.json", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(DASHBOARD) }),
-  );
+  await page.route("**/source-delays.json", route => route.abort());
 
   await page.goto(PATH);
 

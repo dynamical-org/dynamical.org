@@ -4,8 +4,6 @@ function unavailable(label) {
   return { state: "unavailable", label, value: "unavailable" };
 }
 
-const UPSTREAM_LABEL = "upstream forecast sources";
-
 export function systemHealth(data) {
   if (!Array.isArray(data?.endpoints) || data.endpoints.length === 0) {
     return unavailable("systems");
@@ -26,21 +24,6 @@ export function systemHealth(data) {
     return { state: "degraded", label: "some systems", value: "degraded" };
   }
   return { state: "operational", label: "all systems", value: "operational" };
-}
-
-export function agencyHealth(advisories, label = UPSTREAM_LABEL) {
-  if (!Array.isArray(advisories)) return unavailable(label);
-  if (advisories.length === 0) {
-    return { state: "nominal", label, value: "nominal" };
-  }
-  const agencies = [
-    ...new Set(advisories.map(({ agency }) => agency.toUpperCase())),
-  ];
-  return {
-    state: "advisory",
-    label,
-    value: `${agencies.join(", ")} advisor${advisories.length === 1 ? "y" : "ies"}`,
-  };
 }
 
 export function renderHealth(root, slot, health) {

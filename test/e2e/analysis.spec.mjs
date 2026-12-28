@@ -79,7 +79,6 @@ test("keeps shared analysis times aligned after trimming on desktop and phone", 
   await expect(page.getByRole("link", { name: "Empty group" })).toHaveCount(0);
   const upstreamRow = groups.first().locator(".pipeline-row").first();
   await expect(upstreamRow.getByText(/advisory/i)).toHaveCount(0);
-  await expect(page.locator('[data-slot="agency-health"]')).toContainText("nominal");
   await expect(upstreamRow.locator(".pipeline-cell").first())
     .toHaveAttribute("data-valid-time", upstream.recent_steps[1].valid_time);
   for (const width of [1280, 390]) {
@@ -223,7 +222,7 @@ test("renders published states, deadlines and advisories with working details an
   await expect(row.getByText(/advisory/i)).toBeVisible();
   await expect(page.getByRole("link", { name: /Example source delay/ })).toBeVisible();
   await expect(page.getByText("EXAMPLE — Advisory without an incident ID")).toBeVisible();
-  await expect(page.locator('[data-slot="agency-health"]')).toContainText("upstream analysis sources");
+  await expect(page.getByText(/upstream analysis sources unavailable/)).toBeVisible();
   await expect(page.locator('[data-slot="system-health"]')).not.toContainText("checking");
   await expect(page.locator('[data-slot="ribbon"]')).toBeVisible();
 
