@@ -90,7 +90,8 @@ for (const [name, change] of [
   });
 }
 
-const midnight = Date.parse("2026-01-02T00:00:00Z");
+// Also a UTC boundary for the three-day lanes of 180-minute steps.
+const midnight = Date.parse("2026-01-01T00:00:00Z");
 function stepAt(minutes) {
   return { valid_time: new Date(midnight + minutes * 60_000).toISOString() };
 }
@@ -108,19 +109,38 @@ test("anchors 96 hourly and quarter-hour steps to UTC day and six-hour lanes", (
   }
 });
 
-test("keeps partial lanes and missing valid times aligned across rows", () => {
-  const steps = [stepAt(22 * 60), stepAt(25 * 60), stepAt(27 * 60)];
+for (const cadence of [180, 60, 30, 15]) {
+  test(`drops a partial first lane without losing the filling lane at ${cadence}-minute cadence`, () => {
+    const steps = Array.from({ length: 26 }, (_, i) => stepAt((i - 1) * cadence));
+    const lanes = lanesFor(steps, cadence);
+    assert.equal(lanes.length, 2);
+    assert.deepEqual(lanes[0].slots, steps.slice(1, 25));
+    assert.equal(lanes[1].slots[0], steps.at(-1));
+    assert.equal(lanes[1].slots[1], undefined);
+  });
+}
+
+test("keeps a partial lane when it is the only history", () => {
+  const steps = [stepAt(22 * 60), stepAt(23 * 60)];
   const lanes = lanesFor(steps, 60);
+  assert.equal(lanes.length, 1);
   assert.equal(lanes[0].start, midnight);
-  assert.equal(lanes[0].slots[0], undefined);
   assert.equal(lanes[0].slots[22], steps[0]);
-  assert.equal(lanes[0].slots[23], undefined);
-  assert.equal(lanes[1].slots[1], steps[1]);
-  assert.equal(lanes[1].slots[2], undefined);
-  assert.equal(lanes[1].slots[3], steps[2]);
-  const sibling = lanesFor([steps[1]], 60, [Date.parse(steps[0].valid_time), Date.parse(steps.at(-1).valid_time)]);
-  assert.equal(sibling[0].start, lanes[0].start);
-  assert.equal(sibling[1].slots[1], steps[1]);
+  assert.equal(lanes[0].slots[23], steps[1]);
+});
+
+test("keeps a real gap and a later-starting sibling aligned after trimming", () => {
+  const steps = [stepAt(-60), stepAt(0), stepAt(120), stepAt(1440)];
+  const bounds = [Date.parse(steps[0].valid_time), Date.parse(steps.at(-1).valid_time)];
+  const lanes = lanesFor(steps, 60, bounds);
+  const sibling = lanesFor(steps.slice(2), 60, bounds);
+  assert.equal(lanes[0].start, midnight);
+  assert.equal(lanes[0].slots[0], steps[1]);
+  assert.equal(lanes[0].slots[1], undefined);
+  assert.equal(sibling[0].slots[0], undefined);
+  assert.equal(sibling[0].start, midnight);
+  assert.equal(sibling[0].slots[2], lanes[0].slots[2]);
+  assert.equal(sibling[1].slots[0], steps[3]);
 });
 
 test("groups consecutive steps from one run and keeps steps without run times separate", () => {

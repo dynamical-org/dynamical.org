@@ -140,6 +140,8 @@ export function lanesFor(steps, cadenceMinutes, bounds = timeBounds(steps)) {
     const slot = Math.floor((offset % span) / slotMs);
     lanes[lane].slots[slot] = step;
   }
+  // Trim by the group's window, so a missing step in one product stays visible.
+  if (first < bounds[0] && lanes.length > 1) lanes.shift();
   return lanes;
 }
 
@@ -268,9 +270,9 @@ function laneTicks(cadence) {
 }
 
 function LaneField({ steps, bounds, cadence, zone, rowName }) {
-  const gaps = stepGaps(steps);
   const lanes = lanesFor(steps, cadence, bounds);
   if (!lanes.length) return null;
+  const gaps = stepGaps(lanes.flatMap(({ slots }) => slots.filter(Boolean)));
   return html`<div class="analysis-field" role="group" aria-label=${`${rowName}: recent steps`}>
     <div aria-hidden="true">
       <span>UTC</span>
