@@ -23,9 +23,10 @@ The first version of wxopticon showed HRRR files appearing on NOAA's NOMADS
 before they showed up on AWS through NOAA Open Data Dissemination. I built
 a mirror that polled NOMADS and started downloading within seconds of
 seeing a file listed. Some downloads were slow. Some requests failed.
-In our September 25 trial we copied 57 files per measured run to Cloudflare
-R2, and the upload to R2 limited how fast we could copy them. By the time
-a typical copy landed, it was a wash with AWS.
+Still, in our September 25 trial, the upload to Cloudflare R2 limited how
+fast we could copy. We copied 57 files per run, a subset of the full set.
+For a typical file it was a wash with AWS. That leaves open whether copying
+the full set would beat AWS.
 
 Let me back up. In July we compared 360 runs over 90 days. We timed one
 pressure-level file per forecast hour on each source, tracking all the files
@@ -36,25 +37,30 @@ families. In our own [virtual HRRR store](/research/virtual-data-products/),
 we had a similar blind spot. We used 2 m temperature to stand in for
 everything else.
 
-We added arrival groups in August. In early September, before the copy
-trial, we compared individual files. For this note we went back to the
+In August we added arrival groups, which spell out the files needed for
+a particular use. In early September, before the copy trial, we compared
+individual files. For this note we went back to the public records. In
+96 six-hourly runs from August 12 through September 4, we counted files
+that arrived on AWS more than five minutes after NOMADS listed them. The
+median was 11 out of 166 data files per run. In 72 runs, one of those files
+was the last to arrive on AWS. Here are the
 [AWS arrivals](https://assets.dynamical.org/wxopticon/archive/external-noaa-hrrr-aws/2026-08-20.jsonl)
-and [NOMADS listings](https://assets.dynamical.org/wxopticon/archive/external-noaa-hrrr-ftp/2026-08-20.jsonl).
-Across 96 six-hourly runs from August 12 through September 4, a median of
-11 of 166 data files per run arrived on AWS more than five minutes after
-the same files were listed on NOMADS, and one of those files arrived last
-on AWS in 72 runs.
+and [NOMADS listings](https://assets.dynamical.org/wxopticon/archive/external-noaa-hrrr-ftp/2026-08-20.jsonl)
+for one example day.
 
 In those 15,936 file pairs, the median lead for NOMADS was 78 seconds for
 surface, 97 for pressure, 127 for native levels, and 81 for subhourly files.
 The last data file was listed on NOMADS before the last one arrived on AWS
-in all 96 runs, by about seven minutes at the median. NOMADS listing times
-round down to the minute, which can make it look up to a minute faster.
-A listing can also show up before a download succeeds.
+in all 96 runs. The lead depends on what you measure. It was a minute or
+two for a typical file and about seven minutes for the full run at the median.
+July's comparison used different runs and only pressure files. NOMADS
+listing times round down to the minute, which can make it look up to a
+minute faster. A listing can also show up before a download succeeds.
 
 A single file can hold up the whole run. In this separate November 2 run,
-AWS was still waiting on hour 44's pressure index after every file and
-index for hour 48 had arrived.
+AWS was still waiting on hour 44's pressure file and its index after
+everything for hour 48 had arrived. The index says where to find each
+field in the file.
 
 <figure>
   <picture>
@@ -69,7 +75,7 @@ index for hour 48 had arrived.
     <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/noaa-hrrr-2026-11-02T0000Z-narrow.png" width="750" height="2226">
     <img src="/assets/notes/forecast-ready-part-2/noaa-hrrr-2026-11-02T0000Z.png" width="1600" height="1222" loading="lazy" alt="Separate AWS and NOMADS plots label the subhourly, native-level, surface, and pressure file families for the same HRRR run. Several AWS hours arrive out of order, while NOMADS listing times progress more steadily.">
   </picture>
-  <figcaption>The same run split by source. The AWS panel shows the hour 44 pressure index arriving after hour 48.</figcaption>
+  <figcaption>The same run split by source. On AWS, the pressure line shows hour 44 arriving after hour 48 was ready.</figcaption>
 </figure>
 
 ## Arrival groups
@@ -85,19 +91,19 @@ points in the same run.
 
 ## When AIFS slowed down
 
-Starting October 20, two rows on the [pipeline dashboard](/status/pipeline/)
-looked different. Both AIFS Single and AIFS ENS were finishing later, run
-after run. We pulled the AWS arrival records and compared the weeks
-starting October 13 and 20 at 06 UTC, with 28 runs per product each week.
-Even the quickest run in the second week took longer than the slowest in
-the first, for both products. Median time from initialization to completion
-went from 5h 32m to 7h 34m for Single and from 5h 59m to 7h 40m for ENS.
-
+Starting October 20, wxopticon recorded later finish times on AWS for
+ECMWF's AI forecasts, AIFS Single and AIFS ENS, run after run.
 We reported the shift to ECMWF. Their team found a bug and fixed it. The
 arrival records for
 [Single](https://assets.dynamical.org/wxopticon/archive/external-ecmwf-aifs-aws/2026-10-27.jsonl)
 and [ENS](https://assets.dynamical.org/wxopticon/archive/external-ecmwf-aifs-ens-aws/2026-10-27.jsonl)
 show both back to their earlier timing by the October 27 run at 12 UTC.
+
+Looking back, we compared the AWS records for the weeks starting October 13
+and 20 at 06 UTC, with 28 runs per product each week. Even the quickest run
+in the second week took longer than the slowest in the first, for both
+products. Median time from initialization to completion went from 5h 32m
+to 7h 34m for Single and from 5h 59m to 7h 40m for ENS.
 
 <figure>
   <picture>
@@ -109,19 +115,20 @@ show both back to their earlier timing by the October 27 run at 12 UTC.
 
 ## What arrival groups look like
 
-### RRFS waits on one member
+### RRFS hours arrive out of order
 
 For the December 7 RRFS run at 18 UTC, all six members were ready at hour
-24 while hour 22 still needed one member's pressure index. You could draw
-the hour 24 snapshot about 99 minutes before an animation through that
-hour had all its frames.
+24 while hour 22 still needed Member 2's pressure file and index. Hour 23
+still needed Member 5's 2D file and index. You could draw the hour 24
+snapshot about 99 minutes before an animation through that hour had all
+its frames.
 
 <figure>
   <picture>
     <source media="(max-width: 640px)" srcset="/assets/notes/forecast-ready-part-2/rrfs-members-narrow.png" width="750" height="1178">
-    <img src="/assets/notes/forecast-ready-part-2/rrfs-members.png" width="1600" height="1190" loading="lazy" alt="RRFS arrival times for six members by forecast hour. All six were ready for hour 24 before hour 22 was complete, so an animation through hour 24 still had to wait.">
+    <img src="/assets/notes/forecast-ready-part-2/rrfs-members.png" width="1600" height="1190" loading="lazy" alt="RRFS arrival times for six members by forecast hour. All six were ready for hour 24 while hours 22 and 23 were still incomplete, so an animation through hour 24 had to wait.">
   </picture>
-  <figcaption>On AWS, the rings mark hour 24 ready at 20:00:08 UTC and hour 22 ready at 21:39:01 UTC. The blue line is Member 2, whose pressure index held up hour 22.</figcaption>
+  <figcaption>On AWS, the rings mark hour 24 ready at 20:00:08 UTC and hour 22 ready at 21:39:01 UTC. Member 2 is blue and the other five are grey. Members 2 and 5 held up hours 22 and 23, respectively.</figcaption>
 </figure>
 
 ### GEFS delivers the extension later
@@ -140,12 +147,12 @@ ready just over 21 hours after day 16.
 
 ### IFS ENS by noon
 
-Of eight midnight UTC runs from December 8–17, the full 15 days of
-ECMWF's 0.1° ensemble made noon UTC on AWS eight times, on Azure five
-times, and on Google Cloud Storage zero times. We estimated Azure's arrival
-from the latest modification time among the required files and dropped
-December 14 and 16 from all three counts because some Azure files had
-different creation and modification times.
+For a job that needs all 15 days of ECMWF's 0.1° ensemble by noon UTC,
+AWS was ready for all eight midnight UTC runs we compared from December
+8–17, Azure for five, and Google Cloud Storage for none. We estimated
+Azure's arrival from the latest modification time among the required files
+and dropped December 14 and 16 from all three counts because some Azure
+files had different creation and modification times.
 
 <figure>
   <picture>
@@ -158,9 +165,9 @@ different creation and modification times.
 ## How it works
 
 wxopticon listens for file notifications and polls source listings. In our
-Icechunk stores it checks for committed chunks that mark the inputs we
-expect. The arrival log powers the pipeline dashboard and the public
-[JSON feed](https://assets.dynamical.org/wxopticon/feed.json). The
+Icechunk stores it looks for specific chunks that mark an input as ready.
+The arrival log powers the [pipeline dashboard](/status/pipeline/) and the
+public [JSON feed](https://assets.dynamical.org/wxopticon/feed.json). The
 [wxopticon guide](https://status.dynamical.org/guide) describes the events.
 
 <figure>
@@ -177,4 +184,4 @@ expect. The arrival log powers the pipeline dashboard and the public
 </figure>
 
 If you really care when your forecast is ready, you have to track the
-whole profile.
+whole profile, down to the hours, files, levels, and members you need.
