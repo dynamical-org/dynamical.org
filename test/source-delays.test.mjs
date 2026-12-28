@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activeDelays, duration } from "../public/source-delays.mjs";
+import { activeDelays } from "../public/source-delays.mjs";
 
 const generated_at = "2026-12-28T12:00:00Z";
 const now = Date.parse(generated_at);
@@ -9,7 +9,7 @@ const model = {
   label: "Example",
   oldest_init: "2026-12-27T00:00:00+00:00",
   normal_at: "2026-12-27T12:00:00.000000+00:00",
-  started_at: "2026-12-27T14:00:00Z",
+  waiting_count: 1,
   dataset_ids: ["example-forecast"],
 };
 
@@ -38,13 +38,28 @@ test("a missing UTC offset or impossible arrival time cannot produce a delay", (
   }
 });
 
-test("the clock switches from whole hours to whole days at 24 hours past normal", () => {
+test("a valid count with unknown last arrival is still an active delay", () => {
   assert.ok(activeDelays({ generated_at, delays: [model] }, now));
-  const elapsed = normal => Number.parseInt(duration(generated_at, normal), 10);
-  assert.equal(elapsed("2026-12-27T12:00:01Z"), 23);
-  assert.equal(elapsed(model.normal_at), 1);
-  assert.equal(elapsed("2026-12-26T12:00:01Z"), 1);
-  assert.equal(elapsed("2026-12-26T12:00:00Z"), 2);
+});
+
+test("an invalid run count makes the snapshot unavailable", () => {
+  for (const waiting_count of [undefined, null, 0, -1, 1.5, "2", Number.MAX_SAFE_INTEGER + 1]) {
+    const delay = { ...model, waiting_count };
+    assert.equal(activeDelays({ generated_at, delays: [delay] }, now), null, String(waiting_count));
+  }
+});
+
+test("a last arrival must be a real UTC initialization strictly before the gap", () => {
+  for (const last_arrived_init of [
+    null,
+    "2026-11-31T23:30:00Z",
+    "2026-12-26T23:30:00-01:00",
+    "2026-12-27T00:00:00Z",
+    "2026-12-27T01:00:00Z",
+  ]) {
+    const delay = { ...model, last_arrived_init };
+    assert.equal(activeDelays({ generated_at, delays: [delay] }, now), null, String(last_arrived_init));
+  }
 });
 
 test("an ancient normal arrival invalidates the snapshot without imposing a minimum delay", () => {

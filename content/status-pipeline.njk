@@ -12,7 +12,7 @@ pageStylesheet: /pipeline.css
 <main class="content pipeline-page md-toc-content" id="pipeline-app"
   data-assets-base="{{ pipelineAssetsBase }}" style="margin-top: 4rem;">
   {% from "status-subnav.njk" import statusSubnav %}
-  {% call statusSubnav(statusSection, statusFeed) %}
+  {% call statusSubnav(statusSection, statusFeed, pipelineAssetsBase) %}
     <p class="status-page-updated">
       Updated <span data-slot="generated-at">—</span>
       <label data-slot="time-control" hidden>

@@ -1,9 +1,8 @@
-// wxopticon decides which models are late. The same snapshot drives the
-// site banner, status health link and pipeline details, even without a row.
+// wxopticon decides which models are late. Its snapshot drives the
+// status health link and Pipeline details.
 const MINUTE = 60_000;
 const MAX_AGE = 10 * MINUTE;
 const MAX_DELAY = 365 * 24 * 60 * MINUTE;
-const STORAGE_KEY = "source-delays:dismissed";
 const slug = value => typeof value === "string" && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value);
 
 function utc(value) {
@@ -23,9 +22,13 @@ export function activeDelays(snapshot, now) {
   for (const delay of snapshot.delays) {
     if (!slug(delay?.model_id) || models.has(delay.model_id)) return null;
     if (typeof delay.label !== "string" || !delay.label.trim()) return null;
+    const oldest = utc(delay.oldest_init);
     const normal = utc(delay.normal_at);
-    if (!(utc(delay.oldest_init) <= normal && normal <= at && utc(delay.started_at) <= at)) return null;
+    if (!(oldest <= normal && normal <= at)) return null;
     if (at - normal > MAX_DELAY) return null;
+    if (!Number.isSafeInteger(delay.waiting_count) || delay.waiting_count <= 0) return null;
+    const lastArrived = delay.last_arrived_init;
+    if (lastArrived !== undefined && !(utc(lastArrived) < oldest)) return null;
     if (!Array.isArray(delay.dataset_ids) || !delay.dataset_ids.length) return null;
     models.add(delay.model_id);
     for (const id of delay.dataset_ids) {
@@ -36,16 +39,17 @@ export function activeDelays(snapshot, now) {
   return snapshot.delays;
 }
 
-export function duration(generatedAt, normalAt) {
-  const hours = Math.floor((Date.parse(generatedAt) - Date.parse(normalAt)) / (60 * MINUTE));
-  const count = hours < 24 ? hours : Math.floor(hours / 24);
-  const unit = hours < 24 ? "hour" : "day";
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+function modelSummary({ label, waiting_count, last_arrived_init }) {
+  const summary = `${label}: waiting on ${waiting_count} ${waiting_count === 1 ? "run" : "runs"}.`;
+  if (!last_arrived_init) return summary;
+  const end = last_arrived_init.slice(14, 16) === "00" ? 13 : 16;
+  const init = last_arrived_init.slice(0, end).replace("T", " ");
+  return `${summary} Last arrived: ${init} UTC.`;
 }
 
-function modelItem({ label, age, ids }, catalog) {
+function modelItem({ summary, ids }, catalog) {
   const item = document.createElement("li");
-  item.textContent = `${label} source data is ${age} later than normal.`;
+  item.textContent = summary;
   const list = document.createElement("ul");
   const impact = document.createElement("li");
   impact.textContent = "Impacting: ";
@@ -68,46 +72,15 @@ function modelItem({ label, age, ids }, catalog) {
   return item;
 }
 
-function readDismissed() {
-  try {
-    const keys = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (Array.isArray(keys)) return keys;
-  } catch { /* Storage can be blocked. */ }
-  return [];
-}
-
-function start(url) {
-  const banner = document.querySelector(".source-delay-banner");
-  const health = document.querySelector('[data-slot="source-health"]');
+function start(health) {
+  const url = health.dataset.sourceDelaysUrl;
   const details = document.getElementById("source-delays");
   const catalog = details && new Set(details.dataset.catalogIds.split(" "));
-  let dismissed = readDismissed();
-  let episodes = [];
   let expiry;
   let loading = false;
   let firstPaint = true;
   let displayed;
   let expires;
-
-  function showBanner() {
-    if (!banner) return;
-    const link = banner.querySelector("a");
-    const button = banner.querySelector("button");
-    const hidden = episodes.every(key => dismissed.includes(key));
-    if (hidden && banner.contains(document.activeElement)) document.querySelector(".nav-lockup").focus();
-    link.hidden = button.hidden = hidden;
-  }
-
-  banner?.querySelector("button").addEventListener("click", () => {
-    dismissed = episodes;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(dismissed)); } catch { /* In-memory dismissal still works. */ }
-    showBanner();
-  });
-  window.addEventListener("storage", event => {
-    if (event.key !== STORAGE_KEY) return;
-    dismissed = readDismissed();
-    showBanner();
-  });
 
   function paint(snapshot) {
     clearTimeout(expiry);
@@ -119,26 +92,17 @@ function start(url) {
       expires = Date.parse(snapshot.generated_at) + MAX_AGE + 1;
       expiry = setTimeout(() => paint(null), expires - Date.now());
     }
-    if (banner) {
-      episodes = (delays ?? []).map(delay => `${delay.model_id}:${Date.parse(delay.started_at)}`);
-      const link = banner.querySelector("a");
-      if (link.textContent !== label) link.textContent = label;
-      showBanner();
-    }
-    if (health) {
-      const link = health.querySelector("a");
-      health.dataset.state = !delays ? "unavailable" : count ? "down" : "nominal";
-      const fallback = health.querySelector("[data-health-label]");
-      fallback.hidden = !!delays;
-      if (firstPaint) fallback.querySelector("strong").textContent = "unavailable";
-      if (!delays && link === document.activeElement) health.focus({ preventScroll: true });
-      link.hidden = !delays;
-      if (link.textContent !== label) link.textContent = label;
-    }
+    const link = health.querySelector("a");
+    health.dataset.state = !delays ? "unavailable" : count ? "down" : "nominal";
+    const fallback = health.querySelector("[data-health-label]");
+    fallback.hidden = !!delays;
+    if (firstPaint) fallback.querySelector("strong").textContent = "unavailable";
+    if (!delays && link === document.activeElement) health.focus({ preventScroll: true });
+    link.hidden = !delays;
+    if (link.textContent !== label) link.textContent = label;
     if (details) {
       const rows = (delays ?? []).map(delay => ({
-        label: delay.label,
-        age: duration(snapshot.generated_at, delay.normal_at),
+        summary: modelSummary(delay),
         ids: delay.dataset_ids,
       }));
       const next = JSON.stringify(rows);
@@ -188,4 +152,7 @@ function start(url) {
   });
 }
 
-if (typeof document !== "undefined") start(document.body.dataset.sourceDelaysUrl);
+if (typeof document !== "undefined") {
+  const health = document.querySelector('[data-slot="source-health"][data-source-delays-url]');
+  if (health) start(health);
+}

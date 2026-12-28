@@ -7,21 +7,24 @@ const now = Date.parse("2026-12-28T13:00:00Z");
 const hour = 3_600_000;
 const ago = hours => new Date(now - hours * hour).toISOString();
 const first = {
-  model_id: "example-model",
-  label: "Example Model",
+  model_id: "ecmwf-ifs-46-day",
+  label: "ECMWF IFS 46-day",
   oldest_init: ago(36),
   normal_at: ago(26),
-  started_at: ago(24),
-  dataset_ids: ["noaa-gefs-forecast-35-day", "noaa-gefs-forecast-35-day-0-5-degree-virtual"],
+  waiting_count: 5,
+  last_arrived_init: "2026-12-21T00:00:00Z",
+  dataset_ids: ["ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree", "ecmwf-ifs-ens-forecast-46-day-6-hourly-1-5-degree"],
 };
 const second = {
   model_id: "another-model",
   label: "Another Model",
   oldest_init: ago(8),
   normal_at: ago(3),
-  started_at: ago(1),
+  waiting_count: 1,
   dataset_ids: ["noaa-gfs-forecast-virtual"],
 };
+
+test.use({ timezoneId: "America/Los_Angeles" });
 
 async function serve(page, snapshot) {
   await page.clock.install({ time: now });
@@ -32,58 +35,49 @@ async function serve(page, snapshot) {
   });
 }
 
-test("a dismissed delay stays quiet across navigation until a new episode appears", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 740 });
-  let release;
-  const ready = new Promise(resolve => { release = resolve; });
-  let delays = [first, second];
-  await serve(page, async () => {
-    await ready;
-    return { generated_at: ago(0), delays };
+test("only pages with status health request source delays", async ({ page }) => {
+  await serve(page, () => ({ generated_at: ago(0), delays: [first] }));
+  const requests = [];
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/source-delays.json") || path === "/source-delays.mjs") requests.push(path);
   });
-  await page.goto("/about/");
-  await page.addStyleTag({ content: "html { font-size: 12.5px }" });
-  const nav = page.getByRole("navigation", { name: "Primary" });
-  const logo = nav.getByRole("link").first();
-  await logo.click({ trial: true });
-  const top = () => nav.evaluate(el => el.getBoundingClientRect().top);
-  const before = await top();
-  release();
-  const banner = page.getByRole("link", { name: /^2 active/ });
-  await expect(banner).toBeVisible();
-  expect(await top()).toBe(before);
-  await logo.click({ trial: true });
-  await banner.focus();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await expect(banner).toBeHidden();
-  await expect(logo).toBeFocused();
+  for (const path of ["/", "/catalog/"]) {
+    await page.goto(path);
+    await expect(page.getByRole("link", { name: /active source data delays?/ })).toHaveCount(0);
+  }
+  expect(requests).toEqual([]);
 
-  delays = [{ ...first, oldest_init: ago(14), normal_at: ago(6) }];
-  await page.goto("/status/");
-  const health = page.getByRole("list", { name: "Current health" });
-  await expect(health.getByRole("link", { name: /^1 active/ })).toBeVisible();
-  const dismiss = page.getByRole("button", { name: /dismiss.*delay/i });
-  await expect(dismiss).toBeHidden();
-  delays = [{ ...first, oldest_init: ago(8), normal_at: ago(3), started_at: ago(1) }];
-  await page.reload();
-  await expect(dismiss).toBeVisible();
+  for (const path of ["/status/", "/status/pipeline/analysis/"]) {
+    await page.goto(path);
+    const health = page.getByRole("list", { name: "Current health" });
+    const link = health.getByRole("link", { name: "1 active source data delay" });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", "/status/pipeline/#source-delays");
+    await expect(page.getByRole("link", { name: "1 active source data delay" })).toHaveCount(1);
+    await expect(page.getByRole("region", { name: /source data delays/i })).toHaveCount(0);
+  }
 });
 
-test("the banner reaches every affected archive and stale evidence clears the list", async ({ page }) => {
+test("phone users can follow health to each model's run count and archives until evidence expires", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   const longLabel = { ...second, label: "A".repeat(80) };
   await serve(page, () => ({ generated_at: ago(0), delays: [first, longLabel] }));
   await page.route("**/forecast.json", route => route.fulfill({ json: dashboard, headers }));
-  await page.goto("/about/");
-  await page.getByRole("link", { name: /^2 active/ }).press("Enter");
+  await page.goto("/status/");
+  const health = page.getByRole("list", { name: "Current health" });
+  const link = health.getByRole("link", { name: /^2 active/ });
+  await expect(link).toBeVisible();
+  await link.press("Enter");
   const details = page.getByRole("region", { name: /source data delays/i });
   await expect(details).toBeFocused();
   const groups = page.getByRole("navigation", { name: "Pipeline groups" });
   await expect(groups).toBeVisible();
   expect((await details.boundingBox()).y).toBeLessThan((await groups.boundingBox()).y);
-  await expect(page.getByRole("button", { name: /dismiss.*delay/i })).toBeHidden();
   const group = details.getByRole("listitem").filter({ hasText: first.label });
+  await expect(group).toHaveText(/^ECMWF IFS 46-day: waiting on 5 runs\. Last arrived: 2026-12-21 00 UTC\.\s*Impacting:/);
+  const singleRun = details.getByRole("listitem").filter({ hasText: longLabel.label });
+  await expect(singleRun).toHaveText(/: waiting on 1 run\.\s*Impacting:/);
   for (const id of first.dataset_ids) {
     await expect(group.getByRole("link", { name: id, exact: true })).toHaveAttribute("href", `/catalog/${id}/`);
   }
@@ -93,8 +87,8 @@ test("the banner reaches every affected archive and stale evidence clears the li
   // The server can keep returning an old snapshot successfully.
   await page.clock.fastForward(10 * 60_000 + 1000);
   await expect(details).toBeHidden();
-  const health = page.getByRole("list", { name: "Current health" });
   await expect(health.getByRole("link")).toHaveCount(0);
+  await expect(health.getByText("upstream forecast sources unavailable")).toBeVisible();
   await expect(health.locator(":focus")).toBeInViewport();
   await expect(page.locator(".pipeline-advisories")).toBeVisible();
 });
@@ -144,7 +138,7 @@ test("a delay cleared before the dashboard loads leaves keyboard focus on health
   await expect(health.locator(":focus")).toHaveCount(1);
 });
 
-test("polling a focused archive does not scroll readers away from pipeline rows", async ({ page }) => {
+test("polling updates the count and arrival minutes without scrolling away from pipeline rows", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   let snapshot = { generated_at: ago(0), delays: [second] };
   await serve(page, () => snapshot);
@@ -156,21 +150,26 @@ test("polling a focused archive does not scroll readers away from pipeline rows"
   await page.keyboard.press("Tab");
   const archive = details.getByRole("link");
   await expect(archive).toBeFocused();
-  const top = await page.evaluate(() => {
-    window.scrollTo(0, 2400);
-    return window.scrollY;
-  });
+  const pipelineRow = page.getByRole("heading", { name: "ECCC HRDPS continental 2.5 km" });
+  await pipelineRow.evaluate(heading => heading.scrollIntoView({ block: "center" }));
+  const rowTop = (await pipelineRow.boundingBox()).y;
   await expect(archive).not.toBeInViewport();
 
   for (const minutes of [5, 10]) {
-    // The first poll changes only the timestamp. The second changes the displayed age.
-    const normal_at = ago(minutes === 5 ? 3 : 4);
-    snapshot = { generated_at: ago(-minutes / 60), delays: [{ ...second, normal_at }] };
+    // The first poll changes only the timestamp. The second changes the displayed count and arrival.
+    const model = minutes === 5 ? second : {
+      ...second, waiting_count: 2, last_arrived_init: "2026-12-28T03:30:00+00:00",
+    };
+    snapshot = { generated_at: ago(-minutes / 60), delays: [model] };
     const poll = page.waitForResponse("**/source-delays.json");
     await page.clock.fastForward(301_000);
     await (await poll).finished();
+    const summary = minutes === 5 ? /^Another Model: waiting on 1 run\.\s*Impacting:/
+      : /^Another Model: waiting on 2 runs\. Last arrived: 2026-12-28 03:30 UTC\.\s*Impacting:/;
+    await expect(details.getByRole("listitem").filter({ hasText: "Another Model" })).toHaveText(summary);
     await expect(archive).toBeFocused();
     await expect(archive).not.toBeInViewport();
-    expect(await page.evaluate(() => window.scrollY)).toBe(top);
+    // Browser scroll anchoring compensates when the longer summary wraps above the reader.
+    expect((await pipelineRow.boundingBox()).y).toBeCloseTo(rowTop, 0);
   }
 });

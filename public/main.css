@@ -169,43 +169,6 @@ a:visited {
   color: var(--link-visited-color);
 }
 
-/* The body's top padding and nav margin leave room for the strip even
-   before the first snapshot arrives. Do not move the header on refresh. */
-.source-delay-banner {
-  position: absolute;
-  inset: 0 0 auto;
-  display: flex;
-  background: var(--pill-degraded-bg);
-  color: var(--pill-degraded-fg);
-}
-
-.source-delay-banner a {
-  flex: 1;
-  /* Balance the dismiss button when there is room for two lines of text. */
-  padding-left: clamp(0px, 100% - 17rem, 44px);
-  text-align: center;
-  align-content: center;
-  min-height: 3.2rem;
-  line-height: 1.6rem;
-  font-size: 1.3rem;
-  font-weight: bold;
-  color: inherit;
-}
-
-.source-delay-banner button {
-  width: 44px;
-  background: transparent;
-  color: inherit;
-  border: 0;
-  cursor: pointer;
-  font-size: 2rem;
-}
-
-.source-delay-banner :focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -3px;
-}
-
 .status-subnav-row {
   display: flex;
   align-items: baseline;

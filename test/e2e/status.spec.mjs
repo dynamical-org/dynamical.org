@@ -158,7 +158,6 @@ test("uptime distinguishes a missing delay feed from an all-clear without loadin
   available = true;
   await page.reload();
   await expect(health.getByRole("link")).toHaveAttribute("href", "/status/pipeline/#source-delays");
-  await expect(page.getByRole("button", { name: /dismiss.*delay/i })).toBeHidden();
   expect(forecasts).toHaveLength(0);
 });
 

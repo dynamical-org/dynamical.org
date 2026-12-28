@@ -1,4 +1,4 @@
-{% macro statusSubnav(statusSection, statusFeed, sourceLabel = "upstream forecast sources") %}
+{% macro statusSubnav(statusSection, statusFeed, pipelineAssetsBase, sourceLabel = "upstream forecast sources") %}
 <div class="status-subnav-row">
   <div class="status-subnav" role="navigation" aria-label="Status">
     <a href="/status/"{% if statusSection == "uptime" %} aria-current="page"{% endif %}>uptime</a>
@@ -17,11 +17,13 @@
       <span aria-hidden="true"></span>
       <span data-health-label>systems</span> <strong>checking…</strong>
     </li>
-    <li data-slot="source-health" data-state="unavailable" tabindex="-1">
+    <li data-slot="source-health" data-state="unavailable" tabindex="-1"
+        data-source-delays-url="{{ pipelineAssetsBase }}/source-delays.json">
       <span aria-hidden="true"></span>
       <span data-health-label>{{ sourceLabel }} <strong>checking…</strong></span>
       <a hidden href="/status/pipeline/#source-delays"></a>
     </li>
   </ul>
 </div>
+<script type="module" src="/source-delays.mjs?v={{ "public/source-delays.mjs" | fileHash }}"></script>
 {% endmacro %}
