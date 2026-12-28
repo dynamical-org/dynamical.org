@@ -74,6 +74,7 @@ function modelItem({ summary, ids }, catalog) {
 
 function start(health) {
   const url = health.dataset.sourceDelaysUrl;
+  const frozenSnapshot = JSON.parse(health.dataset.sourceDelayPreview || "null");
   const details = document.getElementById("source-delays");
   const catalog = details && new Set(details.dataset.catalogIds.split(" "));
   let expiry;
@@ -85,10 +86,10 @@ function start(health) {
   function paint(snapshot) {
     clearTimeout(expiry);
     expires = null;
-    const delays = activeDelays(snapshot, Date.now());
+    const delays = activeDelays(snapshot, frozenSnapshot ? Date.parse(frozenSnapshot.generated_at) : Date.now());
     const count = delays?.length ?? 0;
     const label = `${count || "No"} active source data delay${count === 1 ? "" : "s"}`;
-    if (delays) {
+    if (delays && !frozenSnapshot) {
       expires = Date.parse(snapshot.generated_at) + MAX_AGE + 1;
       expiry = setTimeout(() => paint(null), expires - Date.now());
     }
@@ -143,6 +144,10 @@ function start(health) {
     paint(snapshot);
   }
 
+  if (frozenSnapshot) {
+    paint(frozenSnapshot);
+    return;
+  }
   refresh();
   setInterval(refresh, 5 * MINUTE);
   document.addEventListener("visibilitychange", () => {
@@ -153,6 +158,6 @@ function start(health) {
 }
 
 if (typeof document !== "undefined") {
-  const health = document.querySelector('[data-slot="source-health"][data-source-delays-url]');
+  const health = document.querySelector('[data-slot="source-health"]');
   if (health) start(health);
 }

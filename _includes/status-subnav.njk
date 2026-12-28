@@ -18,12 +18,19 @@
       <span data-health-label>systems</span> <strong>checking…</strong>
     </li>
     <li data-slot="source-health" data-state="unavailable" tabindex="-1"
-        data-source-delays-url="{{ pipelineAssetsBase }}/source-delays.json">
+        {% if sourceDelayPreview %}data-source-delay-preview="{{ sourceDelayPreview | dump | escape }}"
+        {% else %}data-source-delays-url="{{ pipelineAssetsBase }}/source-delays.json"{% endif %}>
       <span aria-hidden="true"></span>
       <span data-health-label>{{ sourceLabel }} <strong>checking…</strong></span>
       <a hidden href="/status/pipeline/#source-delays"></a>
     </li>
   </ul>
+  {% if sourceDelayPreview %}
+    <p style="margin: 0; font-size: 1.2rem;">
+      Frozen source delay preview · Captured
+      <time datetime="{{ sourceDelayPreview.generated_at }}">{{ sourceDelayPreview.generated_at.slice(0, 19) | replace("T", " ") }} UTC</time>
+    </p>
+  {% endif %}
 </div>
 <script type="module" src="/source-delays.mjs?v={{ "public/source-delays.mjs" | fileHash }}"></script>
 {% endmacro %}

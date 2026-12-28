@@ -178,7 +178,7 @@ statusSection: uptime
 
 <main class="content" style="margin-top: 4rem;" data-status-page data-status-url="{{ statusFeed }}"
   data-log-url="{{ statusLogBase }}">
-  {% from "status-subnav.njk" import statusSubnav %}
+  {% from "status-subnav.njk" import statusSubnav with context %}
   {% call statusSubnav(statusSection, statusFeed, pipelineAssetsBase) %}
     <p class="status-page-updated" id="status-as-of" role="status">
       <span data-slot="status-updated">As of —</span>
