@@ -29,6 +29,46 @@ Resolve the asset href from STAC every time you open a dataset. Do not hard-code
 
 Use the JSON point API only when a code execution environment is difficult to provide but curl or a web fetch is available. The point API is experimental, exposes only part of the Dynamical catalog, and is subject to change. Docs: https://dynamical.org/api/.
 
+**Point forecasts.** Each example reads the first four forecast steps from the latest run at the grid point nearest Chicago. Times are UTC. A NaN means the value is missing, often because the run is still arriving.
+
+GFS 2 m temperature:
+
+```python
+import dynamical_catalog
+
+ds = dynamical_catalog.open("noaa-gfs-forecast", chunks=None)
+t = ds.temperature_2m.isel(init_time=-1, lead_time=slice(4))
+t = t.sel(latitude=41.88, longitude=-87.63, method="nearest").load()
+print(t.swap_dims(lead_time="valid_time").to_series().rename(t.units))
+```
+
+GEFS 2 m temperature range across members. Leave the range missing if any member is missing:
+
+```python
+import dynamical_catalog
+
+ds = dynamical_catalog.open("noaa-gefs-forecast-35-day", chunks=None)
+t = ds.temperature_2m.isel(init_time=-1, lead_time=slice(4))
+t = t.sel(latitude=41.88, longitude=-87.63, method="nearest").load()
+members = t.swap_dims(lead_time="valid_time").transpose("valid_time", "ensemble_member").to_pandas()
+print(t.units)
+print(members.agg(["min", "max"], axis=1, skipna=False))
+```
+
+HRRR 2 m temperature. Use `pyproj` and the dataset's spatial reference to convert longitude and latitude to grid coordinates:
+
+```python
+import dynamical_catalog
+from pyproj import Transformer
+
+ds = dynamical_catalog.open("noaa-hrrr-forecast-48-hour", chunks=None)
+project = Transformer.from_crs("EPSG:4326", ds.spatial_ref.crs_wkt, always_xy=True)
+x, y = project.transform(-87.63, 41.88)
+t = ds.temperature_2m.isel(init_time=-1, lead_time=slice(4))
+t = t.sel(x=x, y=y, method="nearest").load()
+print(t.swap_dims(lead_time="valid_time").to_series().rename(t.units))
+```
+
 **Conventions.**
 
 - Forecast datasets have dimensions `init_time` (start of the model run, UTC), `lead_time` (a timedelta from `init_time`; valid time = `init_time` + `lead_time`), and the grid; ensemble datasets add `ensemble_member`. The latest run is the last `init_time`; check that the variables and lead times you need are present there (gaps are NaN) before presenting it as complete.
