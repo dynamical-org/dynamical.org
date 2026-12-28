@@ -1,0 +1,124 @@
+---
+permalink: /mockups/source-delays/
+eleventyExcludeFromCollections: true
+noindex: true
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Source delays · dynamical.org</title>
+  <link rel="stylesheet" href="/main.css?v={{ assets.mainCss }}">
+  <link rel="stylesheet" href="/pipeline.css?v={{ "public/pipeline.css" | fileHash }}">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&display=swap">
+  <style>
+    body { max-width: 86rem; margin: auto; padding: 3rem clamp(1.6rem, 4vw, 4rem); }
+    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+    header img { display: block; height: 2.8rem; }
+    header span, h2, small { color: var(--muted-text); font-size: 1.2rem; }
+    main { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 3rem; }
+    label {
+      display: grid;
+      place-items: center;
+      position: relative;
+      padding: .8rem 1.2rem;
+      border: 1px solid var(--pill-muted-border);
+      border-radius: var(--radius-md);
+      font-weight: bold;
+      cursor: pointer;
+    }
+    input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    label:has(:checked) { background: var(--text-color); color: var(--bg-color); }
+    label:has(:focus-visible) { outline: 2px solid var(--link-color); outline-offset: 2px; }
+    main > section { display: none; order: 1; width: 100%; }
+    label:has(:checked) + section { display: block; }
+    h2 { margin: 3rem 0 1.6rem; border-top: 1px solid var(--border-color); padding-top: 1rem; }
+    h1 { margin: 1rem 0 .4rem; text-wrap: balance; }
+    small svg { margin-right: .4em; }
+    aside {
+      margin-top: 1.6rem;
+      padding: 1rem 1.2rem;
+      border-left: 4px solid var(--accent);
+      border-radius: var(--radius-sm);
+      background: var(--surface-muted);
+    }
+    [data-gap="waiting"] { --accent: var(--pill-degraded-bg); --ink: var(--pill-degraded-fg); }
+    [data-gap="failed"] { --accent: var(--pill-down-bg); --ink: var(--pill-down-fg); }
+    [data-gap="unknown"] { --accent: var(--pipeline-unobserved); --ink: var(--pill-degraded-fg); }
+    [data-gap] .status-pill { background: var(--accent); color: var(--ink); }
+    .pipeline-row { --sq: 3rem; --cell-h: 2.4rem; --run-gap: .6rem; --fill: 100%; }
+    .pipeline-cells { text-align: center; font-size: 1.1rem; }
+    .g-waiting { background: var(--accent) var(--hatch-diagonal); }
+    .g-unknown { border: 1px dashed; background: var(--pill-muted-bg); font-weight: bold; }
+    @media (max-width: 900px) {
+      .pipeline-row { gap: 1rem; padding: 0; --sq: min(3rem, (100vw - 7rem) / 10); --run-gap: .4rem; }
+      h1 { font-size: 2.2rem; }
+    }
+    @media (max-width: 640px) {
+      label { width: calc(50% - .3rem); font-size: 1.2rem; padding: 1rem 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/"><picture>
+      <source srcset="https://assets.dynamical.org/identity/logo/lockup/lockup-white.svg" media="(prefers-color-scheme: dark)">
+      <img src="https://assets.dynamical.org/identity/logo/lockup/lockup-black.svg" alt="dynamical.org">
+    </picture></a>
+    <span>Sample data · Dec 28, 2026 · 13 UTC</span>
+  </header>
+  {% from "tag-icon.njk" import tagIcon %}
+  {% set scenarios = [
+    {label: "Normal"},
+    {label: "Waiting on source", gap: "waiting", status: "waiting on source", notice: "Waiting on ECMWF for Dec 22 onward."},
+    {label: "Our delay", gap: "failed", status: "failed at dynamical.org", notice: "Our processing failed from Dec 22."},
+    {label: "Unknown", gap: "unknown", status: "cause unknown", notice: "Dec 22 onward delayed. Cause unknown."}
+  ] %}
+  <main class="pipeline-page">
+    {% set entry = catalog.entries | find("id", "ecmwf-ifs-subs-forecast-46-day-daily-1-5-degree") %}
+    {% for scenario in scenarios %}
+      <label><input type="radio" name="scenario" {% if scenario.gap == "waiting" %}checked{% endif %}>{{ scenario.label }}</label>
+      <section {% if scenario.gap %}data-gap="{{ scenario.gap }}"{% endif %}>
+        <h2>Catalog</h2>
+        {% if scenario.gap %}
+          <span class="status-pill">delayed</span>
+        {% else %}
+          {% include "catalog-entry-status.njk" %}
+        {% endif %}
+        <h1>{{ entry.title }}</h1>
+        <small>{% for t in entry.access_tags %}{{ tagIcon(t.icon) }}{{ t.label }}{{ " · " if not loop.last }}{% endfor %}</small>
+        {% if scenario.notice %}
+          <aside><strong>Latest run Dec 21.</strong> {{ scenario.notice }}</aside>
+        {% endif %}
+
+        <h2>Pipeline</h2>
+        <section class="pipeline-row">
+          <div>
+            <strong>dynamical.org</strong>
+            <div class="pipeline-source-meta">{{ entry.id }}</div>
+          </div>
+          <div class="pipeline-cells">
+            {% for day in range(19, 29) %}
+              {% set gap = day >= 22 and day <= 26 and scenario.gap %}
+              {% set state = gap or ("pending" if day > 26 else "complete") %}
+              {% set description = "Dec " + day + " 00z · " + (scenario.status if gap else state) %}
+              <div role="img" aria-label="{{ description }}" title="{{ description }}">
+                <div class="pipeline-cell g-{{ state }}">
+                  <div class="pipeline-cell-fill"></div>{{ "?" if state == "unknown" }}
+                </div>
+                {{ day }}
+              </div>
+            {% endfor %}
+          </div>
+          <div class="pipeline-stats">
+            <strong>{{ "Dec 22–26" if scenario.gap else "Dec 27–28" }}</strong>
+            {{ scenario.status or "pending" }}
+          </div>
+        </section>
+      </section>
+    {% endfor %}
+  </main>
+</body>
+</html>
