@@ -43,13 +43,13 @@ export function duration(generatedAt, normalAt) {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-function modelItem(delay, generatedAt, catalog) {
+function modelItem({ label, age, ids }, catalog) {
   const item = document.createElement("li");
-  item.textContent = `${delay.label} source data is ${duration(generatedAt, delay.normal_at)} later than normal.`;
+  item.textContent = `${label} source data is ${age} later than normal.`;
   const list = document.createElement("ul");
   const impact = document.createElement("li");
   impact.textContent = "Impacting: ";
-  delay.dataset_ids.forEach((id, index) => {
+  ids.forEach((id, index) => {
     // Keep punctuation attached when long IDs wrap.
     const entry = document.createElement("span");
     if (catalog.has(id)) {
@@ -60,7 +60,7 @@ function modelItem(delay, generatedAt, catalog) {
     } else {
       entry.textContent = id;
     }
-    if (index < delay.dataset_ids.length - 1) entry.append(",");
+    if (index < ids.length - 1) entry.append(",");
     impact.append(entry, " ");
   });
   list.append(impact);
@@ -86,6 +86,7 @@ function start(url) {
   let expiry;
   let loading = false;
   let firstPaint = true;
+  let displayed;
   let expires;
 
   function showBanner() {
@@ -135,14 +136,24 @@ function start(url) {
       if (link.textContent !== label) link.textContent = label;
     }
     if (details) {
+      const rows = (delays ?? []).map(delay => ({
+        label: delay.label,
+        age: duration(snapshot.generated_at, delay.normal_at),
+        ids: delay.dataset_ids,
+      }));
+      const next = JSON.stringify(rows);
+      if (displayed === next) return;
+      displayed = next;
+
       const list = details.querySelector("ul");
       const focused = details.contains(document.activeElement) && document.activeElement;
-      const items = (delays ?? []).map(delay => modelItem(delay, snapshot.generated_at, catalog));
-      list.replaceChildren(...items);
+      const rect = focused && focused.getBoundingClientRect();
+      list.replaceChildren(...rows.map(row => modelItem(row, catalog)));
       details.hidden = count === 0;
       if (focused && (details.hidden || focused.href)) {
         const retained = [...list.querySelectorAll("a")].find(link => link.href === focused.href);
-        (retained ?? health).focus();
+        // A reader may have scrolled down to the pipeline while focus stayed here.
+        (retained ?? health).focus({ preventScroll: rect.bottom <= 0 || rect.top >= innerHeight });
       }
       if (firstPaint && location.hash === "#source-delays") {
         const focusTarget = () => {

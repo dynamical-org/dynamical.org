@@ -143,3 +143,34 @@ test("a delay cleared before the dashboard loads leaves keyboard focus on health
   await page.waitForLoadState("load");
   await expect(health.locator(":focus")).toHaveCount(1);
 });
+
+test("polling a focused archive does not scroll readers away from pipeline rows", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  let snapshot = { generated_at: ago(0), delays: [second] };
+  await serve(page, () => snapshot);
+  await page.route("**/forecast.json", route => route.fulfill({ json: dashboard, headers }));
+  await page.goto("/status/pipeline/#source-delays");
+  const details = page.getByRole("region", { name: /source data delays/i });
+  await expect(details).toBeFocused();
+  await expect(page.getByRole("navigation", { name: "Pipeline groups" })).toBeVisible();
+  await page.keyboard.press("Tab");
+  const archive = details.getByRole("link");
+  await expect(archive).toBeFocused();
+  const top = await page.evaluate(() => {
+    window.scrollTo(0, 2400);
+    return window.scrollY;
+  });
+  await expect(archive).not.toBeInViewport();
+
+  for (const minutes of [5, 10]) {
+    // The first poll changes only the timestamp. The second changes the displayed age.
+    const normal_at = ago(minutes === 5 ? 3 : 4);
+    snapshot = { generated_at: ago(-minutes / 60), delays: [{ ...second, normal_at }] };
+    const poll = page.waitForResponse("**/source-delays.json");
+    await page.clock.fastForward(301_000);
+    await (await poll).finished();
+    await expect(archive).toBeFocused();
+    await expect(archive).not.toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(top);
+  }
+});
