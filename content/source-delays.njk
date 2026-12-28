@@ -37,13 +37,17 @@ noindex: true
     h2 { margin: 3rem 0 1.6rem; border-top: 1px solid var(--border-color); padding-top: 1rem; }
     h1 { margin: 1rem 0 .4rem; text-wrap: balance; }
     small svg { margin-right: .4em; }
-    aside {
+    aside, p {
       margin-top: 1.6rem;
       padding: 1rem 1.2rem;
       border-left: 4px solid var(--accent);
       border-radius: var(--radius-sm);
       background: var(--surface-muted);
     }
+    aside ul { margin: 0; padding: 0; }
+    aside li { display: grid; grid-template-columns: 20ch 1fr; gap: .6rem; }
+    aside li + li { margin-top: .8rem; }
+    aside a { font-weight: bold; }
     [data-gap="waiting"] { --accent: var(--pill-degraded-bg); --ink: var(--pill-degraded-fg); }
     [data-gap="failed"] { --accent: var(--pill-down-bg); --ink: var(--pill-down-fg); }
     [data-gap="unknown"] { --accent: var(--pipeline-unobserved); --ink: var(--pill-degraded-fg); }
@@ -55,6 +59,9 @@ noindex: true
     @media (max-width: 900px) {
       .pipeline-row { gap: 1rem; padding: 0; --sq: min(3rem, (100vw - 7rem) / 10); --run-gap: .4rem; }
       h1 { font-size: 2.2rem; }
+      aside { margin-bottom: 2rem; }
+      aside li { display: block; }
+      aside span { display: block; text-wrap: balance; }
     }
     @media (max-width: 640px) {
       label { width: calc(50% - .3rem); font-size: 1.2rem; padding: 1rem 0; }
@@ -70,30 +77,34 @@ noindex: true
     <span>Sample data · Dec 28, 2026 · 13 UTC</span>
   </header>
   {% from "tag-icon.njk" import tagIcon %}
+  {# Frozen December sample. The two alternative causes are hypothetical. #}
+  {% set forecast = notices | find("id", "ecmwf-46-day") %}
+  {% set first = forecast.missing_from.slice(-2) | int %}
+  {% set last = forecast.missing_through.slice(-2) | int %}
   {% set scenarios = [
     {label: "Normal"},
-    {label: "Waiting on source", gap: "waiting", status: "waiting on source", notice: "Waiting on ECMWF for Dec 22 onward."},
-    {label: "Our delay", gap: "failed", status: "failed at dynamical.org", notice: "Our processing failed from Dec 22."},
-    {label: "Unknown", gap: "unknown", status: "cause unknown", notice: "Dec 22 onward delayed. Cause unknown."}
+    {label: "Waiting on source", gap: forecast.cause, status: "waiting on source", message: forecast.message},
+    {label: "Our delay", gap: "failed", status: "failed at dynamical.org", message: "Our processing failed from Dec 22."},
+    {label: "Unknown", gap: "unknown", status: "cause unknown", message: "Dec 22 onward delayed. Cause unknown."}
   ] %}
   <main class="pipeline-page">
     {% set entry = catalog.entries | find("id", "ecmwf-ifs-subs-forecast-46-day-daily-1-5-degree") %}
     {% for scenario in scenarios %}
       <label><input type="radio" name="scenario" {% if scenario.gap == "waiting" %}checked{% endif %}>{{ scenario.label }}</label>
       <section {% if scenario.gap %}data-gap="{{ scenario.gap }}"{% endif %}>
-        <h2>Catalog</h2>
-        {% if scenario.gap %}
-          <span class="status-pill">delayed</span>
-        {% else %}
-          {% include "catalog-entry-status.njk" %}
-        {% endif %}
-        <h1>{{ entry.title }}</h1>
-        <small>{% for t in entry.access_tags %}{{ tagIcon(t.icon) }}{{ t.label }}{{ " · " if not loop.last }}{% endfor %}</small>
-        {% if scenario.notice %}
-          <aside><strong>Latest run Dec 21.</strong> {{ scenario.notice }}</aside>
-        {% endif %}
-
         <h2>Pipeline</h2>
+        {% if scenario.gap == "waiting" %}
+          <aside aria-label="Source delays">
+            <ul>
+              {% for notice in notices %}
+                <li>
+                  <a href="{{ notice.source_url }}">{{ notice.label }}</a>
+                  <span>Through Dec {{ notice.last_available.slice(-2) }}. {{ notice.message }}</span>
+                </li>
+              {% endfor %}
+            </ul>
+          </aside>
+        {% endif %}
         <section class="pipeline-row">
           <div>
             <strong>dynamical.org</strong>
@@ -101,8 +112,8 @@ noindex: true
           </div>
           <div class="pipeline-cells">
             {% for day in range(19, 29) %}
-              {% set gap = day >= 22 and day <= 26 and scenario.gap %}
-              {% set state = gap or ("pending" if day > 26 else "complete") %}
+              {% set gap = day >= first and day <= last and scenario.gap %}
+              {% set state = gap or ("pending" if day > last else "complete") %}
               {% set description = "Dec " + day + " 00z · " + (scenario.status if gap else state) %}
               <div role="img" aria-label="{{ description }}" title="{{ description }}">
                 <div class="pipeline-cell g-{{ state }}">
@@ -113,10 +124,22 @@ noindex: true
             {% endfor %}
           </div>
           <div class="pipeline-stats">
-            <strong>{{ "Dec 22–26" if scenario.gap else "Dec 27–28" }}</strong>
+            <strong>{{ "Dec " + first + "–" + last if scenario.gap else "Dec 27–28" }}</strong>
             {{ scenario.status or "pending" }}
           </div>
         </section>
+
+        <h2>Catalog preview</h2>
+        {% if scenario.gap %}
+          <span class="status-pill">delayed</span>
+        {% else %}
+          {% include "catalog-entry-status.njk" %}
+        {% endif %}
+        <h1>{{ entry.title }}</h1>
+        <small>{% for t in entry.access_tags %}{{ tagIcon(t.icon) }}{{ t.label }}{{ " · " if not loop.last }}{% endfor %}</small>
+        {% if scenario.message %}
+          <p><strong>Latest run Dec {{ forecast.last_available.slice(-2) }}.</strong> {{ scenario.message }}</p>
+        {% endif %}
       </section>
     {% endfor %}
   </main>

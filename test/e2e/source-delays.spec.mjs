@@ -1,12 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-test("returning to normal clears the notice and keeps unreleased runs pending", async ({ page }) => {
+test("a dataset without a pipeline row still links to its source until recovery", async ({ page }) => {
   await page.goto("/mockups/source-delays/");
   await page.getByRole("radio", { name: "Waiting on source" }).focus();
-  await expect(page.getByRole("complementary")).toBeVisible();
+  const notices = page.getByRole("complementary");
+  await expect(notices.getByRole("link", { name: /CHIRPS/ })).toHaveAttribute("href", /chc\.ucsb\.edu.*prelim/);
+  await expect(notices.getByRole("link", { name: /ECMWF/ })).toHaveAttribute("href", /ecds\.ecmwf\.int/);
   await page.keyboard.press("ArrowLeft");
   await expect(page.getByRole("radio", { name: "Normal" })).toBeChecked();
-  await expect(page.getByRole("complementary")).toHaveCount(0);
+  await expect(notices).toHaveCount(0);
   await expect(page.getByRole("img", { name: /Dec 26.*complete/ })).toBeVisible();
   await expect(page.getByRole("img", { name: /pending/ })).toHaveCount(2);
 });

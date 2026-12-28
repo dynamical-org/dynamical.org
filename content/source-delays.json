@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "notices": [
+    {
+      "id": "ecmwf-46-day",
+      "datasets": [
+        "ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree",
+        "ecmwf-ifs-ens-forecast-46-day-6-hourly-1-5-degree",
+        "ecmwf-ifs-subs-forecast-46-day-daily-1-5-degree",
+        "ecmwf-ifs-subs-forecast-46-day-6-hourly-1-5-degree"
+      ],
+      "label": "ECMWF 46-day",
+      "source_url": "https://ecds.ecmwf.int/datasets/s2s-forecasts",
+      "cause": "waiting",
+      "last_available": "2026-12-21",
+      "missing_from": "2026-12-22",
+      "missing_through": "2026-12-26",
+      "message": "Waiting on ECMWF for Dec 22 onward.",
+      "started": "2026-12-24T08:00:00Z",
+      "updated": "2026-12-28T13:00:00Z",
+      "expected": null,
+      "ended": null
+    },
+    {
+      "id": "chirps-preliminary",
+      "datasets": [
+        "ucsb-chc-chirps-analysis-preliminary"
+      ],
+      "label": "CHIRPS preliminary",
+      "source_url": "https://data.chc.ucsb.edu/products/CHIRPS/v3.0/daily/prelim/sat/2026/",
+      "cause": "waiting",
+      "last_available": "2026-12-15",
+      "missing_from": "2026-12-16",
+      "missing_through": "2026-12-20",
+      "message": "Waiting on UCSB for Dec 16–20.",
+      "started": "2026-12-25T00:00:00Z",
+      "updated": "2026-12-28T13:00:00Z",
+      "expected": null,
+      "ended": null
+    }
+  ]
+}
