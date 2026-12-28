@@ -1,0 +1,182 @@
+---
+permalink: /mockups/
+eleventyExcludeFromCollections: true
+noindex: true
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Chunks and forecast reach · dynamical.org</title>
+  <link rel="stylesheet" href="/main.css?v={{ assets.mainCss }}">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&display=swap">
+  <style>
+    body {
+      --line: color-mix(in srgb, currentColor 22%, transparent);
+      max-width: 100rem;
+      margin: auto;
+      padding: 3.2rem clamp(1.6rem, 4vw, 4rem);
+    }
+    h1 { margin: 0 0 4rem; line-height: 1; }
+    h1 img { height: 2.8rem; }
+    section {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 2rem 4rem;
+      align-items: center;
+      border-top: 2px solid;
+      padding: 2rem 0 5rem;
+    }
+    header, pre { grid-column: 1 / -1; }
+    header, figcaption, fieldset, label, section p {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header { flex-wrap: wrap; gap: .4rem 1.6rem; }
+    h2, figure, p, pre, ul, fieldset { margin: 0; padding: 0; }
+    h2 { font-size: 2.2rem; letter-spacing: -.04em; }
+    svg { display: block; width: 100%; }
+    #map {
+      outline: 1px solid var(--line);
+      touch-action: none;
+      cursor: crosshair;
+      user-select: none;
+    }
+    #map:focus-visible, label:has(:focus-visible) {
+      outline: 2px solid var(--link-color);
+      outline-offset: 4px;
+    }
+    figcaption, small, details { color: var(--muted-text); font-size: 1.2rem; }
+    figcaption { margin-top: .8rem; }
+    fieldset { border: 1px solid; }
+    label { position: relative; flex: 1; justify-content: center; min-height: 4.2rem; cursor: pointer; }
+    label:has(:checked) { background: var(--text-color); color: var(--bg-color); }
+    label input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    output { display: block; margin-top: 1.6rem; }
+    strong { font-size: 2.6rem; letter-spacing: -.05em; }
+    strong, mark, li:has(a[href]) { color: var(--link-color); }
+    mark { background: transparent; font-weight: bold; }
+    summary { cursor: pointer; margin-top: 1.2rem; }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      border-left: 2px solid;
+      padding: .6rem 1.4rem;
+    }
+    code { font: 1.35rem/1.6 'IBM Plex Mono', monospace; }
+    figure output { margin: 0; }
+    #map:focus-visible + figcaption { display: none; }
+    #map:focus-visible ~ #keys { display: block; position: static; clip: auto; white-space: normal; font-size: 1.2rem; width: auto; height: auto; margin: .8rem 0 0; }
+    input[type=range] {
+      width: 100%;
+      height: 4.4rem;
+      margin: 0;
+      accent-color: var(--link-color);
+      cursor: ew-resize;
+    }
+    li { display: grid; grid-template-columns: 14ch 1fr 5ch; align-items: center; text-align: right; gap: .8rem; min-height: 3.4rem; color: var(--muted-text); }
+    li a { text-align: left; }
+    li i { width: var(--reach); height: .8rem; background: var(--line); }
+    li:has(a[href]) i { background: currentColor; }
+    li a[href] { color: inherit; }
+    @media (max-width: 780px) {
+      body { padding-block: 2rem; }
+      h1 { margin-bottom: 2.4rem; }
+      section { grid-template-columns: 100%; gap: 1.6rem; padding-bottom: 4rem; }
+      h2 { width: 100%; }
+      code { font-size: 1.25rem; }
+      pre { padding-inline: 1rem 0; }
+      code span { display: block; padding-left: 2ch; }
+      figure { width: 100%; max-width: 46rem; justify-self: center; }
+    }
+  </style>
+</head>
+<body>
+  <h1><a href="/"><picture>
+    <source srcset="https://assets.dynamical.org/identity/logo/lockup/lockup-white.svg" media="(prefers-color-scheme: dark)">
+    <img src="https://assets.dynamical.org/identity/logo/lockup/lockup-black.svg" alt="dynamical.org">
+  </picture></a></h1>
+  <main>
+    <section id="chunks">
+      <header>
+        <h2>PARDIG-LR chunks</h2>
+        Click a point or drag a box.
+      </header>
+      <figure>
+        <svg id="map" viewBox="0 0 3600 1801" role="application" tabindex="0"
+          aria-label="Precipitation map" aria-describedby="keys">
+          <defs>
+            <g id="land">{% include "mockup-land.njk" %}</g>
+            <pattern id="dots" width="1" height="1" patternUnits="userSpaceOnUse">
+              <circle cx=".5" cy=".5" r=".43" fill="currentColor"/>
+            </pattern>
+            <pattern id="tiles" width="45" height="45" patternUnits="userSpaceOnUse" y="1">
+              <path d="M0 45V0H45" fill="none" stroke="currentColor" stroke-width="8" opacity=".22"/>
+            </pattern>
+            <pattern id="active" width="45" height="45" patternUnits="userSpaceOnUse" y="1">
+              <rect x="3" y="3" width="39" height="39" fill="var(--link-color)"/>
+            </pattern>
+          </defs>
+          <g fill="url(#dots)" transform="scale(20)">
+            <use href="#land" x="-90"/>
+            <use href="#land" x="90"/>
+          </g>
+          <rect width="3600" height="1801" fill="url(#tiles)" id="lines"/>
+          <g fill="var(--link-color)" stroke="var(--link-color)">
+            <rect id="read" stroke-width="10"/>
+            <rect id="box" fill="none" stroke="var(--bg-color)" stroke-width="12"/>
+            <circle id="point" r="19" stroke="var(--bg-color)" stroke-width="10"/>
+          </g>
+        </svg>
+        <figcaption>0° <span id="location" aria-live="polite"></span> 360°</figcaption>
+        <span class="visually-hidden" id="keys">Arrows move · Shift + arrows resize</span>
+      </figure>
+      <div>
+        <fieldset aria-label="Chunk layout">
+          <label><input type="radio" name="layout" value="map">Map</label>
+          <label><input type="radio" name="layout" value="series" checked>Time series</label>
+        </fieldset>
+        <output aria-label="Read size"><strong id="size"></strong> / 22.73 TB archive</output>
+        <span id="count"></span> · <span id="shape"></span>
+        <details>
+          <summary>Uncompressed · one time step</summary>
+          <a id="source">STAC</a> · time × latitude × longitude × 4 bytes per value, per whole chunk.
+          Archive = 876,576 steps × 1,801 × 3,600 × 4 bytes, without padding. Decimal units.
+        </details>
+      </div>
+      <pre><code>ds = dynamical_catalog.open(<span>"<mark id="archive"></mark>", chunks=None)</span>
+ds.isel(time=0, <span><mark id="coords"></mark>)</span></code></pre>
+    </section>
+    <section id="gefs">
+      <header>
+        <h2>GEFS forecast reach</h2>
+        Drag past day 10.
+      </header>
+      <figure>
+        <svg viewBox="0 0 440 220" aria-hidden="true">
+          <circle cx="112" cy="110" r="106" fill="none" stroke="currentColor"/>
+          <g id="earth" fill="currentColor"></g>
+          <path d="M166 93L294 38V182L166 115Z" fill="var(--bg-color)" stroke="currentColor"/>
+          <rect x="144" y="93" width="22" height="22" fill="var(--link-color)"/>
+          <pattern id="mesh" patternUnits="userSpaceOnUse" x="294" y="38">
+            <path d="M36 0H0V36" stroke="var(--link-color)" stroke-width="2" fill="none"/>
+          </pattern>
+          <rect x="294" y="38" width="144" height="144" fill="url(#mesh)" stroke="var(--link-color)"/>
+        </svg>
+        <figcaption>Finest native grid · 2 m temp <output aria-label="Finest native grid"><strong id="spacing"></strong></output></figcaption>
+      </figure>
+      <div>
+        <p><strong id="day"></strong> <small id="hours"></small></p>
+        <input type="range" aria-label="Forecast day" min="1" max="35" value="10">
+        <ul aria-label="Forecast datasets"></ul>
+      </div>
+      <pre><code>ds = dynamical_catalog.open(<span>"<mark id="forecast"></mark>", chunks=None)</span>
+ds.temperature_2m.sel(<span><mark id="lead"></mark>)</span></code></pre>
+    </section>
+  </main>
+  <script type="module" src="/mockups.mjs?v={{ "public/mockups.mjs" | fileHash }}"></script>
+</body>
+</html>
