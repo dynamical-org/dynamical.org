@@ -12,7 +12,7 @@ pageStylesheet: /pipeline.css
 <main class="content pipeline-page md-toc-content" id="pipeline-app"
   data-assets-base="{{ pipelineAssetsBase }}" style="margin-top: 4rem;">
   {% from "status-subnav.njk" import statusSubnav %}
-  {% call statusSubnav(statusSection, statusFeed, pipelineAssetsBase) %}
+  {% call statusSubnav(statusSection, statusFeed) %}
     <p class="status-page-updated">
       Updated <span data-slot="generated-at">—</span>
       <label data-slot="time-control" hidden>
@@ -27,6 +27,11 @@ pageStylesheet: /pipeline.css
       <label><input type="checkbox"> Show additional mirrors</label>
     </p>
   {% endcall %}
+
+  <section id="source-delays" aria-labelledby="source-delays-heading" tabindex="-1" hidden>
+    <h2 id="source-delays-heading">Active source data delays:</h2>
+    <ul></ul>
+  </section>
 
   <div class="md-toc-rail" data-slot="pipeline-toc-rail" hidden>
     <nav class="md-toc" data-slot="pipeline-toc" aria-label="Pipeline groups">
@@ -55,6 +60,14 @@ pageStylesheet: /pipeline.css
   [data-slot="mirror-control"] input {
     accent-color: var(--link-color);
     vertical-align: middle;
+  }
+  #source-delays { margin-bottom: 2rem; scroll-margin-top: 2rem; }
+  #source-delays h2 { font-size: inherit; }
+  #source-delays ul { padding-left: 2rem; }
+  #source-delays ul ul { margin-top: .2rem; font-size: 1.2rem; overflow-wrap: anywhere; }
+  #source-delays span { display: inline-block; max-width: 100%; vertical-align: top; text-indent: 0; }
+  @media (min-width: 640px) {
+    #source-delays ul ul li { padding-left: 11ch; text-indent: -11ch; }
   }
 </style>
 <script>{{ tocJS | safe }}</script>

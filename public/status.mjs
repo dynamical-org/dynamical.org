@@ -19,11 +19,7 @@ import {
   readScopeView,
   uptimeSummary,
 } from "./status-log.mjs";
-import {
-  agencyHealth,
-  renderHealth,
-  systemHealth,
-} from "./status-health.mjs";
+import { renderHealth, systemHealth } from "./status-health.mjs";
 import { setupTimeToggle } from "./status-time.mjs";
 
 const PUBLIC_STATUSES = new Set(["operational", "degraded", "down"]);
@@ -1066,24 +1062,6 @@ async function loadStatus(root, update) {
   }
 }
 
-async function loadAgencyHealth(root, update) {
-  const url = root.querySelector(".status-health").dataset.pipelineUrl;
-  let health;
-  try {
-    const response = await fetch(url, {
-      cache: "no-store",
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`Agency request failed: ${response.status}`);
-    const data = await response.json();
-    health = agencyHealth(data.advisories);
-  } catch {
-    health = agencyHealth(null);
-  }
-  update({ agencyHealth: health });
-}
-
 function createStore(initial, paint) {
   let state = initial;
   let queued = false;
@@ -1122,9 +1100,6 @@ function start(root) {
 
   function paint(state) {
     timeToggle.value = state.local ? "local" : "utc";
-    if (state.agencyHealth) {
-      renderHealth(root, "agency-health", state.agencyHealth);
-    }
     if (!state.loaded) return;
 
     const { data, loadedHistory } = state;
@@ -1208,7 +1183,6 @@ function start(root) {
       unavailable: false,
       loaded: false,
       local: true,
-      agencyHealth: null,
       overallSummary: "Loading the latest monitor results.",
     },
     paint,
@@ -1219,9 +1193,7 @@ function start(root) {
     local: setupTimeToggle(timeToggle, (local) => store.update({ local })),
   });
   loadStatus(root, update);
-  loadAgencyHealth(root, update);
   setInterval(() => loadStatus(root, update), REFRESH_INTERVAL_MS);
-  setInterval(() => loadAgencyHealth(root, update), REFRESH_INTERVAL_MS);
   const repaint = () => update({});
   setInterval(repaint, REPAINT_INTERVAL_MS);
   window.addEventListener("focus", repaint);

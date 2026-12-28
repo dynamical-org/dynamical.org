@@ -6,14 +6,10 @@ import test from "node:test";
 import { sourceBudgetProduct } from "./fixtures/pipeline-source-budget.mjs";
 import * as pipeline from "../public/pipeline.mjs";
 import { onRequestGet } from "../functions/pipeline-staging/[[path]].js";
-import {
-  agencyHealth,
-  systemHealth,
-} from "../public/status-health.mjs";
+import { systemHealth } from "../public/status-health.mjs";
 import { localZoneLabel } from "../public/status-time.mjs";
 
 const {
-  agencySummary,
   agencyGroups,
   tocModelLabel,
   bandsOf,
@@ -233,25 +229,7 @@ test("rejects lead group stats without a unique name", () => {
   );
 });
 
-test("summarizes upstream agency advisories without changing pipeline state", () => {
-  assert.deepEqual(agencySummary([]), {
-    state: "nominal",
-    label: "nominal",
-  });
-  assert.deepEqual(
-    agencySummary([
-      { agency: "noaa" },
-      { agency: "noaa" },
-      { agency: "ecmwf" },
-    ]),
-    {
-      state: "advisory",
-      label: "NOAA, ECMWF advisories",
-    },
-  );
-});
-
-test("summarizes shared system and agency health", () => {
+test("summarizes shared system health", () => {
   assert.deepEqual(
     systemHealth({
       endpoints: [
@@ -286,16 +264,6 @@ test("summarizes shared system and agency health", () => {
     state: "degraded",
     label: "some systems",
     value: "degraded",
-  });
-  assert.deepEqual(agencyHealth([]), {
-    state: "nominal",
-    label: "upstream forecast sources",
-    value: "nominal",
-  });
-  assert.deepEqual(agencyHealth([{ agency: "noaa" }]), {
-    state: "advisory",
-    label: "upstream forecast sources",
-    value: "NOAA advisory",
   });
 });
 
@@ -3106,12 +3074,10 @@ test("status pages share the uptime, pipeline, and pipeline webhooks subnav", ()
   );
 
   assert.match(status, /from "status-subnav\.njk" import statusSubnav/);
-  assert.match(status, /call statusSubnav\(statusSection, statusFeed, pipelineAssetsBase\)/);
   assert.match(status, /statusSection: uptime/);
   assert.match(status, /href="\/status\/pipeline\/"/);
   assert.doesNotMatch(status, /noindex: true|sitemap: false/);
   assert.match(pipeline, /from "status-subnav\.njk" import statusSubnav/);
-  assert.match(pipeline, /call statusSubnav\(statusSection, statusFeed, pipelineAssetsBase\)/);
   assert.doesNotMatch(pipeline, /noindex: true|sitemap: false/);
   assert.match(subnav, /class="status-subnav-row"/);
   assert.match(subnav, /class="status-subnav" role="navigation" aria-label="Status"/);
@@ -3126,7 +3092,6 @@ test("status pages share the uptime, pipeline, and pipeline webhooks subnav", ()
   );
   assert.match(subnav, />pipeline webhooks<\/a>/);
   assert.match(subnav, /data-slot="system-health"/);
-  assert.match(subnav, /data-slot="agency-health"/);
   assert.match(subnav, /upstream forecast sources/);
   assert.doesNotMatch(subnav, /weather agencies/);
   assert.doesNotMatch(subnav, /pipeline-history-toggle|pipeline-history-panel/);

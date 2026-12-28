@@ -217,6 +217,24 @@ module.exports = function (eleventyConfig) {
     const snapshotKey = historyKey(snapshotTime);
 
     eleventyConfig.addTemplate(
+      "source-delays-fixture.njk",
+      JSON.stringify({
+        generated_at: now.toISOString(),
+        delays: [{
+          model_id: "noaa-gfs",
+          label: "NOAA GFS",
+          oldest_init: new Date(now.getTime() - 8 * 3600_000).toISOString(),
+          normal_at: new Date(now.getTime() - 3 * 3600_000).toISOString(),
+          started_at: new Date(now.getTime() - 3600_000).toISOString(),
+          dataset_ids: ["noaa-gfs-forecast-virtual"],
+        }],
+      }),
+      {
+        permalink: "/pipeline-preview/source-delays.json",
+        eleventyExcludeFromCollections: true,
+      },
+    );
+    eleventyConfig.addTemplate(
       "pipeline-dashboard-fixture.njk",
       JSON.stringify(shiftFixture(now)),
       {

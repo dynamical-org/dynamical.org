@@ -1,0 +1,93 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "@playwright/test";
+
+const dashboard = JSON.parse(readFileSync(new URL("../fixtures/pipeline-dashboard.json", import.meta.url)));
+const headers = { "access-control-allow-origin": "*" };
+const now = Date.parse("2026-12-28T13:00:00Z");
+const hour = 3_600_000;
+const ago = hours => new Date(now - hours * hour).toISOString();
+const first = {
+  model_id: "example-model",
+  label: "Example Model",
+  oldest_init: ago(36),
+  normal_at: ago(26),
+  started_at: ago(24),
+  dataset_ids: ["example-model-forecast", "example-model-forecast-35-day-0-5-degree-virtual"],
+};
+const second = {
+  model_id: "another-model",
+  label: "Another Model",
+  oldest_init: ago(8),
+  normal_at: ago(3),
+  started_at: ago(1),
+  dataset_ids: ["another-model-forecast"],
+};
+
+async function serve(page, snapshot) {
+  await page.clock.install({ time: now });
+  await page.route("https://assets.dynamical.org/**", route => route.abort());
+  await page.route("**/source-delays.json", async route => {
+    const json = await snapshot();
+    await route.fulfill({ json, headers });
+  });
+}
+
+test("a dismissed delay stays quiet across navigation until a new episode appears", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  let release;
+  const ready = new Promise(resolve => { release = resolve; });
+  let delays = [first, second];
+  await serve(page, async () => {
+    await ready;
+    return { generated_at: ago(0), delays };
+  });
+  await page.goto("/about/");
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  const top = () => nav.evaluate(el => el.getBoundingClientRect().top);
+  const before = await top();
+  release();
+  const banner = page.getByRole("link", { name: /^2 active/ });
+  await expect(banner).toBeVisible();
+  expect(await top()).toBe(before);
+  await banner.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(banner).toBeHidden();
+  await expect(nav.getByRole("link").first()).toBeFocused();
+
+  delays = [{ ...first, oldest_init: ago(14), normal_at: ago(6) }];
+  await page.goto("/status/");
+  const health = page.getByRole("list", { name: "Current health" });
+  await expect(health.getByRole("link", { name: /^1 active/ })).toBeVisible();
+  const dismiss = page.getByRole("button", { name: /dismiss.*delay/i });
+  await expect(dismiss).toBeHidden();
+  delays = [{ ...first, oldest_init: ago(8), normal_at: ago(3), started_at: ago(1) }];
+  await page.reload();
+  await expect(dismiss).toBeVisible();
+});
+
+test("the banner reaches every affected archive and stale evidence clears the list", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await serve(page, () => ({ generated_at: ago(0), delays: [first, second] }));
+  await page.route("**/forecast.json", route => route.fulfill({ json: dashboard, headers }));
+  await page.goto("/about/");
+  await page.getByRole("link", { name: /^2 active/ }).press("Enter");
+  const details = page.getByRole("region", { name: /source data delays/i });
+  await expect(details).toBeFocused();
+  const groups = page.getByRole("navigation", { name: "Pipeline groups" });
+  await expect(groups).toBeVisible();
+  expect((await details.boundingBox()).y).toBeLessThan((await groups.boundingBox()).y);
+  await expect(page.getByRole("button", { name: /dismiss.*delay/i })).toBeHidden();
+  const group = details.getByRole("listitem").filter({ hasText: first.label });
+  for (const id of first.dataset_ids) {
+    await expect(group.getByRole("link", { name: id, exact: true })).toHaveAttribute("href", `/catalog/${id}/`);
+  }
+  await expect(details.getByRole("link", { name: second.dataset_ids[0] })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  // The server can keep returning an old snapshot successfully.
+  await page.clock.fastForward(10 * 60_000 + 1000);
+  await expect(details).toBeHidden();
+  await expect(page.getByRole("list", { name: "Current health" }).getByRole("link")).toHaveCount(0);
+  await expect(page.locator(".pipeline-advisories")).toBeVisible();
+});

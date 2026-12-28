@@ -7,11 +7,7 @@ import {
   useRef,
   useState,
 } from "./vendor/preact-htm.mjs";
-import {
-  agencyHealth,
-  renderHealth,
-  systemHealth,
-} from "./status-health.mjs";
+import { renderHealth, systemHealth } from "./status-health.mjs";
 import { setupTimeToggle } from "./status-time.mjs";
 
 const POLL_INTERVAL_MS = 15_000;
@@ -228,11 +224,6 @@ export function validateDashboard(data) {
     }
   }
   return data;
-}
-
-export function agencySummary(advisories) {
-  const health = agencyHealth(advisories ?? []);
-  return { state: health.state, label: health.value };
 }
 
 export function displaySource(source) {
@@ -3429,9 +3420,6 @@ function start(app) {
     );
     // the health strip is a polite live region outside any root; it is written
     // only when what it says can have changed, not on every countdown tick
-    if (dashboard && dashboard !== painted.dashboard) {
-      renderHealth(app, "agency-health", agencyHealth(dashboard.advisories));
-    }
     if (state.systemHealth && state.systemHealth !== painted.systemHealth) {
       renderHealth(app, "system-health", state.systemHealth);
     }
