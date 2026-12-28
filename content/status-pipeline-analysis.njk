@@ -3,9 +3,7 @@ layout: base.njk
 title: analysis pipeline status
 description: Analysis data availability, latency, and upstream advisories by product.
 permalink: /status/pipeline/analysis/
-eleventyExcludeFromCollections: true
-noindex: true
-socialCardSlug: default
+statusSection: pipeline
 hideLatestPopup: true
 pageStylesheet: /pipeline.css
 ---
@@ -85,6 +83,7 @@ pageStylesheet: /pipeline.css
         </select>
       </label>
     </p>
+    <p><a href="/status/pipeline/">Forecasts</a> · <strong>Analysis</strong></p>
   {% endcall %}
 
   <div class="md-toc-rail" data-slot="pipeline-toc-rail" hidden>
