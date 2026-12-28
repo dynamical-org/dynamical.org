@@ -325,7 +325,7 @@ noindex: true
       }
       banner.hidden = page === placement || stale || models.every(model => dismissed.includes(model));
       banner.querySelector("a").textContent = label;
-      health.dataset.state = stale ? "unavailable" : count ? "advisory" : "nominal";
+      health.dataset.state = stale ? "unavailable" : count ? "down" : "nominal";
       const link = health.querySelector("a");
       link.textContent = label;
       link.hidden = stale;
