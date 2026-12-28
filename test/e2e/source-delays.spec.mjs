@@ -1,31 +1,31 @@
 import { expect, test } from "@playwright/test";
 
-test("a dataset without a pipeline row still links to its source until recovery", async ({ page }) => {
+test("a shared source links every affected archive and disappears on recovery", async ({ page }) => {
   await page.goto("/mockups/source-delays/");
-  await page.getByRole("radio", { name: "Waiting on source" }).focus();
-  const notices = page.getByRole("complementary");
-  await expect(notices.getByRole("link", { name: /CHIRPS/ })).toHaveAttribute("href", /chc\.ucsb\.edu.*prelim/);
-  await expect(notices.getByRole("link", { name: /ECMWF/ })).toHaveAttribute("href", /ecds\.ecmwf\.int/);
+  const delays = page.getByRole("region", { name: /active source data delays/i });
+  const ifs = delays.getByRole("listitem").filter({ hasText: "ECMWF" }).first();
+  for (const model of ["ens", "subs"]) {
+    for (const cadence of ["daily", "6-hourly"]) {
+      const id = `ecmwf-ifs-${model}-forecast-46-day-${cadence}-1-5-degree`;
+      await expect(ifs.getByRole("link", { name: id })).toHaveAttribute("href", `/catalog/${id}/`);
+    }
+  }
+  await expect(delays.getByRole("link", { name: /chirps-analysis-preliminary/ })).toBeVisible();
+  await page.getByRole("radio", { name: /Dec 28/ }).focus();
   await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("radio", { name: "Normal" })).toBeChecked();
-  await expect(notices).toHaveCount(0);
-  await expect(page.getByRole("img", { name: /Dec 26.*complete/ })).toBeVisible();
-  await expect(page.getByRole("img", { name: /pending/ })).toHaveCount(2);
+  await expect(delays.getByRole("link")).toHaveCount(1);
+  await page.keyboard.press("ArrowLeft");
+  await expect(delays).toHaveCount(0);
 });
 
-test("on a phone the same missing runs change attribution without obscuring the next run", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 844 });
+test("a widespread outage keeps long dataset links on screen and grouped by model", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/mockups/source-delays/");
-  for (const [choice, state] of [
-    ["Our delay", "failed"],
-    ["Unknown", "unknown"],
-    ["Waiting on source", "waiting on source"],
-  ]) {
-    await page.getByRole("radio", { name: choice }).check();
-    const gap = page.getByRole("img", { name: new RegExp(state) });
-    await expect(gap).toHaveCount(5);
-    const last = page.getByRole("img", { name: /Dec 28.*pending/ });
-    await expect(last).toBeVisible();
-    await expect(last).toBeInViewport({ ratio: 1 });
-  }
+  await page.getByRole("radio", { name: /AWS/ }).check();
+  const delays = page.getByRole("region", { name: /active source data delays/i });
+  const gefs = delays.getByRole("listitem").filter({ hasText: "NOAA GEFS" });
+  await expect(gefs).toHaveCount(1);
+  await expect(gefs.getByRole("link")).toHaveCount(3);
+  await expect(delays.getByRole("link", { name: "noaa-gfs-forecast", exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

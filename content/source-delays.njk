@@ -11,13 +11,12 @@ noindex: true
   <meta name="robots" content="noindex, nofollow">
   <title>Source delays · dynamical.org</title>
   <link rel="stylesheet" href="/main.css?v={{ assets.mainCss }}">
-  <link rel="stylesheet" href="/pipeline.css?v={{ "public/pipeline.css" | fileHash }}">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;700&display=swap">
   <style>
     body { max-width: 86rem; margin: auto; padding: 3rem clamp(1.6rem, 4vw, 4rem); }
     header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
     header img { display: block; height: 2.8rem; }
-    header span, h2, small { color: var(--muted-text); font-size: 1.2rem; }
+    header span { color: var(--muted-text); font-size: 1.2rem; }
     main { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 3rem; }
     label {
       display: grid;
@@ -32,36 +31,15 @@ noindex: true
     input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
     label:has(:checked) { background: var(--text-color); color: var(--bg-color); }
     label:has(:focus-visible) { outline: 2px solid var(--link-color); outline-offset: 2px; }
-    main > section { display: none; order: 1; width: 100%; }
+    section { display: none; order: 1; width: 100%; margin-top: 2.4rem; }
     label:has(:checked) + section { display: block; }
-    h2 { margin: 3rem 0 1.6rem; border-top: 1px solid var(--border-color); padding-top: 1rem; }
-    h1 { margin: 1rem 0 .4rem; text-wrap: balance; }
-    small svg { margin-right: .4em; }
-    aside, p {
-      margin-top: 1.6rem;
-      padding: 1rem 1.2rem;
-      border-left: 4px solid var(--accent);
-      border-radius: var(--radius-sm);
-      background: var(--surface-muted);
-    }
-    aside ul { margin: 0; padding: 0; }
-    aside li { display: grid; grid-template-columns: 20ch 1fr; gap: .6rem; }
-    aside li + li { margin-top: .8rem; }
-    aside a { font-weight: bold; }
-    [data-gap="waiting"] { --accent: var(--pill-degraded-bg); --ink: var(--pill-degraded-fg); }
-    [data-gap="failed"] { --accent: var(--pill-down-bg); --ink: var(--pill-down-fg); }
-    [data-gap="unknown"] { --accent: var(--pipeline-unobserved); --ink: var(--pill-degraded-fg); }
-    [data-gap] .status-pill { background: var(--accent); color: var(--ink); }
-    .pipeline-row { --sq: 3rem; --cell-h: 2.4rem; --run-gap: .6rem; --fill: 100%; }
-    .pipeline-cells { text-align: center; font-size: 1.1rem; }
-    .g-waiting { background: var(--accent) var(--hatch-diagonal); }
-    .g-unknown { border: 1px dashed; background: var(--pill-muted-bg); font-weight: bold; }
-    @media (max-width: 900px) {
-      .pipeline-row { gap: 1rem; padding: 0; --sq: min(3rem, (100vw - 7rem) / 10); --run-gap: .4rem; }
-      h1 { font-size: 2.2rem; }
-      aside { margin-bottom: 2rem; }
-      aside li { display: block; }
-      aside span { display: block; text-wrap: balance; }
+    h1 { margin: 0; font-size: inherit; }
+    ul { padding-left: 2rem; }
+    ul ul { margin-top: .2rem; font-size: 1.2rem; overflow-wrap: anywhere; }
+    ul span { display: inline-block; max-width: 100%; vertical-align: top; text-indent: 0; }
+    li + li { margin-top: 1rem; }
+    @media (min-width: 640px) {
+      ul ul li { padding-left: 11ch; text-indent: -11ch; }
     }
     @media (max-width: 640px) {
       label { width: calc(50% - .3rem); font-size: 1.2rem; padding: 1rem 0; }
@@ -76,71 +54,68 @@ noindex: true
     </picture></a>
     <span>Sample data · Dec 28, 2026 · 13 UTC</span>
   </header>
-  {% from "tag-icon.njk" import tagIcon %}
-  {# Frozen December sample. The two alternative causes are hypothetical. #}
-  {% set forecast = notices | find("id", "ecmwf-46-day") %}
-  {% set first = forecast.missing_from.slice(-2) | int %}
-  {% set last = forecast.missing_through.slice(-2) | int %}
   {% set scenarios = [
-    {label: "Normal"},
-    {label: "Waiting on source", gap: forecast.cause, status: "waiting on source", message: forecast.message},
-    {label: "Our delay", gap: "failed", status: "failed at dynamical.org", message: "Our processing failed from Dec 22."},
-    {label: "Unknown", gap: "unknown", status: "cause unknown", message: "Dec 22 onward delayed. Cause unknown."}
+    {label: "None", delays: []},
+    {label: "One model", delays: [
+      {model: "DWD ICON-EU", late: "2 hours", datasets: ["dwd-icon-eu-forecast-5-day-icosahedral"]}
+    ]},
+    {label: "Dec 28", delays: [
+      {model: "ECMWF IFS 46-day", late: "4 days", datasets: [
+        "ecmwf-ifs-ens-forecast-46-day-daily-1-5-degree",
+        "ecmwf-ifs-ens-forecast-46-day-6-hourly-1-5-degree",
+        "ecmwf-ifs-subs-forecast-46-day-daily-1-5-degree",
+        "ecmwf-ifs-subs-forecast-46-day-6-hourly-1-5-degree"
+      ]},
+      {model: "CHIRPS preliminary", late: "5 days", datasets: ["ucsb-chc-chirps-analysis-preliminary"]}
+    ]},
+    {label: "AWS outage", delays: [
+      {model: "NOAA GFS", late: "3 hours", datasets: ["noaa-gfs-forecast-virtual"]},
+      {model: "NOAA HRRR", late: "3 hours", datasets: [
+        "noaa-hrrr-forecast-18-hour-virtual",
+        "noaa-hrrr-forecast-48-hour-virtual"
+      ]},
+      {model: "NOAA RRFS", late: "3 hours", datasets: [
+        "noaa-rrfs-forecast-sub-hourly-virtual",
+        "noaa-rrfs-forecast-18-hour-virtual",
+        "noaa-rrfs-forecast-84-hour-virtual"
+      ]},
+      {model: "NOAA GEFS", late: "2 hours", datasets: [
+        "noaa-gefs-forecast-10-day-0-25-degree-virtual",
+        "noaa-gefs-forecast-16-day-0-5-degree-virtual",
+        "noaa-gefs-forecast-35-day-0-5-degree-virtual"
+      ]},
+      {model: "NOAA REFS", late: "2 hours", datasets: [
+        "noaa-refs-forecast-hourly-virtual",
+        "noaa-refs-forecast-3-hourly-virtual"
+      ]},
+      {model: "NOAA RRFS ENS", late: "2 hours", datasets: ["noaa-rrfs-ens-forecast-virtual"]},
+      {model: "ECMWF AIFS ENS", late: "1 hour", datasets: ["ecmwf-aifs-ens-forecast"]},
+      {model: "ECMWF AIFS Single", late: "1 hour", datasets: ["ecmwf-aifs-single-forecast"]},
+      {model: "ECMWF IFS ENS", late: "1 hour", datasets: ["ecmwf-ifs-ens-forecast-15-day-0-25-degree"]}
+    ]}
   ] %}
-  <main class="pipeline-page">
-    {% set entry = catalog.entries | find("id", "ecmwf-ifs-subs-forecast-46-day-daily-1-5-degree") %}
+  <main>
     {% for scenario in scenarios %}
-      <label><input type="radio" name="scenario" {% if scenario.gap == "waiting" %}checked{% endif %}>{{ scenario.label }}</label>
-      <section {% if scenario.gap %}data-gap="{{ scenario.gap }}"{% endif %}>
-        <h2>Pipeline</h2>
-        {% if scenario.gap == "waiting" %}
-          <aside aria-label="Source delays">
-            <ul>
-              {% for notice in notices %}
-                <li>
-                  <a href="{{ notice.source_url }}">{{ notice.label }}</a>
-                  <span>Through Dec {{ notice.last_available.slice(-2) }}. {{ notice.message }}</span>
-                </li>
-              {% endfor %}
-            </ul>
-          </aside>
-        {% endif %}
-        <section class="pipeline-row">
-          <div>
-            <strong>dynamical.org</strong>
-            <div class="pipeline-source-meta">{{ entry.id }}</div>
-          </div>
-          <div class="pipeline-cells">
-            {% for day in range(19, 29) %}
-              {% set gap = day >= first and day <= last and scenario.gap %}
-              {% set state = gap or ("pending" if day > last else "complete") %}
-              {% set description = "Dec " + day + " 00z · " + (scenario.status if gap else state) %}
-              <div role="img" aria-label="{{ description }}" title="{{ description }}">
-                <div class="pipeline-cell g-{{ state }}">
-                  <div class="pipeline-cell-fill"></div>{{ "?" if state == "unknown" }}
-                </div>
-                {{ day }}
-              </div>
+      <label><input type="radio" name="scenario" {% if scenario.label == "Dec 28" %}checked{% endif %}>{{ scenario.label }}</label>
+      {% if scenario.delays.length %}
+        <section aria-labelledby="delays-{{ loop.index }}">
+          <h1 id="delays-{{ loop.index }}">Active source data delays:</h1>
+          <ul>
+            {% for delay in scenario.delays %}
+              <li>
+                {{ delay.model }} source data is {{ delay.late }} later than normal.
+                <ul>
+                  <li>Impacting:
+                    {% for id in delay.datasets -%}
+                      <span><a href="/catalog/{{ id }}/">{{ id }}</a>{{ "," if not loop.last }}</span>
+                    {% endfor %}
+                  </li>
+                </ul>
+              </li>
             {% endfor %}
-          </div>
-          <div class="pipeline-stats">
-            <strong>{{ "Dec " + first + "–" + last if scenario.gap else "Dec 27–28" }}</strong>
-            {{ scenario.status or "pending" }}
-          </div>
+          </ul>
         </section>
-
-        <h2>Catalog preview</h2>
-        {% if scenario.gap %}
-          <span class="status-pill">delayed</span>
-        {% else %}
-          {% include "catalog-entry-status.njk" %}
-        {% endif %}
-        <h1>{{ entry.title }}</h1>
-        <small>{% for t in entry.access_tags %}{{ tagIcon(t.icon) }}{{ t.label }}{{ " · " if not loop.last }}{% endfor %}</small>
-        {% if scenario.message %}
-          <p><strong>Latest run Dec {{ forecast.last_available.slice(-2) }}.</strong> {{ scenario.message }}</p>
-        {% endif %}
-      </section>
+      {% endif %}
     {% endfor %}
   </main>
 </body>
