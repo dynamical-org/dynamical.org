@@ -46,3 +46,12 @@ test("the clock switches from whole hours to whole days at 24 hours past normal"
   assert.equal(elapsed("2026-12-26T12:00:01Z"), 1);
   assert.equal(elapsed("2026-12-26T12:00:00Z"), 2);
 });
+
+test("an ancient normal arrival invalidates the snapshot without imposing a minimum delay", () => {
+  const oldest_init = "0001-01-01T00:00:00Z";
+  const snapshot = normal_at => ({ generated_at, delays: [{ ...model, oldest_init, normal_at }] });
+  assert.equal(activeDelays(snapshot(oldest_init), now), null);
+  assert.equal(activeDelays(snapshot("2025-12-28T11:59:59Z"), now), null);
+  assert.ok(activeDelays(snapshot("2025-12-28T12:00:00Z"), now));
+  assert.ok(activeDelays(snapshot("2026-12-28T11:30:00Z"), now));
+});

@@ -28,7 +28,8 @@ pageStylesheet: /pipeline.css
     </p>
   {% endcall %}
 
-  <section id="source-delays" aria-labelledby="source-delays-heading" tabindex="-1" hidden>
+  <section id="source-delays" aria-labelledby="source-delays-heading" tabindex="-1" hidden
+    data-catalog-ids="{{ catalog.entries | join(' ', 'id') }}">
     <h2 id="source-delays-heading">Active source data delays:</h2>
     <ul></ul>
   </section>
@@ -61,10 +62,10 @@ pageStylesheet: /pipeline.css
     accent-color: var(--link-color);
     vertical-align: middle;
   }
-  #source-delays { margin-bottom: 2rem; scroll-margin-top: 2rem; }
+  #source-delays { margin-bottom: 2rem; scroll-margin-top: 2rem; overflow-wrap: anywhere; }
   #source-delays h2 { font-size: inherit; }
   #source-delays ul { padding-left: 2rem; }
-  #source-delays ul ul { margin-top: .2rem; font-size: 1.2rem; overflow-wrap: anywhere; }
+  #source-delays ul ul { margin-top: .2rem; font-size: 1.2rem; }
   #source-delays span { display: inline-block; max-width: 100%; vertical-align: top; text-indent: 0; }
   @media (min-width: 640px) {
     #source-delays ul ul li { padding-left: 11ch; text-indent: -11ch; }

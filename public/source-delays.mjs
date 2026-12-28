@@ -2,6 +2,7 @@
 // site banner, status health link and pipeline details, even without a row.
 const MINUTE = 60_000;
 const MAX_AGE = 10 * MINUTE;
+const MAX_DELAY = 365 * 24 * 60 * MINUTE;
 const STORAGE_KEY = "source-delays:dismissed";
 const slug = value => typeof value === "string" && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value);
 
@@ -24,6 +25,7 @@ export function activeDelays(snapshot, now) {
     if (typeof delay.label !== "string" || !delay.label.trim()) return null;
     const normal = utc(delay.normal_at);
     if (!(utc(delay.oldest_init) <= normal && normal <= at && utc(delay.started_at) <= at)) return null;
+    if (at - normal > MAX_DELAY) return null;
     if (!Array.isArray(delay.dataset_ids) || !delay.dataset_ids.length) return null;
     models.add(delay.model_id);
     for (const id of delay.dataset_ids) {
@@ -41,19 +43,23 @@ export function duration(generatedAt, normalAt) {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-function modelItem(delay, generatedAt) {
+function modelItem(delay, generatedAt, catalog) {
   const item = document.createElement("li");
   item.textContent = `${delay.label} source data is ${duration(generatedAt, delay.normal_at)} later than normal.`;
   const list = document.createElement("ul");
   const impact = document.createElement("li");
   impact.textContent = "Impacting: ";
   delay.dataset_ids.forEach((id, index) => {
-    const link = document.createElement("a");
-    link.href = `/catalog/${id}/`;
-    link.textContent = id;
     // Keep punctuation attached when long IDs wrap.
     const entry = document.createElement("span");
-    entry.append(link);
+    if (catalog.has(id)) {
+      const link = document.createElement("a");
+      link.href = `/catalog/${id}/`;
+      link.textContent = id;
+      entry.append(link);
+    } else {
+      entry.textContent = id;
+    }
     if (index < delay.dataset_ids.length - 1) entry.append(",");
     impact.append(entry, " ");
   });
@@ -74,6 +80,7 @@ function start(url) {
   const banner = document.querySelector(".source-delay-banner");
   const health = document.querySelector('[data-slot="source-health"]');
   const details = document.getElementById("source-delays");
+  const catalog = details && new Set(details.dataset.catalogIds.split(" "));
   let dismissed = readDismissed();
   let episodes = [];
   let expiry;
@@ -129,16 +136,21 @@ function start(url) {
     }
     if (details) {
       const list = details.querySelector("ul");
-      const focused = details.contains(document.activeElement) && document.activeElement.href;
-      const items = (delays ?? []).map(delay => modelItem(delay, snapshot.generated_at));
+      const focused = details.contains(document.activeElement) && document.activeElement;
+      const items = (delays ?? []).map(delay => modelItem(delay, snapshot.generated_at, catalog));
       list.replaceChildren(...items);
       details.hidden = count === 0;
-      if (focused) {
-        const retained = [...list.querySelectorAll("a")].find(link => link.href === focused);
-        (retained ?? health).focus({ preventScroll: true });
+      if (focused && (details.hidden || focused.href)) {
+        const retained = [...list.querySelectorAll("a")].find(link => link.href === focused.href);
+        (retained ?? health).focus();
       }
-      if (firstPaint && location.hash === "#source-delays" && document.activeElement === document.body) {
-        (count ? details : health).focus();
+      if (firstPaint && location.hash === "#source-delays") {
+        const focusTarget = () => {
+          if (document.activeElement === document.body) (details.hidden ? health : details).focus();
+        };
+        // A hidden fragment clears focus when the browser finishes loading.
+        if (count || document.readyState === "complete") focusTarget();
+        else window.addEventListener("load", focusTarget, { once: true });
       }
     }
     firstPaint = false;

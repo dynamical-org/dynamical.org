@@ -216,7 +216,7 @@ test("renders published states, deadlines and advisories with working details an
   await expect(row.getByText(/advisory/i)).toBeVisible();
   await expect(page.getByRole("link", { name: /Example source delay/ })).toBeVisible();
   await expect(page.getByText("EXAMPLE — Advisory without an incident ID")).toBeVisible();
-  await expect(page.locator('[data-slot="source-health"]')).toContainText("upstream analysis sources");
+  await expect(page.getByText(/upstream analysis sources unavailable/)).toBeVisible();
   await expect(page.locator('[data-slot="system-health"]')).not.toContainText("checking");
   await expect(page.locator('[data-slot="ribbon"]')).toBeVisible();
 

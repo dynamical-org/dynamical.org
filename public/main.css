@@ -181,16 +181,19 @@ a:visited {
 
 .source-delay-banner a {
   flex: 1;
-  padding-left: 4.4rem;
+  /* Balance the dismiss button when there is room for two lines of text. */
+  padding-left: clamp(0px, 100% - 17rem, 44px);
   text-align: center;
-  line-height: 3.2rem;
+  align-content: center;
+  min-height: 3.2rem;
+  line-height: 1.6rem;
   font-size: 1.3rem;
   font-weight: bold;
   color: inherit;
 }
 
 .source-delay-banner button {
-  width: 4.4rem;
+  width: 44px;
   background: transparent;
   color: inherit;
   border: 0;
@@ -283,8 +286,7 @@ a:visited {
   background: var(--pill-available-bg);
 }
 
-.status-health [data-state="degraded"] > [aria-hidden],
-.status-health [data-state="advisory"] > [aria-hidden] {
+.status-health [data-state="degraded"] > [aria-hidden] {
   background: var(--pill-degraded-bg);
 }
 
