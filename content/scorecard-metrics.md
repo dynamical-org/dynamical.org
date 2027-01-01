@@ -59,7 +59,7 @@ The Models table on each scorecard lists full model names and links each data pr
 
 ## Forecasts and ensembles
 
-Temperature errors are in °C. For precipitation we compare mean rates over six hours, with forecast and observation covering the same interval. MAE, Bias and CRPS for precipitation are in mm/h. A rate error of 1 mm/h over six hours corresponds to a 6 mm difference in that interval’s total.
+Temperature errors are in °C. For precipitation we compare mean rates over six hours, with forecast and observation covering the same [nominal interval](/scorecard/observation-data/). MAE, Bias and CRPS for precipitation are in mm/h. A rate error of 1 mm/h over six hours corresponds to a 6 mm difference in that interval’s total.
 
 For all metrics except CRPS, we use a single forecast value. For ensembles, this is the mean of the available members, or the published mean when the product supplies one. For rain, each member needs a complete six-hour interval to contribute. CRPS requires all members, so it can use fewer cases.
 
@@ -81,7 +81,7 @@ CRPS evaluates the whole ensemble. For each observation, take the mean absolute 
 
 We use the empirical score. An ensemble of <var>m</var> members contributes all <var>m</var>² ordered pairs, including each member paired with itself. This means ensemble size can affect the score even when members sample the same distribution. Only products with individual members receive a CRPS.
 
-## Precipitation events
+<h2 id="precipitation-events">Precipitation events</h2>
 
 A six-hour interval is **wet** when its mean rate is at least **0.1 mm/h**, equivalent to 0.6 mm over six hours. We apply the threshold separately to the forecast and the observation. For a gauge reporting in hundredths of an inch, two increments total about 0.51 mm (dry) and three about 0.76 mm (wet).
 
@@ -122,7 +122,7 @@ For example, if rain is forecast in the morning and observed in the evening, eac
 
 <h2 id="model-calibrated-metrics">Model-Calibrated Metrics</h2>
 
-Raw scores are the default. The adjusted temperature scores (RMSE_bc, MAE_bc and CRPS_bc) show what happens when we subtract a model’s average temperature error at a station. We estimate one offset over a rolling 180-day window, pooling forecast hours and lead days. Shifting each ensemble member by the same amount preserves the spread. We report Bias only for raw forecasts.
+Raw scores are the default. The model-calibrated temperature scores (RMSE_bc, MAE_bc and CRPS_bc) show what happens when we subtract a model’s average temperature error at a station. We estimate one offset over a rolling 180-day window, pooling forecast hours and lead days. Shifting each ensemble member by the same amount preserves the spread. We report Bias only for raw forecasts.
 
 The adjustment can help with persistent differences between a grid cell and a station, such as a difference in elevation. **It can also increase error at longer leads.** For example, if a model tends to run warm early and cool later, subtracting a positive offset can make its later forecasts colder still.
 

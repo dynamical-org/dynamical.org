@@ -26,16 +26,18 @@ When one or two consecutive hourly values are missing between two observed value
 
 ### Precipitation
 
-Stations report amounts in millimeters since the [hourly gauge reset](https://mesonet.agron.iastate.edu/ASOS/precipnote.phtml). The reset can be several minutes before the clock hour. An extra report between two routine reports can contain part of the next hourly total. Adding all the bars in a station plot can therefore count the same rain twice.
+The archive stores precipitation in millimeters. Each amount covers the time since the [hourly gauge reset](https://mesonet.agron.iastate.edu/ASOS/precipnote.phtml). The reset can be several minutes before the clock hour. An extra report between two routine reports can contain part of the next hourly total. Adding all the bars in a station plot can therefore count the same rain twice.
+
+The scorecard currently uses the largest reported amount in each hour. If a report after the reset exceeds the preceding total, that choice can count some rain again in the next hour. An hour without an amount stays missing.
 
 For scoring, we compare six-hour intervals. A forecast step ending at 18:00 that covers three hours needs observations for the hours ending at 16:00, 17:00 and 18:00. The preceding three hours complete the six-hour interval. We divide the total by six to get a mean rate in mm/h. We leave out intervals with a missing hour. We never fill missing precipitation with zero or interpolate it.
 
-A reported zero is dry. The archive can encode a trace as 0.0001 mm. A trace alone falls below the [event threshold](/scorecard/metrics/) of 0.6 mm over six hours. Negative amounts are excluded.
+A reported zero is dry. The archive can encode a trace as 0.0001 mm. A trace alone falls below the [event threshold](/scorecard/metrics/#precipitation-events) of 0.6 mm over six hours. Negative amounts are excluded.
 
 ## Matching a station to a model
 
 For each model we select the nearest grid point in its own grid coordinates. A grid cell can represent different terrain from the station, even when their locations are close. Raw temperature scores include this difference. We apply no elevation adjustment. The [rolling temperature correction](/scorecard/metrics/#model-calibrated-metrics) can account for a persistent offset.
 
-A station contributes when the model covers its location and there are usable forecast and observation pairs for the metric. Missing reports, sensor problems, forecast schedules and model boundaries can all change which stations and hours contribute. A short record can still yield a score. The **Sites** column on state and national pages lets you check the number of stations by day.
+A station contributes when the model covers its location and there are usable forecast and observation pairs for the metric. The scorecard currently checks for negative precipitation but does not independently screen for faulty sensors. Missing reports, forecast schedules and model boundaries can all change which stations and hours contribute. A short record can still yield a score. The **Sites** column on state and national pages lets you check the number of stations by day.
 
 </div>
