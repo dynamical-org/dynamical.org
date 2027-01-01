@@ -10,11 +10,21 @@ permalink: /scorecard/metrics/
 
 # How Metrics Are Computed
 
-Scorecard metrics compare forecast values against surface observations at each station and lead time. All metrics use daily lead-time bins and the initialization times within the selected lookback of 7, 14, 30, 90 or 180 days.
+The [scorecard](/scorecard/) compares forecasts with [station observations](/scorecard/observation-data/) for each day of a forecast. A model can score well at predicting how often it rains and still miss when it rains. Use the event scores alongside the errors in the amount of precipitation.
+
+## Which forecasts count?
+
+**Forecast days** start when the model run starts. Day 0 covers the first 24 hours and Day 1 the next 24. A temperature forecast for exactly 24 hours ahead starts Day 1. Precipitation accumulated from hour 18 through hour 24 finishes Day 0.
+
+**Lookback** selects 7, 14, 30, 90 or 180 days of scores. Each forecast day gets a date by adding the day number to the model run’s UTC start date. For example, a run starting on March 1 contributes its Day 9 score to March 10. A seven-day window ending March 10 therefore includes that score. For runs starting later than midnight, some observations can fall on the following UTC date.
+
+**At a station**, we combine the available forecast and observation pairs for each model and forecast day. A run with more valid pairs contributes more to the mean error. Missing pairs are left out. The fractions skill score uses one pair of fractions per run.
+
+**For a state or the country**, we average the available station scores for each model, metric and day. Each station gets equal weight. For example, if two stations have MAEs of 1 and 3 °C, their average is 2 °C even if one has ten times as many observations. Signed biases can cancel across stations. Models can cover different stations, runs and hours, so the comparison can change with the sample.
 
 ## Reading the scorecard tables
 
-Day 0 is the first 24 hours after initialization. Day 1 is the following 24 hours. The three place columns cover Days 0–1, 2–5 and 6–9. A model needs a score for every day in a range to earn a place, including days hidden at narrow widths.
+The three place columns cover Days 0–1, 2–5 and 6–9. A model needs a score for every day in a range to earn a place, including days hidden at narrow widths.
 
 Select a range or day heading to sort all tables, best first for each metric. The default order is Days 0–1. Models without a place for the selected range or an eligible score for the selected day appear last.
 
@@ -47,179 +57,75 @@ On country and state scorecards, the Sites column shows the fewest stations cont
 
 The Models table on each scorecard lists full model names and links each data product ID to the catalog. Which models appear in the scores depends on geographic coverage.
 
-## Data and forecasts
+## Forecasts and ensembles
 
-Station and observation data are from [asos-parquet](/catalog/asos-parquet/). See the [observation data details](/scorecard/observation-data/).
+Temperature errors are in °C. For precipitation we compare mean rates over six hours, with forecast and observation covering the same interval. MAE, Bias and CRPS for precipitation are in mm/h. A rate error of 1 mm/h over six hours corresponds to a 6 mm difference in that interval’s total.
 
-Deterministic metrics (RMSE, MAE, Bias, ETS, Frequency Bias, HSS, FSS) are applied to the ensemble mean for ensemble models, or directly for deterministic models. The scorecard publishes CRPS only for ensembles with individual members. Point forecasts and products that provide only an ensemble mean are excluded from CRPS.
-
-For precipitation, both forecast and observed values are resampled to 6-hour mean rates before any metric is computed. Precipitation MAE, Bias and CRPS are shown in mm/h.
+For all metrics except CRPS, we use a single forecast value. For ensembles, this is the mean of the available members, or the published mean when the product supplies one. For rain, each member needs a complete six-hour interval to contribute. CRPS requires all members, so it can use fewer cases.
 
 ## RMSE (Root Mean Square Error)
 
-Square root of the mean of squared differences between forecast and observed values. RMSE penalizes large errors more heavily than MAE. Units match the variable. A perfect forecast has RMSE = 0. Applied to temperature only.
-
-```python
-def rmse(forecast, observed):
-    se = (forecast - observed) ** 2
-    daily_mean = se.resample(lead_time="1d").mean().mean(dim="init_time")
-    return np.sqrt(daily_mean)
-```
+Square each temperature error, average those squares and take the square root. Large errors have more influence on RMSE than on MAE. A perfect forecast has RMSE 0.
 
 ## MAE (Mean Absolute Error)
 
-Mean of the absolute differences between forecast and observed values. MAE treats all error magnitudes equally. Units match the variable. A perfect forecast has MAE = 0.
-
-```python
-def mae(forecast, observed):
-    ae = abs(forecast - observed)
-    return ae.resample(lead_time="1d").mean().mean(dim="init_time")
-```
+Average the absolute differences between the forecasts and observations. Errors of +2 and −2 °C both contribute 2 °C. A perfect forecast has MAE 0.
 
 ## Bias
 
-Mean signed difference (forecast minus observed). Positive bias means the model over-predicts; negative means it under-predicts. Units match the variable. A perfect forecast has Bias = 0.
-
-```python
-def bias(forecast, observed):
-    err = forecast - observed
-    return err.resample(lead_time="1d").mean().mean(dim="init_time")
-```
+Average the signed errors, calculated as forecast minus observation. A positive bias means the forecasts are too warm or too wet on average. The same +2 and −2 °C errors give a bias of zero.
 
 ## CRPS (Continuous Ranked Probability Score)
 
-CRPS measures how well the full forecast probability distribution matches the observation. It decomposes into an accuracy term (mean absolute error of each ensemble member against the observation) minus a spread term (mean absolute difference between ensemble member pairs), rewarding ensembles that are both accurate and well-calibrated. Published CRPS scores require individual ensemble members, so they exclude point forecasts and ensemble-mean-only products. Units match the variable. A perfect forecast has CRPS = 0.
+CRPS evaluates the whole ensemble. For each observation, take the mean absolute error of the members and subtract half the average absolute difference between members. Average the result across complete cases. Lower is better. If every member predicts the observation exactly, CRPS is zero.
 
-The spread term uses an efficient O(n log n) rank-weighted formulation rather than computing all O(n²) pairwise differences.
+We use the empirical score. An ensemble of <var>m</var> members contributes all <var>m</var>² ordered pairs, including each member paired with itself. This means ensemble size can affect the score even when members sample the same distribution. Only products with individual members receive a CRPS.
 
-```python
-def crps_ensemble(forecast, observed):
-    # For point forecasts, CRPS reduces to MAE.
-    # The scorecard excludes point forecasts from its published CRPS scores.
-    if "ensemble_member" not in forecast.dims:
-        return mae(forecast, observed)
+## Precipitation events
 
-    n_ens = forecast.sizes["ensemble_member"]
-
-    # Term 1: E|X - y| — mean absolute error of each member vs obs
-    abs_err = abs(forecast - observed).mean(dim="ensemble_member")
-
-    # Term 2: E|X - X'| — mean absolute spread between all member pairs
-    # Efficient O(n log n) form using sorted ensemble members:
-    # E|X-X'| = (2 / n²) * sum_i (2i - n - 1) * x_{(i)}
-    sorted_fc = forecast.copy(data=np.sort(forecast.values, axis=...))
-    ranks = np.arange(1, n_ens + 1)
-    weights = 2.0 * ranks - n_ens - 1
-    spread = (2.0 / (n_ens ** 2)) * (sorted_fc * weights).sum(dim="ensemble_member")
-
-    crps = abs_err - 0.5 * spread
-    return crps.resample(lead_time="1d").mean().mean(dim="init_time")
-```
-
-## ETS (Equitable Threat Score)
-
-Measures skill at predicting precipitation occurrence after removing hits expected by chance. A precipitation event is defined as a rate at or above 0.1 mm/h. ETS ranges from &minus;1/3 to 1, where 1 is a perfect forecast, 0 indicates no skill beyond random chance, and negative values indicate worse-than-random performance. Applied to precipitation only.
-
-ETS is computed from a contingency table of hits (H), misses (M), false alarms (F), and correct negatives (CN):
-
-```python
-PRECIP_THRESHOLD_MM_S = 0.1 / 3600.0  # 0.1 mm/h in model units (mm/s)
-
-def ets(forecast, observed):
-    h, m, f, cn = _contingency(forecast, observed, PRECIP_THRESHOLD_MM_S)
-    # Sum counts over daily lead-time bins and init_times
-    h, m, f, cn = [_daily_sum(x) for x in (h, m, f, cn)]
-    n = h + m + f + cn
-    h_random = (h + m) * (h + f) / n
-    return (h - h_random) / (h + m + f - h_random)
-```
-
-## Frequency Bias
-
-Ratio of the number of forecast precipitation events to the number of observed precipitation events, using the same 0.1 mm/h threshold as ETS. A value of 1 means the model predicts precipitation as often as it actually occurs. Values above 1 indicate over-forecasting; below 1 indicate under-forecasting. Applied to precipitation only.
-
-```python
-def frequency_bias(forecast, observed):
-    h, m, f, _ = _contingency(forecast, observed, PRECIP_THRESHOLD_MM_S)
-    h, m, f = [_daily_sum(x) for x in (h, m, f)]
-    return (h + f) / (h + m)
-```
-
-## HSS (Heidke Skill Score)
-
-Measures the fraction of correct forecasts (both wet and dry) after removing those expected by random chance. Uses the same 0.1 mm/h precipitation threshold as ETS and Frequency Bias. HSS ranges from &minus;1 to 1, where 1 is a perfect forecast, 0 indicates no skill beyond random chance, and negative values indicate worse-than-random performance. Unlike ETS, HSS gives equal credit for correctly forecasting both wet and dry events. Applied to precipitation only.
-
-```python
-def hss(forecast, observed):
-    h, m, f, cn = _contingency(forecast, observed, PRECIP_THRESHOLD_MM_S)
-    h, m, f, cn = [_daily_sum(x) for x in (h, m, f, cn)]
-    numer = 2 * (h * cn - f * m)
-    denom = (h + m) * (m + cn) + (h + f) * (f + cn)
-    return numer / denom
-```
-
-## FSS (Fractions Skill Score)
-
-Measures forecast skill by comparing the fractional coverage of precipitation events within a spatial neighborhood, rather than requiring exact grid-point matches. Uses the same 0.1 mm/h precipitation threshold as ETS, Frequency Bias, and HSS. FSS ranges from 0 to 1, where 1 is a perfect forecast and 0 indicates no skill. Unlike point-based categorical metrics, FSS gives credit for forecasts that are close in space, making it more forgiving of small spatial displacement errors. Applied to precipitation only.
-
-FSS is computed by comparing the observed and forecast fractions of precipitation events within a neighborhood:
-
-```python
-def fss(forecast, observed):
-    f_binary = (forecast >= PRECIP_THRESHOLD_MM_S).astype(float)
-    o_binary = (observed >= PRECIP_THRESHOLD_MM_S).astype(float)
-
-    # Compute fractions over the neighborhood (spatial smoothing)
-    f_frac = uniform_filter(f_binary, size=neighborhood_size)
-    o_frac = uniform_filter(o_binary, size=neighborhood_size)
-
-    # Sum counts over daily lead-time bins and init_times
-    f_frac, o_frac = [_daily_mean(x) for x in (f_frac, o_frac)]
-
-    mse = ((f_frac - o_frac) ** 2).mean()
-    ref = (f_frac ** 2).mean() + (o_frac ** 2).mean()
-    return 1 - mse / ref
-```
-
-<h2 id="model-calibrated-metrics">Model-Calibrated Metrics</h2>
-
-Raw scores are the default. Temperature also has model-calibrated variants (RMSE_bc, MAE_bc, CRPS_bc) that apply a mean shift before scoring. The scorecard offers Bias only for raw forecasts.
-
-NWP grid cells represent area-averages, but weather stations measure point values. A station in the upland corner of a grid cell can systematically read cooler than the cell average.
-
-The correction is each model's mean forecast error (forecast minus observed) at a station over a rolling 180-day window, pooled across all lead times.
-
-```
-correction = mean(forecast - observed)  # per station, per model, 180 days
-```
-
-The correction is subtracted from every forecast value before scoring. For an ensemble, subtracting the same offset from every member leaves the spread unchanged. The shift can remove persistent forecast bias as well as the systematic mismatch between the model grid cell and the station.
-
-Daily updates recompute recent scores as observations arrive. The rolling correction for these updates can use observations from the period being scored. Historical backfills fit the correction using observations from before each batch.
-
-Model-calibrated metrics are available for temperature only. Precipitation bias is multiplicative rather than additive, so a constant offset correction does not apply.
-
-## Contingency Table
-
-The categorical precipitation metrics (ETS, Frequency Bias, HSS) are built on a contingency table. For each forecast-observation pair, both values are classified as "wet" (>= 0.1 mm/h) or "dry" (< 0.1 mm/h), producing four counts:
+A six-hour interval is **wet** when its mean rate is at least **0.1 mm/h**, equivalent to 0.6 mm over six hours. We apply the threshold separately to the forecast and the observation. For a gauge reporting in hundredths of an inch, two increments total about 0.51 mm (dry) and three about 0.76 mm (wet).
 
 | | Observed wet | Observed dry |
 |---|---|---|
 | **Forecast wet** | Hit (H) | False alarm (F) |
-| **Forecast dry** | Miss (M) | Correct negative (CN) |
+| **Forecast dry** | Miss (M) | Correct negative (C) |
 
-NaN values in either forecast or observation are excluded from all four cells.
+At each station we add these counts across runs for the same forecast day. Let N = H + F + M + C. A score with a zero denominator is unavailable. For example, if every observation and forecast is dry, all four event scores below are unavailable even though the rate error can be zero.
 
-```python
-def _contingency(forecast, observed, threshold):
-    valid = forecast.notnull() & observed.notnull()
-    f_yes = (forecast >= threshold) & valid
-    o_yes = (observed >= threshold) & valid
-    hits = (f_yes & o_yes).astype(float)
-    misses = (~f_yes & o_yes).astype(float)
-    false_alarms = (f_yes & ~o_yes).astype(float)
-    correct_neg = (~f_yes & ~o_yes & valid).astype(float)
-    return hits, misses, false_alarms, correct_neg
-```
+## ETS (Equitable Threat Score)
+
+ETS measures how well forecasts identify the wet intervals after accounting for chance. The expected number of chance hits is R = (H + M)(H + F) / N.
+
+**ETS = (H − R) / (H + M + F − R)**
+
+A score of 1 means perfect agreement, 0 means no improvement over chance, and a negative value means worse than chance.
+
+## Frequency Bias
+
+**Frequency Bias = (H + F) / (H + M)**
+
+A ratio of 1 means the forecast and observation have the same number of wet intervals. Values above 1 mean the model forecasts rain too often. Values below 1 mean it forecasts rain too rarely. The ratio can be 1 even if the model misses every wet interval.
+
+## HSS (Heidke Skill Score)
+
+HSS gives credit for both wet and dry forecasts that verify, after accounting for chance agreement. As with ETS, 1 means perfect agreement and 0 means no improvement over chance.
+
+**HSS = 2(HC − FM) / [(H + M)(M + C) + (H + F)(F + C)]**
+
+## FSS (Fractions Skill Score)
+
+This score compares **fractions of time** with precipitation at one station. Within each run and forecast day, count the fraction of paired six-hour intervals that are wet in the forecast (<var>f</var>) and in the observations (<var>o</var>). Each run with at least one pair supplies one fraction of each kind. Sum the squared terms across runs at that station.
+
+**FSS = 1 − Σ(f − o)² / Σ(f² + o²)**
+
+For example, if rain is forecast in the morning and observed in the evening, each in one of four intervals, both fractions are ¼. For that run alone FSS is 1 even though ETS records a miss and a false alarm. Nearby stations play no part in the calculation.
+
+<h2 id="model-calibrated-metrics">Model-Calibrated Metrics</h2>
+
+Raw scores are the default. The adjusted temperature scores (RMSE_bc, MAE_bc and CRPS_bc) show what happens when we subtract a model’s average temperature error at a station. We estimate one offset over a rolling 180-day window, pooling forecast hours and lead days. Shifting each ensemble member by the same amount preserves the spread. We report Bias only for raw forecasts.
+
+The adjustment can help with persistent differences between a grid cell and a station, such as a difference in elevation. **It can also increase error at longer leads.** For example, if a model tends to run warm early and cool later, subtracting a positive offset can make its later forecasts colder still.
+
+**Adjusted scores are retrospective.** Daily updates can apply a correction fitted with observations from the period being scored, including observations that arrived after the forecast started. Historical batches use earlier observations to estimate the offset. A station needs an available correction to contribute, so raw and adjusted scores can cover different samples.
 
 </div>
