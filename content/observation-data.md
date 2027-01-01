@@ -18,6 +18,8 @@ The plots on a station page show individual reports. The scores use reports grou
 
 We group reports by UTC hour and label each group with the hour it ends. For example, reports after 14:00 through 15:00 UTC belong to the 15:00 group. A routine report at 14:53 is therefore a few minutes earlier than the forecast time it represents.
 
+When we confirm a sensor failure, we exclude that sensor’s readings for the whole affected period. For example, a faulty rain gauge can leave a station without precipitation scores while its temperature reports still count. If we haven’t verified a recovery, the exclusion stays in place. We don’t automatically reject a reading just because it’s extreme.
+
 ### Temperature
 
 The forecast is the air temperature two meters above the ground at a particular time. We compare it with the mean of the available temperature reports in that hour, in °C. A [reported ASOS temperature](https://www.weather.gov/lox/asostemperature) can itself be a five-minute average. More frequent reports during changing weather can influence the hourly mean.
@@ -38,6 +40,6 @@ A reported zero is dry. The archive can encode a trace as 0.0001 mm. A trace alo
 
 For each model we select the nearest grid point in its own grid coordinates. A grid cell can represent different terrain from the station, even when their locations are close. Raw temperature scores include this difference. We apply no elevation adjustment. The [rolling temperature correction](/scorecard/metrics/#model-calibrated-metrics) can account for a persistent offset.
 
-A station contributes when the model covers its location and there are usable forecast and observation pairs for the metric. The scorecard currently checks for negative precipitation but does not independently screen for faulty sensors. Missing reports, forecast schedules and model boundaries can all change which stations and hours contribute. A short record can still yield a score. The **Sites** column on state and national pages lets you check the number of stations by day.
+A station contributes when the model covers its location and there are usable forecast and observation pairs for the metric. Missing reports, forecast schedules and model boundaries can all change which stations and hours contribute. A short record can still yield a score. The **Sites** column on state and national pages lets you check the number of stations by day.
 
 </div>
