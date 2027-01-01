@@ -22,7 +22,7 @@ We group reports by UTC hour and label each group with the hour it ends. For exa
 
 The forecast is the air temperature two meters above the ground at a particular time. We compare it with the mean of the available temperature reports in that hour, in °C. A [reported ASOS temperature](https://www.weather.gov/lox/asostemperature) can itself be a five-minute average. More frequent reports during changing weather can influence the hourly mean.
 
-When one or two consecutive hourly values are missing between two observed values, we interpolate along a straight line between them. For example, readings of 8 °C at 14:00 and 12 °C at 16:00 give an estimate of 10 °C at 15:00. We leave longer gaps and gaps without observations on both sides empty.
+When one or two consecutive hourly values are missing between two observed values, we interpolate along a straight line between them. For example, readings of 8 °C at 14:00 and 12 °C at 16:00 give an estimate of 10 °C at 15:00. In new calculations we leave longer gaps and gaps without observations on both sides empty. Older temperature scores can still include estimates for up to two hours at each end of a longer gap.
 
 ### Precipitation
 
@@ -39,6 +39,8 @@ A reported zero is dry. The archive can encode a trace as 0.0001 mm. A trace alo
 When we confirm a sensor failure, we exclude that sensor’s readings from the scores for the whole affected period. The readings can still appear in station plots. For example, a faulty rain gauge can leave a station without precipitation scores while its temperature reports still count.
 
 The exclusion stays in place until we verify that the sensor has recovered. We don’t automatically reject a reading just because it’s extreme. A failure we haven’t identified can still affect the scores.
+
+Some historical temperature scores combine several forecast runs into one daily result at a station. Removing a result affected by a failed sensor also removes any good hours in that result. A later [adjusted temperature score](/scorecard/metrics/#model-calibrated-metrics) can still reflect an earlier faulty reading if it helped determine the correction.
 
 ## Matching a station to a model
 
