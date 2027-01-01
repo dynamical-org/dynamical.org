@@ -28,7 +28,7 @@ When one or two consecutive hourly values are missing between two observed value
 
 The archive stores precipitation in millimeters. Each amount covers the time since the [hourly gauge reset](https://mesonet.agron.iastate.edu/ASOS/precipnote.phtml). The reset can be several minutes before the clock hour. An extra report between two routine reports can contain part of the next hourly total. Adding all the bars in a station plot can therefore count the same rain twice.
 
-The scorecard currently uses the largest reported amount in each hour. If a report after the reset exceeds the preceding total, that choice can count some rain again in the next hour. An hour without an amount stays missing.
+The scorecard currently uses the largest reported amount in each hour. If a report after the reset exceeds the preceding total, that choice can count some rain again in the next hour. An hour without an amount stays missing. In a US sample from July 5 through December 31, 2026, a report after the station’s usual reporting minute raised the hourly maximum in about 2 out of every 10,000 station-hours.
 
 For scoring, we compare six-hour intervals. A forecast step ending at 18:00 that covers three hours needs observations for the hours ending at 16:00, 17:00 and 18:00. The preceding three hours complete the six-hour interval. We divide the total by six to get a mean rate in mm/h. We leave out intervals with a missing hour. We never fill missing precipitation with zero or interpolate it.
 
