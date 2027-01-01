@@ -40,7 +40,13 @@ When we confirm a sensor failure, we exclude that sensor’s readings from the s
 
 The exclusion stays in place until we verify that the sensor has recovered. We don’t automatically reject a reading just because it’s extreme. A failure we haven’t identified can still affect the scores.
 
-Some historical temperature scores combine several forecast runs into one daily result at a station. Removing a result affected by a failed sensor also removes any good hours in that result. A later [adjusted temperature score](/scorecard/metrics/#model-calibrated-metrics) can still reflect an earlier faulty reading if it helped determine the correction.
+Historical temperature scores can combine several runs into one daily result at a station. When correcting those records, we check the period from midnight UTC on the date assigned to each [forecast day](/scorecard/metrics/) through 22:00 UTC the next day. If that period overlaps a known temperature sensor outage, we remove the station’s raw and adjusted temperature results for that day. We use the same period for every model, so we can lose a whole result even when all its readings were good.
+
+A later [adjusted temperature score](/scorecard/metrics/#model-calibrated-metrics) can still reflect an earlier faulty reading if it helped determine the correction.
+
+## What if reports arrive late?
+
+For some models, daily scoring waits until the latest observation anywhere in the network is at least six hours past the last forecast time for that day. A temperature report can satisfy this check while rain reports are still missing. Once a result is saved, routine updates skip it, so late reports can remain absent from the scores.
 
 ## Matching a station to a model
 
